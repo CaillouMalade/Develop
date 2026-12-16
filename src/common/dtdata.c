@@ -23,6 +23,8 @@
 #include "common/image.h"
 #include "common/image_cache.h"
 #include "common/math.h"
+#include "common/workflow.h"
+#include "develop/blend.h"
 #include "develop/masks.h"
 
 #include <archive.h>
@@ -650,6 +652,19 @@ gboolean dt_dtdata_file_write_gray(const char *path,
   return TRUE;
 }
 
+static gboolean _entry_matches(const char *entry, GBytes *png)
+{
+  // the hash sits between the kind prefix and ".png"
+  const char *dash = strchr(entry, '-');
+  const char *dot = strrchr(entry, '.');
+  gchar *sha = g_compute_checksum_for_bytes(G_CHECKSUM_SHA1, png);
+  const gboolean intact = dash && dot && dot > dash + 1
+                          && strlen(sha) == (size_t)(dot - dash - 1)
+                          && !strncmp(sha, dash + 1, dot - dash - 1);
+  g_free(sha);
+  return intact;
+}
+
 float *dt_dtdata_file_read_gray(const char *path,
                                 const dt_dtdata_ref_t *ref,
                                 int *width,
@@ -670,15 +685,7 @@ float *dt_dtdata_file_read_gray(const char *path,
     return NULL;
   }
 
-  // the hash sits between the kind prefix and ".png"
-  const char *dash = strchr(entry, '-');
-  const char *dot = strrchr(entry, '.');
-  gchar *sha = g_compute_checksum_for_bytes(G_CHECKSUM_SHA1, png);
-  const gboolean intact = dash && dot && dot > dash + 1
-                          && strlen(sha) == (size_t)(dot - dash - 1)
-                          && !strncmp(sha, dash + 1, dot - dash - 1);
-  g_free(sha);
-  if(!intact)
+  if(!_entry_matches(entry, png))
   {
     dt_print(DT_DEBUG_ALWAYS, "[dtdata] entry '%s' in '%s' does not match its checksum",
              entry, path);
@@ -810,6 +817,162 @@ static const _scanner_t *_scanner_for(const char *op)
   for(const GList *l = _scanners; l; l = g_list_next(l))
     if(!strcmp(((_scanner_t *)l->data)->op, op)) return l->data;
   return NULL;
+}
+
+// collect only the pixel data the selected adjustment instances can carry.
+// an unmasked adjustment can still paste if an unrelated AI mask is offline
+static gboolean _tree_entries(const dt_imgid_t id, const int num,
+                              const dt_develop_blend_params_t *bp, GHashTable *entries)
+{
+  const dt_mask_id_t roots[] = { bp->mask_id, bp->blend_mask_id };
+  GList *forms = NULL;
+  gboolean valid = TRUE;
+  for(int i = 0; valid && i < G_N_ELEMENTS(roots); i++)
+  {
+    if(!dt_is_valid_maskid(roots[i])) continue;
+    if(!forms) forms = dt_masks_read_forms_at(id, num);
+    GList *tree = dt_masks_tree_forms(forms, roots[i]);
+    valid = tree != NULL;
+    for(const GList *l = tree; valid && l; l = l->next)
+    {
+      const dt_masks_form_t *form = l->data;
+      // tree traversal skips missing children, including unreadable object forms
+      if(form->type & DT_MASKS_GROUP)
+        for(const GList *p = form->points; valid && p; p = p->next)
+        {
+          const dt_masks_point_group_t *pt = p->data;
+          valid = dt_masks_point_is_marker(pt) || dt_masks_get_from_id_ext(tree, pt->formid);
+        }
+      if(!(form->type & DT_MASKS_PIXEL_FORMS)) continue;
+      const dt_dtdata_ref_t *ref = dt_masks_pixel_ref(form);
+      valid = ref && ref->entry[0];
+      if(valid) g_hash_table_insert(entries, g_strndup(ref->entry, sizeof(ref->entry)), NULL);
+    }
+    g_list_free(tree);
+  }
+  g_list_free_full(forms, (GDestroyNotify)dt_masks_free_form);
+  return valid;
+}
+
+static gboolean _paste_entries(const dt_imgid_t id, const GList *ops, GHashTable *entries)
+{
+  sqlite3_stmt *stmt;
+  DT_DEBUG_SQLITE3_PREPARE_V2(dt_database_get(darktable.db),
+                              "SELECT num, operation, op_params, module, blendop_params, blendop_version"
+                              " FROM main.history WHERE imgid = ?1",
+                              -1, &stmt, NULL);
+  DT_DEBUG_SQLITE3_BIND_INT(stmt, 1, id);
+  int rc, found = 0;
+  gboolean valid = TRUE;
+  while((rc = sqlite3_step(stmt)) == SQLITE_ROW)
+  {
+    const int num = sqlite3_column_int(stmt, 0);
+    gboolean selected = !ops;
+    for(const GList *l = ops; l && !selected; l = l->next)
+      selected = abs(GPOINTER_TO_INT(l->data)) == num;
+    if(!selected) continue;
+    found++;
+    const char *op = (const char *)sqlite3_column_text(stmt, 1);
+    const _scanner_t *scanner = op ? _scanner_for(op) : NULL;
+    if(scanner)
+    {
+      char entry[DT_DTDATA_ENTRY_LEN] = { 0 };
+      const int result = scanner->fn(sqlite3_column_blob(stmt, 2), sqlite3_column_bytes(stmt, 2),
+                                     sqlite3_column_int(stmt, 3), entry, sizeof(entry));
+      if(result < 0) valid = FALSE;
+      if(result > 0) g_hash_table_insert(entries, g_strndup(entry, sizeof(entry)), NULL);
+    }
+    if(ops && sqlite3_column_int(stmt, 5) == dt_develop_blend_version()
+       && sqlite3_column_bytes(stmt, 4) == sizeof(dt_develop_blend_params_t))
+    {
+      dt_develop_blend_params_t bp;
+      memcpy(&bp, sqlite3_column_blob(stmt, 4), sizeof(bp));
+      valid &= _tree_entries(id, num, &bp, entries);
+    }
+    if(!valid) break;
+  }
+  sqlite3_finalize(stmt);
+  if(!valid || rc != SQLITE_DONE) return FALSE;
+  if(ops) return found == g_list_length((GList *)ops);
+
+  // a complete history includes older snapshots that undo can restore
+  DT_DEBUG_SQLITE3_PREPARE_V2(dt_database_get(darktable.db),
+                              "SELECT points, version FROM main.masks_history"
+                              " WHERE imgid = ?1 AND (form & ?2) != 0",
+                              -1, &stmt, NULL);
+  DT_DEBUG_SQLITE3_BIND_INT(stmt, 1, id);
+  DT_DEBUG_SQLITE3_BIND_INT(stmt, 2, DT_MASKS_PIXEL_FORMS);
+  while((rc = sqlite3_step(stmt)) == SQLITE_ROW)
+  {
+    dt_dtdata_ref_t ref;
+    if(sqlite3_column_int(stmt, 1) != DEVELOP_MASKS_VERSION
+       || sqlite3_column_bytes(stmt, 0) < sizeof(ref)) break;
+    memcpy(&ref, sqlite3_column_blob(stmt, 0), sizeof(ref));
+    if(!ref.entry[0]) break;
+    g_hash_table_insert(entries, g_strndup(ref.entry, sizeof(ref.entry)), NULL);
+  }
+  sqlite3_finalize(stmt);
+  return rc == SQLITE_DONE;
+}
+
+gboolean dt_workflow_transfer_masks(const dt_imgid_t src, const dt_imgid_t dst, const GList *ops)
+{
+  if(!dt_is_valid_imgid(src) || !dt_is_valid_imgid(dst)) return FALSE;
+  int end;
+  if(!dt_image_get_history_end(src, &end)) return FALSE;
+  GHashTable *entries = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+  gboolean ok = _paste_entries(src, ops, entries);
+  GHashTableIter iter;
+  gpointer name, path;
+  g_hash_table_iter_init(&iter, entries);
+  // check every reference before writing anything. The entry may live beside
+  // a local copy, and the file may exist without the requested pixels
+  while(ok && g_hash_table_iter_next(&iter, &name, NULL))
+  {
+    dt_dtdata_ref_t ref = { 0 };
+    if(g_strlcpy(ref.entry, name, sizeof(ref.entry)) >= sizeof(ref.entry)
+       || dt_dtdata_entry_kind(ref.entry) < 0)
+    {
+      ok = FALSE;
+      break;
+    }
+    int w, h;
+    char source[PATH_MAX];
+    float *pixels = dt_dtdata_read_gray_from(src, &ref, &w, &h, source, sizeof(source));
+    ok = pixels != NULL;
+    if(ok)
+    {
+      dt_free_align(pixels);
+      g_hash_table_iter_replace(&iter, g_strdup(source));
+    }
+  }
+  char dest[PATH_MAX] = { 0 };
+  if(ok && g_hash_table_size(entries)) dt_dtdata_path(dst, dest, sizeof(dest));
+  g_hash_table_iter_init(&iter, entries);
+  while(ok && g_hash_table_iter_next(&iter, &name, &path))
+  {
+    GBytes *data = _zip_read(path, name);
+    if(!data || !dest[0] || !_entry_matches(name, data))
+      ok = FALSE;
+    else
+    {
+      GBytes *have = _zip_read(dest, name);
+      if(!have)
+      {
+        gsize len = 0;
+        const void *bytes = g_bytes_get_data(data, &len);
+        g_rw_lock_writer_lock(&_lock);
+        ok = _zip_rewrite(dest, NULL, name, bytes, len);
+        g_rw_lock_writer_unlock(&_lock);
+        if(ok) have = _zip_read(dest, name);
+      }
+      ok = have && g_bytes_equal(have, data);
+      if(have) g_bytes_unref(have);
+    }
+    if(data) g_bytes_unref(data);
+  }
+  g_hash_table_unref(entries);
+  return ok;
 }
 
 void dt_dtdata_sweep(const dt_imgid_t imgid)

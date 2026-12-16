@@ -76,15 +76,21 @@ def write_dng(path, width=512, height=384):
             out.write(struct.pack("<" + "H" * width, *samples))
 
 
-def write_png(path, scene=0, shift=0):
+def write_png(path, scene=0, shift=0, *, burst=False):
     def chunk(kind, data):
         return (struct.pack(">I", len(data)) + kind + data
                 + struct.pack(">I", zlib.crc32(kind + data)))
 
-    width, height = 384, 256
+    width, height = (192, 128) if burst else (384, 256)
     rows = bytearray()
     for y in range(height):
         rows.append(0)
+        if burst:
+            for x in range(8):
+                cell = bytes((scene, y * 8 // height, x))
+                tint = hashlib.sha256(cell).digest()[:3]
+                rows.extend(bytes(20 + c % 210 + shift for c in tint) * (width // 8))
+            continue
         for x in range(width):
             level = (x + shift) * 255 // width if scene == 0 else 255 - y
             tint = 35 if ((x + shift) // 48 + y // 64) % 2 else 0
@@ -96,8 +102,20 @@ def write_png(path, scene=0, shift=0):
         out.write(chunk(b"IEND", b""))
 
 
+def write_burst(root):
+    root.mkdir()
+    # each scene reappears after all 49 other scenes, with a small brightness shift
+    for shot in range(10):
+        for scene in range(50):
+            write_png(root / f"{shot}-{scene:02}.png", scene, shot, burst=True)
+
+
 def isolated(root):
     env = os.environ.copy()
+    for key in ("DEVELOP_TEST_ROOT", "DEVELOP_TEST_BURST", "GTK_PATH", "GTK_DATA_PREFIX",
+                "GDK_PIXBUF_MODULE_FILE", "GSETTINGS_SCHEMA_DIR", "GI_TYPELIB_PATH",
+                "GIO_EXTRA_MODULES", "GIO_MODULE_DIR", "XDG_DATA_DIRS", "XDG_CONFIG_DIRS"):
+        env.pop(key, None)
     folders = dict(HOME="home", USERPROFILE="home", APPDATA="home/roaming",
                    LOCALAPPDATA="home/local", XDG_CONFIG_HOME="config",
                    XDG_CACHE_HOME="cache", XDG_DATA_HOME="home/data",
@@ -113,7 +131,7 @@ def isolated(root):
     return env
 
 
-def smoke(cli, root, workflow=None):
+def smoke(cli, root, workflow=None, burst=False):
     root.mkdir(parents=True, exist_ok=False)
     env = isolated(root)
     flags = ["--core", "--configdir", str(root / "config"), "--cachedir", str(root / "cache"),
@@ -141,8 +159,14 @@ def smoke(cli, root, workflow=None):
     for name, scene, shift in (("one", 0, 0), ("two", 0, 3), ("three", 1, 0)):
         write_png(card / (name + ".png"), scene, shift)
 
+    if burst:
+        write_burst(root / "burst")
+        env["DEVELOP_TEST_BURST"] = "1"
+
     def fingerprints():
-        return {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in card.iterdir()}
+        folders = (card, root / "burst") if burst else (card,)
+        return {p.relative_to(root): hashlib.sha256(p.read_bytes()).hexdigest()
+                for folder in folders for p in folder.iterdir()}
 
     before = fingerprints()
     for filename, size in (("raw.dng", (512, 384)), ("one.png", (384, 256))):
@@ -167,6 +191,9 @@ if __name__ == "__main__":
     parser.add_argument("cli", type=Path)
     parser.add_argument("new_directory", type=Path)
     parser.add_argument("--workflow", type=Path, help="optional GTK workflow test executable")
+    parser.add_argument("--burst", action="store_true", help="exercise 500 synthetic images in the GTK test")
     args = parser.parse_args()
+    if args.burst and not args.workflow:
+        parser.error("--burst requires --workflow")
     smoke(args.cli.resolve(strict=True), args.new_directory.resolve(),
-          args.workflow.resolve(strict=True) if args.workflow else None)
+          args.workflow.resolve(strict=True) if args.workflow else None, args.burst)

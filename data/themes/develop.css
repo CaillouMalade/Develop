@@ -101,6 +101,23 @@
 #develop-library #develop-queue label { color: #acf1be; }
 #develop-library #develop-queue:hover { background: #335748; }
 
+#develop-cursors button {
+  padding: 0.25em;
+  min-width: 1.55em;
+  min-height: 1.55em;
+  background-color: transparent;
+  border: none;
+}
+
+#develop-cursors button:hover {
+  color: @develop_accent;
+  background-color: #353b3e;
+}
+
+#develop-cursors .dt_bauhaus {
+  margin: 0 0.5em;
+}
+
 #develop-toolbar {
   padding: 0.35em 0.55em;
 }

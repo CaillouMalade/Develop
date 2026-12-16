@@ -3762,19 +3762,18 @@ void dt_iop_gui_update_masks(dt_iop_module_t *module)
 // destroying it then can abort a later drag (in _gdk_quartz_window_drag_begin)
 static gboolean _rebuild_masks_list_idle(gpointer user_data)
 {
-  dt_iop_module_t *module = user_data;
-  dt_iop_gui_blend_data_t *bd = module->blend_data;
+  // an IOP can drain its own idles by module pointer during gui_cleanup.
+  // Use the blend data as the key so only the masks panel cancels this source
+  dt_iop_gui_blend_data_t *bd = user_data;
+  dt_iop_module_t *module = bd->module;
   // cleared before rebuilding, so that a request raised by the rebuild queues
   // another pass instead of being dropped
-  if(bd)
+  bd->masks_rebuild_pending = FALSE;
+  bd->masks_rebuild_idle_id = 0;
+  if(bd->masks_rebuild_held)
   {
-    bd->masks_rebuild_pending = FALSE;
-    bd->masks_rebuild_idle_id = 0;
-    if(bd->masks_rebuild_held)
-    {
-      bd->masks_rebuild_held = FALSE;
-      bd->masks_rebuild_suppressed = FALSE;
-    }
+    bd->masks_rebuild_held = FALSE;
+    bd->masks_rebuild_suppressed = FALSE;
   }
   dt_masks_gui_build_list(module);
   // a rename asked for while another was open (_rename_after_pending)
@@ -3793,7 +3792,7 @@ static void _queue_masks_list_rebuild(dt_iop_module_t *module)
   dt_iop_gui_blend_data_t *bd = module->blend_data;
   if(!bd || bd->masks_rebuild_pending) return;
   bd->masks_rebuild_pending = TRUE;
-  bd->masks_rebuild_idle_id = g_idle_add(_rebuild_masks_list_idle, (gpointer)module);
+  bd->masks_rebuild_idle_id = g_idle_add(_rebuild_masks_list_idle, bd);
 }
 
 void dt_iop_gui_blend_masks_hold_rebuild(dt_iop_module_t *module)
@@ -3806,7 +3805,7 @@ void dt_iop_gui_blend_masks_hold_rebuild(dt_iop_module_t *module)
   if(bd->masks_rebuild_idle_id) g_source_remove(bd->masks_rebuild_idle_id);
   bd->masks_rebuild_pending = TRUE;
   bd->masks_rebuild_idle_id = g_idle_add_full(G_PRIORITY_HIGH_IDLE, _rebuild_masks_list_idle,
-                                              module, NULL);
+                                              bd, NULL);
 }
 
 // the modules sharing a form all show it as linked, so a change of who uses

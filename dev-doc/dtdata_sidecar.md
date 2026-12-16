@@ -64,9 +64,12 @@ the entries:
 - `dt_dtdata_read_gray_from()`: the read, also naming the sidecar it used,
   for the object mask cache, which reads it again once that file is
   removed or put back
-- `dt_dtdata_merge()`: copy one image's entries into another's; called
-  from `dt_history_copy_and_paste_on_image()` because a pasted reference
-  needs its entry on the destination
+- `dt_dtdata_merge()` copies all entries when an entire sidecar is needed.
+  Develop calls `dt_workflow_transfer_masks()` before changing history
+  or processing order on paste. It looks up references for the selected
+  operations and mask trees, verifies the PNG data and copies only the
+  required entries. An unavailable reference stops that destination.
+  A whole-history paste includes the masks needed by earlier steps.
 - `dt_dtdata_register_scanner()`, `dt_dtdata_sweep()`:
   cleanup, see below
 - `dt_dtdata_find_all()`: the sidecars of an image and its duplicates by

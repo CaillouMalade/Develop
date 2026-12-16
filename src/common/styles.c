@@ -1799,7 +1799,7 @@ static void dt_style_plugin_save(StylePluginData *plugin, gpointer styleId)
   free(blendop_params);
 }
 
-static void dt_style_save(StyleData *style)
+static void dt_style_save(StyleData *style, const gboolean notify)
 {
   int id = 0;
   if(style == NULL) return;
@@ -1812,13 +1812,16 @@ static void dt_style_save(StyleData *style)
   if((id = dt_styles_get_id_by_name(style->info->name->str)) != 0)
   {
     g_list_foreach(style->plugins, (GFunc)dt_style_plugin_save, GINT_TO_POINTER(id));
-    gchar *local_name = dt_util_localize_segmented_name(style->info->name->str, TRUE);
-    dt_control_log(_("style %s was successfully imported"), local_name);
-    g_free(local_name);
+    if(notify)
+    {
+      gchar *local_name = dt_util_localize_segmented_name(style->info->name->str, TRUE);
+      dt_control_log(_("style %s was successfully imported"), local_name);
+      g_free(local_name);
+    }
   }
 }
 
-void dt_styles_import_from_file(const char *style_path)
+static void _import_from_file(const char *style_path, const gboolean notify)
 {
   FILE *style_file;
   StyleData *style;
@@ -1873,12 +1876,17 @@ void dt_styles_import_from_file(const char *style_path)
   }
   g_markup_parse_context_free(parser);
   // save data
-  dt_style_save(style);
+  dt_style_save(style, notify);
   //
   dt_styles_style_data_free(style, TRUE);
   fclose(style_file);
 
   DT_CONTROL_SIGNAL_RAISE(DT_SIGNAL_STYLE_CHANGED);
+}
+
+void dt_styles_import_from_file(const char *style_path)
+{
+  _import_from_file(style_path, TRUE);
 }
 
 gchar *dt_styles_get_description(const char *name)
@@ -2040,7 +2048,8 @@ void dt_import_default_styles(const char *folder)
       if(darktable.gui)
         dt_print(DT_DEBUG_ALWAYS,
                  "[styles] importing default style '%s'", filename);
-      dt_styles_import_from_file(filename);
+      // keep startup quiet when registering bundled styles in a fresh profile
+      _import_from_file(filename, FALSE);
     }
     g_free(bname);
     g_free(filename);

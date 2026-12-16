@@ -885,6 +885,7 @@ static gboolean _history_copy_and_paste_on_image_merge(const dt_imgid_t imgid,
       const gboolean autoinit = (num < 0);
 
       const dt_dev_history_item_t *hist = g_list_nth_data(dev_src->history, abs(num));
+      if(!hist || !hist->module) continue;
 
       // check if we have a change for the same module & same instance in the
       // following of the list. If so, we want to skip this history as we will
@@ -908,7 +909,7 @@ static gboolean _history_copy_and_paste_on_image_merge(const dt_imgid_t imgid,
         }
       }
 
-      if(hist && !same_instance_following)
+      if(!same_instance_following)
       {
         if(!dt_iop_is_hidden(hist->module))
         {
@@ -1222,11 +1223,11 @@ gboolean dt_history_copy_and_paste_on_image(const dt_imgid_t imgid,
 
   // params reference the raster entries by name. Leave the destination
   // history and processing order alone if the entries cannot be transferred
-  if(!dt_dtdata_merge(imgid, dest_imgid))
+  if(!dt_workflow_transfer_masks(imgid, dest_imgid, ops))
   {
-    dt_print(DT_DEBUG_ALWAYS, "[dt_history_copy_and_paste_on_image] raster masks of image %d"
+    dt_print(DT_DEBUG_ALWAYS, "[dt_history_copy_and_paste_on_image] adjustments or masks of image %d"
              " could not be copied to image %d", imgid, dest_imgid);
-    dt_control_log(_("adjustments were not applied to image %d because its raster masks could not be copied"),
+    dt_control_log(_("could not apply adjustments to image %d - check the source history and mask files"),
                    dest_imgid);
     dt_unlock_image_pair(imgid, dest_imgid);
     return FALSE;

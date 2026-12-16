@@ -185,7 +185,7 @@ def verify(app):
         path = resources / name
         if not path.is_file() or not path.stat().st_size:
             raise ValueError(f"missing resource {name}")
-    for name in ("albums", "workflow", "modulegroups", "snapshots", "export"):
+    for name in ("albums", "workflow", "cursors", "modulegroups", "snapshots", "export"):
         if not list((resources / "lib/darktable/plugins/lighttable").glob(f"*{name}.*")):
             raise ValueError(f"missing module {name}")
 

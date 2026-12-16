@@ -19,6 +19,24 @@
 #pragma once
 
 #include <glib/gi18n.h>
+#include <stdint.h>
+
+// shared with the smart album editor. Preserve the version 3 preset layout
+#define DT_COLLECT_MAX_RULES 10
+#define DT_COLLECT_RULE_SIZE 256
+
+typedef struct dt_lib_collect_params_rule_t
+{
+  uint32_t item : 16;
+  uint32_t mode : 16;
+  char string[DT_COLLECT_RULE_SIZE];
+} dt_lib_collect_params_rule_t;
+
+typedef struct dt_lib_collect_params_t
+{
+  uint32_t rules;
+  dt_lib_collect_params_rule_t rule[DT_COLLECT_MAX_RULES];
+} dt_lib_collect_params_t;
 
 typedef enum dt_lib_collect_mode_t
 {

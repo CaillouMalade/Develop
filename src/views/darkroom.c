@@ -54,6 +54,7 @@
 #include "gui/color_picker_proxy.h"
 #include "gui/drag_and_drop.h"
 #include "gui/gtk.h"
+#include "gui/cull.h"
 #include "gui/guides.h"
 #include "gui/presenter.h"
 #include "gui/presets.h"
@@ -1295,7 +1296,14 @@ void reset(dt_view_t *self)
 
 gboolean try_enter(dt_view_t *self)
 {
-  dt_imgid_t imgid = dt_act_on_get_main_image();
+  dt_imgid_t imgid;
+  if(!dt_cull_get_target(&imgid))
+    imgid = dt_act_on_get_main_image();
+  else if(!dt_is_valid_imgid(imgid))
+  {
+    dt_control_log(_("wait for grouping to finish or leave cull before editing"));
+    return TRUE;
+  }
 
   // nothing hovered/active/selected: fall back to the first image
   // of the current lighttable collection, so switching to darkroom
@@ -3702,7 +3710,7 @@ void gui_init(dt_view_t *self)
 
   // toggle visibility of drawn masks for current gui module
   dt_action_register(DT_ACTION(self), N_("show drawn masks"),
-                     _toggle_mask_visibility_callback, 0, 0);
+                     _toggle_mask_visibility_callback, GDK_KEY_m, 0);
 
   // brush size +/-
   dt_action_register(DT_ACTION(self), N_("increase brush size"),

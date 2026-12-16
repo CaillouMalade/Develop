@@ -1,6 +1,7 @@
 # Develop
 
 Develop is a desktop RAW editor built on darktable. See the
+[workspace and keyboard guide](dev-doc/develop/Workspace.md),
 [downstream source and build notes](dev-doc/develop/Source.md),
 [license](LICENSE) and [upstream contributors](AUTHORS).
 The following documentation describes the upstream project.

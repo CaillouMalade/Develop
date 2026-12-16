@@ -25,6 +25,69 @@ signatures and load commands, then [renders generated DNG and PNG inputs](../../
 Only the zipped app and its SHA-256 checksum belong in the private artifact.
 The app is neither Developer ID signed nor notarized.
 
+## Windows portable build
+
+Use a dedicated MSYS2 UCRT64 environment with the [Windows build
+dependencies](../../packaging/windows/README.md), UCRT64 LibRaw and Ninja.
+Start at a clean source revision and use a **new** staging directory. The
+packager checks the installed tree, so it must not contain previous builds.
+Keep test executables and user data out of the install prefix. This example
+uses a sibling build tree and a fresh shell with Python 3.11 or later.
+The [ONNX finder](../../cmake/modules/FindONNXRuntime.cmake) verifies the pinned
+DirectML NuGet package. For an offline rebuild, reuse its verified build cache
+and set `-DONNXRUNTIME_OFFLINE=ON`.
+
+```bash
+git submodule update --init --depth=1 -- src/external/rawspeed \
+  src/external/whereami src/external/OpenCL src/external/libxcf
+base="$(cd .. && pwd)"
+maps="-ffile-prefix-map=$(cygpath -m "$base")=. -ffile-prefix-map=$(cygpath -w "$base")=."
+b="$base/develop-build"
+cmake -S . -B "$b" -G Ninja -DPROJECT_VERSION=5.7.0 \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$b/portable" \
+  -DCMAKE_C_FLAGS="$maps" -DCMAKE_CXX_FLAGS="$maps" \
+  -DBINARY_PACKAGE_BUILD=ON -DDONT_USE_INTERNAL_LIBRAW=ON -DBUILD_TESTING=OFF \
+  -DUSE_AI=ON -DUSE_OPENCL=ON -DTESTBUILD_OPENCL_PROGRAMS=OFF \
+  -DUSE_MCP=OFF -DUSE_LUA=OFF -DUSE_MAP=OFF -DUSE_CAMERA_SUPPORT=OFF \
+  -DUSE_OPENCV=OFF -DUSE_GMIC=OFF -DUSE_GRAPHICSMAGICK=OFF \
+  -DUSE_IMAGEMAGICK=OFF -DUSE_LIBSECRET=OFF -DUSE_KWALLET=OFF -DUSE_PORTMIDI=OFF
+cmake --build "$b" --parallel 4
+cmake --install "$b" --component DTApplication
+python -B packaging/windows/develop_portable.py "$b/portable" /ucrt64 \
+  "$b/_deps/microsoft.ml.onnxruntime.directml.1.24.4.nupkg" \
+  "$b/verified" "$(git rev-parse HEAD)"
+```
+
+The [portable packager](../../packaging/windows/develop_portable.py) checks
+PE architecture and imports, adds runtime notices, extracts the ZIP and
+runs the synthetic CLI tests from the extracted app. It emits a separate
+SHA-256 file. The ZIP is unsigned. OpenCL is compiled in but the smoke tests
+request CPU rendering. AI model weights are separate.
+
+## Desktop validation
+
+For Windows testing, configure a separate tree with cmocka and
+`-DBUILD_TESTING=ON`. Build the application, plugins and `develop-test-workflow`.
+In a disposable copy of the installed app, place that executable beside
+`darktable-cli.exe`. Use a new path for the run directory.
+
+```bash
+python -B src/tests/develop_smoke.py "$app/bin/darktable-cli.exe" "$run" \
+  --workflow "$app/bin/develop-test-workflow.exe" --burst
+```
+
+The [GTK test](../../src/tests/develop_workflow.c) uses a memory library and
+isolated configuration, cache and temporary directories. It exercises the
+import chooser, copy verification, culling, key remapping, rating and color,
+smart albums, editing, comparison, adjustment transfer, disk recipes and
+retry. The optional burst checks 500 generated frames across 50 scenes.
+The driver fingerprints the input folders before and after the run. An
+optional `DEVELOP_TEST_MODELS` directory containing the extracted
+`mask-object-sam21-small` model enables two CPU segmentation checks.
+These tests do not establish camera-specific rendering, hardware acceleration,
+or Mac GUI behavior. See the [workspace guide](Workspace.md) for defaults,
+control mappings and remaining limits.
+
 ## Downstream changes
 
 The first source snapshot contains a Develop theme, a curated adjustment panel,

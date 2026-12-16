@@ -9,7 +9,7 @@ add_definitions(-include libs/lib_api.h)
 set(MODULES import library export copy_history styles tagging image select collect recentcollect filtering metadata metadata_view navigation histogram history snapshots modulegroups backgroundjobs colorpicker masks_flexi_host session duplicate ioporder)
 
 # The tools
-set(MODULES ${MODULES} viewswitcher workflow)
+set(MODULES ${MODULES} viewswitcher workflow cursors)
 set(MODULES ${MODULES} darktable_label)
 set(MODULES ${MODULES} ratings)
 set(MODULES ${MODULES} colorlabels)
@@ -55,6 +55,7 @@ add_library(ioporder MODULE "ioporder.c")
 # tools
 add_library(viewswitcher MODULE "tools/viewswitcher.c")
 add_library(workflow MODULE "tools/workflow.c")
+add_library(cursors MODULE "tools/cursors.c")
 
 add_library(darktable_label MODULE "tools/darktable.c")
 

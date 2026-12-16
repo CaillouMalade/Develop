@@ -2298,11 +2298,11 @@ int dt_gui_gtk_init(dt_gui_gtk_t *gui)
   dt_action_register(ac, N_("tethering"), _gui_switch_view_key_accel_callback,
                      GDK_KEY_t, 0);
   dt_action_register(ac, N_("lighttable"), _gui_switch_view_key_accel_callback,
-                     GDK_KEY_l, 0);
+                     GDK_KEY_l, GDK_SHIFT_MASK);
   dt_action_register(ac, N_("darkroom"), _gui_switch_view_key_accel_callback,
                      GDK_KEY_d, 0);
   dt_action_register(ac, N_("map"), _gui_switch_view_key_accel_callback,
-                     GDK_KEY_m, 0);
+                     GDK_KEY_m, GDK_SHIFT_MASK);
   dt_action_register(ac, N_("slideshow"), _gui_switch_view_key_accel_callback,
                      GDK_KEY_s, 0);
   dt_action_register(ac, NC_("view", "print"), _gui_switch_view_key_accel_callback,
@@ -2322,7 +2322,7 @@ int dt_gui_gtk_init(dt_gui_gtk_t *gui)
   // Side-border hide/show
   dt_action_register(pnl, N_("all"), _toggle_side_borders_accel_callback, GDK_KEY_Tab, 0);
   dt_action_register(pnl, N_("collapsing controls"), _panels_controls_accel_callback,
-                     GDK_KEY_b, 0);
+                     GDK_KEY_b, GDK_SHIFT_MASK);
   // specific top/bottom toggles
   dt_action_register(pnl, N_("header"), _toggle_header_accel_callback,
                      GDK_KEY_h, GDK_CONTROL_MASK);
@@ -2929,8 +2929,7 @@ void dt_ui_restore_panels(const dt_ui_t *ui)
         const gboolean utility = k == (editing && !swapped ? DT_UI_PANEL_LEFT : DT_UI_PANEL_RIGHT);
         const gboolean browsing = dt_view_get_current() == DT_VIEW_LIGHTTABLE;
         const gboolean hide = (utility && (editing || browsing))
-                              || (browsing && k == DT_UI_PANEL_BOTTOM)
-                              || (editing && k == DT_UI_PANEL_CENTER_TOP);
+                              || (browsing && k == DT_UI_PANEL_BOTTOM);
         dt_ui_panel_show(ui, k, !hide, TRUE);
       }
 

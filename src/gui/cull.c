@@ -33,7 +33,7 @@ typedef struct dt_cull_item_t
 
 typedef struct dt_cull_scan_t
 {
-  int refs, cancel, progress, count;
+  int refs, cancel, next, progress, count;
   dt_cull_item_t items[];
 } dt_cull_scan_t;
 
@@ -87,8 +87,10 @@ static void _release(void *data)
 static int32_t _scan(dt_job_t *job)
 {
   dt_cull_scan_t *scan = dt_control_job_get_params(job);
-  for(int i = 0; i < scan->count && dt_control_running() && !g_atomic_int_get(&scan->cancel); i++)
+  while(dt_control_running() && !g_atomic_int_get(&scan->cancel))
   {
+    const int i = g_atomic_int_add(&scan->next, 1);
+    if(i >= scan->count) break;
     dt_cull_item_t *item = scan->items + i;
     dt_mipmap_buffer_t buf;
     dt_mipmap_cache_get(&buf, item->id, DT_MIPMAP_1, DT_MIPMAP_BLOCKING, 'r');
@@ -112,7 +114,7 @@ static int32_t _scan(dt_job_t *job)
         }
     }
     dt_mipmap_cache_release(&buf);
-    g_atomic_int_set(&scan->progress, i + 1);
+    g_atomic_int_inc(&scan->progress);
   }
   return 0;
 }
@@ -275,24 +277,30 @@ void dt_cull_toggle(void)
     dt_control_log(_("choose a collection with images to cull"));
     return;
   }
-  dt_job_t *job = dt_control_job_create(_scan, "group similar images");
-  if(!job)
-  {
-    g_list_free(list);
-    return;
-  }
   const int count = g_list_length(list);
   d->scan = g_malloc0(sizeof(dt_cull_scan_t) + sizeof(dt_cull_item_t) * count);
-  d->scan->refs = 2;
+  d->scan->refs = 1;
   d->scan->count = count;
   int i = 0;
   for(GList *l = list; l; l = l->next, i++)
     d->scan->items[i] = (dt_cull_item_t){ .id = GPOINTER_TO_INT(l->data), .present = TRUE };
   g_list_free(list);
-  dt_control_job_set_params(job, d->scan, _release);
-  if(dt_control_add_job(DT_JOB_QUEUE_USER_BG, job))
+  // leave at least half the workers for visible thumbnails and interaction.
+  // Claim indices separately from progress so completion preserves collection order
+  const int workers = count < 12 ? 1 : CLAMP(darktable.control->num_threads / 2, 1, 3);
+  gboolean running = FALSE;
+  for(int k = 0; k < workers; k++)
+  {
+    dt_job_t *job = dt_control_job_create(_scan, "group similar images");
+    if(!job) break;
+    g_atomic_int_inc(&d->scan->refs);
+    dt_control_job_set_params(job, d->scan, _release);
+    if(!dt_control_add_job(DT_JOB_QUEUE_USER_BG, job)) running = TRUE;
+  }
+  if(!running)
   {
     dt_cull_stop();
+    dt_control_log(_("could not start grouping images"));
     return;
   }
   // suppress selection and hover targets until the first group is ready
@@ -473,14 +481,19 @@ static void _clicked(GtkGestureSingle *gesture, const int n, const double x, con
     const gboolean left = x < gtk_widget_get_allocated_width(d->viewer) / 2;
     if(partner >= 0 && (partner < d->pos) == left) _show(d, partner);
   }
+  else return;
+  if(n == 2) dt_ctl_switch_mode_to("darkroom");
 }
 
 static void _updated(gpointer instance, const dt_imgid_t id, dt_cull_panel_t *d)
 {
   if(!d->order) return;
   const int partner = _partner(d);
-  if(id == dt_cull_current() || (partner >= 0 && id == _item(d, partner)->id))
-    gtk_widget_queue_draw(d->viewer);
+  gboolean visible = id == dt_cull_current() || (partner >= 0 && id == _item(d, partner)->id);
+  const int end = MIN(d->strip_start + d->strip_size, d->start[d->groups]);
+  for(int i = d->strip_start; !visible && i < end; i++)
+    visible = _item(d, i)->id == id;
+  if(visible) gtk_widget_queue_draw(d->viewer);
 }
 
 static void _options(GtkWidget *widget, dt_cull_panel_t *d)

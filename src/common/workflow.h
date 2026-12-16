@@ -19,6 +19,7 @@ typedef struct dt_workflow_batch_t
 gboolean dt_workflow_copy(const char *data, const gsize size, char **path,
                           gboolean *duplicate, GError **error);
 gboolean dt_workflow_record_import(GList *images, const gboolean open);
+gboolean dt_workflow_transfer_masks(const dt_imgid_t src, const dt_imgid_t dst, const GList *ops);
 GList *dt_workflow_recent_imports(void);
 void dt_workflow_open_import(const char *tag);
 

@@ -35,6 +35,7 @@ typedef struct dt_lib_tool_filter_t
   GtkWidget *filter_box;
   GtkWidget *sort_box;
   GtkWidget *count;
+  GtkWidget *tools, *toggle;
 } dt_lib_tool_filter_t;
 
 const char *name(dt_lib_module_t *self)
@@ -90,6 +91,26 @@ static void _pref_show(GtkButton *button, dt_lib_module_t *self)
   dt_view_filtering_show_pref_menu(darktable.view_manager, GTK_WIDGET(button));
 }
 
+static void _toggle(GtkWidget *widget, dt_lib_module_t *self)
+{
+  if(dt_view_get_current() != DT_VIEW_DARKROOM) return;
+  dt_lib_tool_filter_t *d = self->data;
+  dt_lib_module_t *cursors = dt_lib_get_module("cursors");
+  const gboolean filters = !gtk_widget_get_visible(d->tools);
+  gtk_widget_set_visible(d->tools, filters);
+  if(cursors) gtk_widget_set_visible(cursors->widget, !filters);
+  gtk_button_set_label(GTK_BUTTON(d->toggle), filters ? _("cursor tools") : _("filters"));
+}
+
+void view_enter(dt_lib_module_t *self, dt_view_t *old_view, dt_view_t *new_view)
+{
+  dt_lib_tool_filter_t *d = self->data;
+  const gboolean edit = new_view->view(new_view) == DT_VIEW_DARKROOM && dt_lib_get_module("cursors");
+  gtk_widget_set_visible(d->toggle, edit);
+  gtk_widget_set_visible(d->tools, !edit);
+  gtk_button_set_label(GTK_BUTTON(d->toggle), _("filters"));
+}
+
 void gui_init(dt_lib_module_t *self)
 {
   /* initialize ui widgets */
@@ -123,6 +144,14 @@ void gui_init(dt_lib_module_t *self)
   gtk_widget_set_margin_start(d->count, DT_PIXEL_APPLY_DPI(6));
   gtk_widget_set_margin_end(d->count, DT_PIXEL_APPLY_DPI(6));
   gtk_box_pack_start(GTK_BOX(self->widget), d->count, TRUE, FALSE, 0);
+
+  // the filmstrip shares the collection filters. Keep the proxy live while
+  // the editor gives this space to the cursor tools
+  d->tools = self->widget;
+  d->toggle = dt_action_button_new(self, N_("filmstrip filters"), _toggle, self,
+                                    _("switch between cursor tools and filmstrip filters"), 0, 0);
+  gtk_widget_set_hexpand(d->toggle, FALSE);
+  self->widget = dt_gui_hbox(d->toggle, d->tools);
 
   /* initialize proxy */
   darktable.view_manager->proxy.filter.module = self;

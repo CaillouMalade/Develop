@@ -54,9 +54,9 @@
 
 DT_MODULE(3)
 
-#define MAX_RULES 10
+#define MAX_RULES DT_COLLECT_MAX_RULES
 
-#define PARAM_STRING_SIZE 256 // FIXME: is this enough !?
+#define PARAM_STRING_SIZE DT_COLLECT_RULE_SIZE
 
 typedef struct _datetime_range_t
 {
@@ -112,19 +112,6 @@ typedef struct dt_lib_collect_t
 
   GSimpleActionGroup *action_group;
 } dt_lib_collect_t;
-
-typedef struct dt_lib_collect_params_rule_t
-{
-  uint32_t item : 16;
-  uint32_t mode : 16;
-  char string[PARAM_STRING_SIZE];
-} dt_lib_collect_params_rule_t;
-
-typedef struct dt_lib_collect_params_t
-{
-  uint32_t rules;
-  dt_lib_collect_params_rule_t rule[MAX_RULES];
-} dt_lib_collect_params_t;
 
 typedef enum dt_lib_collect_cols_t
 {
