@@ -1,0 +1,172 @@
+"""Exercise the packaged CLI with a generated Bayer DNG and no user library."""
+
+import argparse
+import hashlib
+import os
+from pathlib import Path
+import struct
+import subprocess
+import zlib
+
+
+def write_dng(path, width=512, height=384):
+    entries = {}
+
+    def tag(key, fmt, values):
+        sizes = {1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 10: 8}
+        if fmt in (1, 2):
+            data = bytes(values)
+        else:
+            code = {3: "H", 4: "I", 5: "I", 10: "i"}[fmt]
+            data = struct.pack("<" + code * len(values), *values)
+        entries[key] = (fmt, len(data) // sizes[fmt], data)
+
+    tag(254, 4, [0])
+    tag(256, 4, [width])
+    tag(257, 4, [height])
+    tag(258, 3, [16])
+    tag(259, 3, [1])
+    tag(262, 3, [32803])
+    tag(271, 2, b"Develop\0")
+    tag(272, 2, b"Fixture\0")
+    tag(273, 4, [0])
+    tag(274, 3, [1])
+    tag(277, 3, [1])
+    tag(278, 4, [height])
+    tag(279, 4, [width * height * 2])
+    tag(284, 3, [1])
+    tag(33421, 3, [2, 2])
+    tag(33422, 1, [0, 1, 1, 2])
+    tag(50706, 1, [1, 4, 0, 0])
+    tag(50707, 1, [1, 1, 0, 0])
+    tag(50708, 2, b"Develop Fixture\0")
+    tag(50710, 1, [0, 1, 2])
+    tag(50711, 3, [1])
+    tag(50714, 3, [64])
+    tag(50717, 4, [16383])
+    tag(50721, 10, [1, 1, 0, 1, 0, 1, 0, 1, 1, 1, 0, 1, 0, 1, 0, 1, 1, 1])
+    tag(50728, 5, [1, 2, 1, 1, 2, 3])
+    tag(50778, 3, [21])
+    start = 8 + 2 + 12 * len(entries) + 4
+    extra = bytearray()
+    records = bytearray()
+    for key, (fmt, count, data) in sorted(entries.items()):
+        if key == 273:
+            strip = 8 + 2 + len(records) + 8
+        if len(data) > 4:
+            value = struct.pack("<I", start + len(extra))
+            extra.extend(data)
+            if len(extra) % 2:
+                extra.append(0)
+        else:
+            value = data.ljust(4, b"\0")
+        records.extend(struct.pack("<HHI", key, fmt, count) + value)
+    header = bytearray(b"II*\0" + struct.pack("<IH", 8, len(entries)))
+    header.extend(records + bytes(4) + extra)
+    struct.pack_into("<I", header, strip, len(header))
+    with path.open("xb") as out:
+        out.write(header)
+        for y in range(height):
+            samples = []
+            for x in range(width):
+                value = (x * 8500 // width) + (y * 2400 // height)
+                if (x // 48 + y // 48) % 2:
+                    value += 2000
+                samples.append(128 + value * (2, 4, 4, 3)[(y % 2) * 2 + x % 2] // 4)
+            out.write(struct.pack("<" + "H" * width, *samples))
+
+
+def write_png(path, scene=0, shift=0):
+    def chunk(kind, data):
+        return (struct.pack(">I", len(data)) + kind + data
+                + struct.pack(">I", zlib.crc32(kind + data)))
+
+    width, height = 384, 256
+    rows = bytearray()
+    for y in range(height):
+        rows.append(0)
+        for x in range(width):
+            level = (x + shift) * 255 // width if scene == 0 else 255 - y
+            tint = 35 if ((x + shift) // 48 + y // 64) % 2 else 0
+            rows.extend((min(255, level), min(255, level // 2 + tint), 200 if scene else 45))
+    with path.open("xb") as out:
+        out.write(b"\x89PNG\r\n\x1a\n")
+        out.write(chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)))
+        out.write(chunk(b"IDAT", zlib.compress(rows)))
+        out.write(chunk(b"IEND", b""))
+
+
+def isolated(root):
+    env = os.environ.copy()
+    folders = dict(HOME="home", USERPROFILE="home", APPDATA="home/roaming",
+                   LOCALAPPDATA="home/local", XDG_CONFIG_HOME="config",
+                   XDG_CACHE_HOME="cache", XDG_DATA_HOME="home/data",
+                   TEMP="tmp", TMP="tmp", TMPDIR="tmp")
+    for key, folder in folders.items():
+        (root / folder).mkdir(parents=True, exist_ok=True)
+        env[key] = str(root / folder)
+    env.update(GSETTINGS_BACKEND="memory", OMP_NUM_THREADS="4", LANG="C", LC_ALL="C")
+    if os.name == "nt":
+        env["PATH"] = os.pathsep.join([str(Path(env["SYSTEMROOT"]) / "System32"), env["SYSTEMROOT"]])
+    else:
+        env["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
+    return env
+
+
+def smoke(cli, root, workflow=None):
+    root.mkdir(parents=True, exist_ok=False)
+    env = isolated(root)
+    flags = ["--core", "--configdir", str(root / "config"), "--cachedir", str(root / "cache"),
+             "--tmpdir", str(root / "tmp"), "--disable-opencl", "-t", "4"]
+
+    def run(*args):
+        result = subprocess.run([cli, *args, *flags], cwd=root, env=env, timeout=240,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                encoding="utf-8", errors="replace")
+        print(result.stdout, flush=True)
+        result.check_returncode()
+        return result.stdout
+
+    paths = run("--print-paths")
+    resolved = dict(line.split(maxsplit=1) for line in paths.splitlines()
+                    if line.startswith(("configdir ", "cachedir ", "tmpdir ", "library ")))
+    for name, subdir in (("configdir", "config"), ("cachedir", "cache"), ("tmpdir", "tmp")):
+        if Path(resolved[name]).resolve() != (root / subdir).resolve():
+            raise RuntimeError(f"unexpected {name}")
+    if resolved["library"] != ":memory:":
+        raise RuntimeError("expected an in-memory library")
+    card = root / "card"
+    card.mkdir()
+    write_dng(card / "raw.dng")
+    for name, scene, shift in (("one", 0, 0), ("two", 0, 3), ("three", 1, 0)):
+        write_png(card / (name + ".png"), scene, shift)
+
+    def fingerprints():
+        return {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in card.iterdir()}
+
+    before = fingerprints()
+    for filename, size in (("raw.dng", (512, 384)), ("one.png", (384, 256))):
+        output = root / ("render-" + Path(filename).stem + ".png")
+        run(str(card / filename), str(output), "--apply-custom-presets", "false")
+        data = output.read_bytes()
+        if (not data.startswith(b"\x89PNG\r\n\x1a\n") or len(data) < 1024
+                or struct.unpack(">II", data[16:24]) != size):
+            raise RuntimeError(f"invalid render of {filename}")
+        print(filename, size, len(data), hashlib.sha256(data).hexdigest())
+    if workflow:
+        env["DEVELOP_TEST_ROOT"] = str(root)
+        env["GTK_CSD"] = "0"
+        subprocess.run([workflow], cwd=root, env=env, timeout=240, check=True)
+    if fingerprints() != before:
+        raise RuntimeError("input files changed or sidecars appeared")
+    print("synthetic RAW and RGB renders passed")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("cli", type=Path)
+    parser.add_argument("new_directory", type=Path)
+    parser.add_argument("--workflow", type=Path, help="optional GTK workflow test executable")
+    args = parser.parse_args()
+    smoke(args.cli.resolve(strict=True), args.new_directory.resolve(),
+          args.workflow.resolve(strict=True) if args.workflow else None)

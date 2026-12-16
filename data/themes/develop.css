@@ -1,0 +1,125 @@
+@import url("darktable.css");
+@import url("chunk-fonts.css");
+
+@define-color bg_color #212225;
+@define-color border_color #141518;
+@define-color fg_color #d9dcdf;
+@define-color disabled_fg_color #858990;
+@define-color plugin_bg_color #292b2e;
+@define-color plugin_label_color #b3b7bc;
+@define-color collapsible_bg_color #303237;
+@define-color field_bg #191a1e;
+@define-color field_active_bg #303237;
+@define-color field_selected_bg #395756;
+@define-color button_bg #383b3f;
+@define-color button_fg #c5c9ce;
+@define-color button_border #474a4e;
+@define-color button_hover_bg #51555a;
+@define-color button_hover_fg #ffffff;
+@define-color bauhaus_bg #17181a;
+@define-color bauhaus_fill #92979c;
+@define-color darkroom_bg_color #191919;
+@define-color lighttable_bg_color #1d1d1d;
+@define-color filmstrip_bg_color #171717;
+@define-color thumbnail_bg_color #303135;
+@define-color thumbnail_fg_color #b9bdc2;
+@define-color thumbnail_font_color #d6d9dd;
+@define-color thumbnail_selected_bg_color #505558;
+@define-color thumbnail_hover_bg_color #434548;
+@define-color culling_selected_border_color #80dbd1;
+@define-color develop_accent #80dbd1;
+
+#view-label, #view-dropdown {
+  font-size: 1.05em;
+  font-weight: 600;
+  color: #a1a6ac;
+  padding: 0.4em 0.55em;
+}
+
+#view-label:selected, #view-label:hover {
+  color: @develop_accent;
+}
+
+#modules-tabs, #header-toolbar, #footer-toolbar {
+  background-color: @bg_color;
+}
+
+#modules-tabs .toggle {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  min-height: 2.15em;
+  border-radius: 0;
+}
+
+#modules-tabs .toggle:checked {
+  color: @develop_accent;
+  background-color: #303637;
+  border-bottom-color: @develop_accent;
+}
+
+#modules-tabs entry {
+  background-color: @field_bg;
+  margin: 0.4em;
+  border-radius: 4px;
+  padding: 0.3em 0.55em;
+}
+
+#basics-header-box {
+  border-top: 1px solid @border_color;
+  background-color: #303236;
+  padding: 0.2em 0.4em;
+}
+
+#basics-module-hbox > box {
+  background-color: @plugin_bg_color;
+  padding: 0.35em 0.7em 0.55em;
+}
+
+#quick-section, #quick-section:checked {
+  background: transparent;
+  border: none;
+  padding: 0.25em 0.4em;
+  font-weight: 600;
+  color: #a3a7ab;
+}
+
+#quick-section:checked { color: #f0f2f4; }
+#quick-section:hover { color: @develop_accent; }
+
+#develop-library {
+  padding: 0.55em 0.75em 0.8em;
+  border-bottom: 1px solid @border_color;
+}
+
+#develop-library button {
+  margin: 0.25em 0.12em;
+  padding: 0.4em;
+  border-radius: 3px;
+}
+
+#develop-library #develop-queue { background: #263f37; }
+#develop-library #develop-queue label { color: #acf1be; }
+#develop-library #develop-queue:hover { background: #335748; }
+
+#develop-toolbar {
+  padding: 0.35em 0.55em;
+}
+
+#develop-toolbar button {
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 0.45em 0.8em;
+  margin: 0 0.12em;
+  color: @fg_color;
+  background-color: #303236;
+}
+
+#develop-toolbar button:hover { background-color: #484b50; }
+#develop-toolbar button:disabled { color: @disabled_fg_color; }
+#develop-toolbar #develop-export {
+  background-color: @develop_accent;
+  color: #111c1c;
+  font-weight: 600;
+}
+#develop-toolbar #develop-export label { color: #111c1c; }
+#develop-toolbar #develop-export:hover { background-color: #a5eee6; }
