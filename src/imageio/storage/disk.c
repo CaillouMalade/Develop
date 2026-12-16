@@ -434,6 +434,7 @@ int store(dt_imageio_module_storage_t *self,
       dt_print(DT_DEBUG_ALWAYS,
                "[imageio_storage_disk] pattern `%s' expands to too many files",
                d->filename);
+      dt_delivery_error(_("too many output filenames"), d->filename);
       dt_control_log(_("filename pattern `%s' expands to too many files"),
                      d->filename);
       fail = TRUE;
@@ -445,6 +446,7 @@ int store(dt_imageio_module_storage_t *self,
       if(g_strlcpy(filename, (const char *)l->data, sizeof(filename)) >= sizeof(filename))
       {
         fail = TRUE;
+        dt_delivery_error(_("export filename is too long"), l->data);
         dt_control_log(_("export filename is too long"));
         break;
       }
@@ -460,6 +462,7 @@ int store(dt_imageio_module_storage_t *self,
         dt_print(DT_DEBUG_ALWAYS,
                  "[imageio_storage_disk] could not create directory: `%s'!",
                  output_dir);
+        dt_delivery_error(_("could not create folder"), output_dir);
         dt_control_log(_("could not create directory `%s'!"), output_dir);
         g_free(output_dir);
         fail = TRUE;
@@ -472,6 +475,7 @@ int store(dt_imageio_module_storage_t *self,
         dt_print(DT_DEBUG_ALWAYS,
                  "[imageio_storage_disk] could not write to directory: `%s'!",
                  output_dir);
+        dt_delivery_error(_("could not write to folder"), output_dir);
         dt_control_log(_("could not write to directory `%s'!"), output_dir);
         g_free(output_dir);
         fail = TRUE;
@@ -487,6 +491,7 @@ int store(dt_imageio_module_storage_t *self,
       if(filename_free_space < strlen(ext) + 2)
       {
         fail = TRUE;
+        dt_delivery_error(_("no room for export extension"), filename);
         dt_control_log(_("no room for export extension"));
         break;
       }
@@ -505,6 +510,7 @@ int store(dt_imageio_module_storage_t *self,
           if(snprintf(c, filename_free_space, "_%.2d.%s", seq, ext) >= filename_free_space)
           {
             fail = TRUE;
+            dt_delivery_error(_("no room for a unique export filename"), filename);
             dt_control_log(_("no room for a unique export filename"));
             break;
           }
@@ -601,6 +607,7 @@ int store(dt_imageio_module_storage_t *self,
       dt_print(DT_DEBUG_ALWAYS,
                "[imageio_storage_disk] could not export to file: `%s'!",
                filename);
+      dt_delivery_error(_("could not export to file"), filename);
       dt_control_log(_("could not export to file `%s'!"), filename);
       fail = TRUE;
       break;
@@ -609,6 +616,7 @@ int store(dt_imageio_module_storage_t *self,
     GStatBuf st;
     if(g_stat(filename, &st) || !S_ISREG(st.st_mode) || st.st_size <= 0)
     {
+      dt_delivery_error(_("missing or empty export"), filename);
       dt_control_log(_("missing or empty export `%s'"), filename);
       fail = TRUE;
       break;

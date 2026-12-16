@@ -32,26 +32,18 @@
 // USE_SPLASHSCREEN_IMAGE not defined
 #define MAX_IMAGES 4
 
-#define ICON_SIZE 150
+#define ICON_SIZE 90
 
 #ifdef USE_FEATURED_IMAGE
 #define PROGNAME_SIZE 300
 #else
-#define PROGNAME_SIZE 320
+#define PROGNAME_SIZE 202
 #endif
 
 static GtkWidget *_get_logo()
 {
-  // get the darktable logo, including seasonal variants as
-  // appropriate.
-  const dt_logo_season_t season = dt_util_get_logo_season();
-
   GtkWidget *logo = NULL;
-
-  gchar *image_file =
-    season == DT_LOGO_SEASON_NONE
-    ? g_strdup_printf("%s/pixmaps/idbutton.svg", darktable.datadir)
-    : g_strdup_printf("%s/pixmaps/idbutton-%d.svg", darktable.datadir, season);
+  gchar *image_file = g_build_filename(darktable.datadir, "pixmaps", "develop.svg", NULL);
   GdkPixbuf *logo_image =
     gdk_pixbuf_new_from_file_at_size(image_file, ICON_SIZE, -1, NULL);
   g_free(image_file);
@@ -63,7 +55,7 @@ static GtkWidget *_get_logo()
   }
   else
   {
-    logo = GTK_WIDGET(gtk_label_new("logo"));
+    logo = GTK_WIDGET(gtk_label_new("D"));
   }
   gtk_widget_set_name(GTK_WIDGET(logo), "splashscreen-logo");
   return logo;
@@ -71,10 +63,9 @@ static GtkWidget *_get_logo()
 
 static GtkWidget *_get_program_name()
 {
-  // get the darktable name in special font
   GtkWidget *program_name = NULL;
   gchar *image_file =
-    g_strdup_printf("%s/pixmaps/darktable.svg", darktable.datadir);
+    g_build_filename(darktable.datadir, "pixmaps", "develop-wordmark.svg", NULL);
   GdkPixbuf *prog_name_image =
     gdk_pixbuf_new_from_file_at_size(image_file, PROGNAME_SIZE, -1, NULL);
   g_free(image_file);
@@ -85,7 +76,7 @@ static GtkWidget *_get_program_name()
     g_object_unref(prog_name_image);
   }
   else
-    program_name = GTK_WIDGET(gtk_label_new("darktable"));
+    program_name = GTK_WIDGET(gtk_label_new("Develop"));
 
   gtk_widget_set_name(program_name, "splashscreen-program");
   return program_name;
@@ -179,7 +170,7 @@ void dt_splash_screen_create(const gboolean force)
   gtk_image_set_pixel_size(GTK_IMAGE(logo), ICON_SIZE);
   gtk_label_set_justify(GTK_LABEL(version), GTK_JUSTIFY_LEFT);
 
-  GtkWidget *program_desc = GTK_WIDGET(gtk_label_new(_("Photography workflow application\nand RAW developer")));
+  GtkWidget *program_desc = gtk_label_new(_("RAW photo editor built on darktable"));
   gtk_label_set_justify(GTK_LABEL(program_desc), GTK_JUSTIFY_LEFT);
   gtk_widget_set_halign(program_desc, GTK_ALIGN_START);
   gtk_widget_set_name(program_desc, "splashscreen-description");
@@ -198,9 +189,7 @@ void dt_splash_screen_create(const gboolean force)
   gtk_widget_set_valign(title_col, GTK_ALIGN_CENTER);
   gtk_widget_set_valign(logo, GTK_ALIGN_CENTER);
 
-  GtkWidget *logo_col = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
-  gtk_box_pack_start(GTK_BOX(logo_col), logo, FALSE, FALSE, 0);
-  gtk_box_pack_start(GTK_BOX(logo_col), copyright, FALSE, FALSE, 0);
+  GtkWidget *logo_col = dt_gui_vbox(logo, copyright);
   gtk_widget_set_halign(logo_col, GTK_ALIGN_START);
   gtk_widget_set_valign(logo_col, GTK_ALIGN_CENTER);
 
@@ -212,7 +201,7 @@ void dt_splash_screen_create(const gboolean force)
   gtk_container_add(GTK_CONTAINER(darktable.splash.start_screen), GTK_WIDGET(content));
 
   // the theme's min-width on the window has no effect (measured on macOS)
-  gtk_widget_set_size_request(darktable.splash.start_screen, 720, -1);
+  gtk_widget_set_size_request(darktable.splash.start_screen, 520, -1);
   gtk_widget_show_all(darktable.splash.start_screen);
   dt_gui_process_events();
 }
@@ -263,6 +252,35 @@ void dt_splash_screen_set_progress_percent(const char *msg,
     gtk_widget_set_opacity(GTK_WIDGET(darktable.splash.remaining_box), 1.0);
     dt_gui_process_events();
   }
+}
+
+dt_splash_modules_t dt_splash_modules_begin(GDir *dir, const char *message)
+{
+  dt_splash_modules_t progress = { .message = message };
+  if(!darktable.splash.start_screen) return progress;
+
+  // keep the loader's enumeration order and skip the extra pass for CLI runs
+  const char *name;
+  while((name = g_dir_read_name(dir)))
+    if(g_str_has_prefix(name, SHARED_MODULE_PREFIX) && g_str_has_suffix(name, SHARED_MODULE_SUFFIX))
+      progress.total++;
+  g_dir_rewind(dir);
+  progress.start = progress.last = g_get_monotonic_time();
+  return progress;
+}
+
+void dt_splash_module_loaded(dt_splash_modules_t *progress)
+{
+  if(!progress->total || !darktable.splash.start_screen) return;
+  const gint64 now = g_get_monotonic_time();
+  progress->done++;
+  // resolving a fresh set of plugins can take seconds. Avoid draining the
+  // event queue for each one on a warm start
+  if(now - progress->last < 200000) return;
+  progress->last = now;
+  dt_splash_screen_set_progress_percent(progress->message,
+                                        MIN(1.0, (double)progress->done / progress->total),
+                                        (now - progress->start) / (double)G_USEC_PER_SEC);
 }
 
 void dt_splash_screen_destroy()

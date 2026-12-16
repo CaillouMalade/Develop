@@ -22,10 +22,12 @@ dt_delivery_t *dt_delivery_new(const GList *images, const char *preset, const ch
                                const char *settings);
 void dt_delivery_begin(dt_delivery_t *job, const dt_imgid_t id);
 void dt_delivery_output(const char *path, const gboolean skipped);
+void dt_delivery_error(const char *reason, const char *path);
 dt_delivery_result_t dt_delivery_finish(dt_delivery_t *job, const dt_imgid_t id,
                                          const dt_delivery_result_t result);
 void dt_delivery_close(dt_delivery_t *job);
 gchar *dt_delivery_summary(const dt_imgid_t id);
+gchar *dt_delivery_details(const dt_imgid_t id);
 gchar *dt_delivery_query(const char *rule);
 void dt_delivery_open_album(const char *rule, const gboolean green);
 

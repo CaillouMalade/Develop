@@ -7,6 +7,7 @@
 #include "common/presets.h"
 #include "libs/collect.h"
 #include "common/delivery.h"
+#include "common/image.h"
 #include "control/conf.h"
 #include "common/workflow.h"
 #include "control/control.h"
@@ -140,6 +141,41 @@ static void _presets_changed(gpointer instance, gpointer module, dt_lib_module_t
   dt_lib_library_t *d = self->data;
   d->refresh_albums = TRUE;
   dt_lib_gui_queue_update(self);
+}
+
+static void _export_details(GtkWidget *widget, gpointer data)
+{
+  if(dt_act_on_get_images_nb(TRUE, TRUE) != 1) return;
+  const dt_imgid_t id = dt_act_on_get_main_image();
+  gchar *details = dt_delivery_details(id);
+  if(!details) return;
+  GtkWidget *dialog = gtk_dialog_new_with_buttons(
+    _("export details"), GTK_WINDOW(dt_ui_main_window(darktable.gui->ui)),
+    GTK_DIALOG_DESTROY_WITH_PARENT, _("_close"), GTK_RESPONSE_CLOSE, NULL);
+  gtk_window_set_default_size(GTK_WINDOW(dialog), DT_PIXEL_APPLY_DPI(540), DT_PIXEL_APPLY_DPI(380));
+  gchar *name = dt_image_get_filename(id);
+  GtkWidget *heading = gtk_label_new(name);
+  gtk_label_set_ellipsize(GTK_LABEL(heading), PANGO_ELLIPSIZE_MIDDLE);
+  g_free(name);
+
+  GtkTextView *report = GTK_TEXT_VIEW(gtk_text_view_new());
+  gtk_text_view_set_editable(report, FALSE);
+  gtk_text_view_set_wrap_mode(report, GTK_WRAP_WORD_CHAR);
+  gtk_text_view_set_left_margin(report, DT_PIXEL_APPLY_DPI(12));
+  gtk_text_view_set_right_margin(report, DT_PIXEL_APPLY_DPI(12));
+  gtk_text_view_set_top_margin(report, DT_PIXEL_APPLY_DPI(12));
+  gtk_text_view_set_bottom_margin(report, DT_PIXEL_APPLY_DPI(12));
+  GtkTextBuffer *buffer = gtk_text_view_get_buffer(report);
+  gtk_text_buffer_set_text(buffer, details, -1);
+  g_free(details);
+  GtkTextIter start;
+  gtk_text_buffer_get_start_iter(buffer, &start);
+  gtk_text_buffer_place_cursor(buffer, &start);
+
+  dt_gui_dialog_add(dialog, heading, dt_gui_scroll_wrap(GTK_WIDGET(report)));
+  gtk_widget_show_all(dialog);
+  dt_gui_dialog_run(GTK_DIALOG(dialog));
+  gtk_widget_destroy(dialog);
 }
 
 static void _new_smart(GtkWidget *widget, dt_lib_module_t *self)
@@ -300,8 +336,18 @@ void gui_update(dt_lib_module_t *self)
 
   gchar *status = dt_act_on_get_images_nb(TRUE, TRUE) == 1
     ? dt_delivery_summary(dt_act_on_get_main_image()) : NULL;
-  gtk_label_set_text(GTK_LABEL(d->receipt), status ? status : "");
-  gtk_widget_set_tooltip_text(d->receipt, status);
+  GtkLabel *text = GTK_LABEL(gtk_bin_get_child(GTK_BIN(d->receipt)));
+  // lines on a wrapped label apply to each paragraph independently
+  gchar *more = status ? strchr(status, '\n') : NULL;
+  if(more) more = strchr(more + 1, '\n');
+  if(more)
+  {
+    *more = '\0';
+    gchar *short_status = g_strdup_printf("%s\n%s", status, _("more..."));
+    gtk_label_set_text(text, short_status);
+    g_free(short_status);
+  }
+  else gtk_label_set_text(text, status ? status : "");
   gtk_widget_set_visible(d->receipt, status != NULL);
   g_free(status);
   if(!d->refresh_batches) return;
@@ -360,10 +406,12 @@ void gui_init(dt_lib_module_t *self)
   GtkWidget *create = dt_action_button_new(self, N_("new album..."), _new_smart, self,
                                             _("save rules for a new smart album"), 0, 0);
   g_signal_connect(d->smart, "value-changed", G_CALLBACK(_open_smart), self);
-  d->receipt = gtk_label_new(NULL);
-  gtk_label_set_ellipsize(GTK_LABEL(d->receipt), PANGO_ELLIPSIZE_END);
-  gtk_label_set_lines(GTK_LABEL(d->receipt), 3);
-  gtk_label_set_line_wrap(GTK_LABEL(d->receipt), TRUE);
+  d->receipt = dt_action_button_new(self, N_("export details"), _export_details, NULL,
+                                    _("view the last attempt, error and output files for each recipe"), 0, 0);
+  gtk_widget_set_name(d->receipt, "develop-receipt");
+  GtkLabel *text = GTK_LABEL(gtk_bin_get_child(GTK_BIN(d->receipt)));
+  gtk_label_set_lines(text, 3);
+  gtk_label_set_line_wrap(text, TRUE);
   gtk_widget_set_no_show_all(d->receipt, TRUE);
   self->widget = dt_gui_vbox(dt_ui_section_label_new(_("library")), dt_gui_hbox(all, d->latest), d->recent,
                              dt_gui_hbox(queue, create), d->smart, d->receipt, dt_cull_init(self));

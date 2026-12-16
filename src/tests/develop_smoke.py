@@ -1,4 +1,4 @@
-"""Exercise the packaged CLI with a generated Bayer DNG and no user library."""
+"""Exercise the packaged editor and CLI with synthetic images in an isolated profile."""
 
 import argparse
 import hashlib
@@ -92,6 +92,9 @@ def write_png(path, scene=0, shift=0, *, burst=False):
                 rows.extend(bytes(20 + c % 210 + shift for c in tint) * (width // 8))
             continue
         for x in range(width):
+            if not scene and (x + shift - width // 2)**2 + (y - height // 2)**2 < 66**2:
+                rows.extend((35, 214, 240))
+                continue
             level = (x + shift) * 255 // width if scene == 0 else 255 - y
             tint = 35 if ((x + shift) // 48 + y // 64) % 2 else 0
             rows.extend((min(255, level), min(255, level // 2 + tint), 200 if scene else 45))
@@ -129,6 +132,30 @@ def isolated(root):
     else:
         env["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
     return env
+
+
+def desktop_thumbnail(executable, root, source):
+    # The desktop executable initializes GTK and its plugins before serving
+    # the thumbnail request. No separate GIMP installation is involved.
+    root.mkdir()
+    env = isolated(root)
+    command = [executable, "--configdir", root / "config", "--cachedir", root / "cache",
+               "--tmpdir", root / "tmp", "--disable-opencl", "-t", "4", "--library", ":memory:",
+               "--conf", "write_sidecar_files=never", "--conf", "show_splash_screen=false",
+               "--gimp", "thumb", source, "256"]
+    result = subprocess.run(command, cwd=root, env=env, timeout=240, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, encoding="utf-8", errors="replace")
+    if result.returncode or "<<<gimp\n" not in result.stdout:
+        raise RuntimeError(f"desktop initialization failed ({result.returncode})\n{result.stdout[-1800:]}")
+    report = result.stdout.rsplit("<<<gimp\n", 1)[1].splitlines()
+    if report[1:3] != ["512 384", "gimp>>>"]:
+        raise RuntimeError(f"unexpected thumbnail response {report[:3]}")
+    output = Path(report[0]).resolve(strict=True)
+    if not output.is_relative_to((root / "tmp").resolve()) or output.name != "thumb.jpg":
+        raise RuntimeError("thumbnail escaped the isolated temporary folder")
+    if (root / "config/library.db").exists() or not output.read_bytes().startswith(b"\xff\xd8"):
+        raise RuntimeError("unexpected persistent library or missing desktop JPEG")
+    return output
 
 
 def smoke(cli, root, workflow=None, burst=False):
@@ -177,6 +204,18 @@ def smoke(cli, root, workflow=None, burst=False):
                 or struct.unpack(">II", data[16:24]) != size):
             raise RuntimeError(f"invalid render of {filename}")
         print(filename, size, len(data), hashlib.sha256(data).hexdigest())
+    desktop = None
+    if cli.parent.name == "MacOS" and cli.parent.parent.name == "Contents":
+        desktop = cli.with_name("darktable")
+    elif os.name == "nt" and (cli.parent.parent / "REVISION").is_file():
+        desktop = cli.with_name("Develop.exe")
+    if desktop:
+        thumbnail = desktop_thumbnail(desktop, root / "Desktop check", card / "raw.dng")
+        decoded = root / "desktop-preview.png"
+        run(str(thumbnail), str(decoded), "--apply-custom-presets", "false")
+        if struct.unpack(">II", decoded.read_bytes()[16:24]) != (256, 192):
+            raise RuntimeError("desktop thumbnail did not decode at the expected size")
+        print("desktop initialized GTK and generated a decodable 256x192 JPEG from the DNG")
     if workflow:
         env["DEVELOP_TEST_ROOT"] = str(root)
         env["GTK_CSD"] = "0"

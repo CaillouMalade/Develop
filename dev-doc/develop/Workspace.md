@@ -6,6 +6,10 @@ not an image library. On Windows open `Develop/bin/Develop.exe` after extracting
 archive. The Apple Silicon build requires macOS 15 or later. It has an ad-hoc signature
 and has not been notarized. See [build provenance](Source.md).
 
+The first launch can take over a minute on Windows while the application
+loads processing and storage plugins. The startup panel shows the current stage.
+The splash screen preference controls whether it appears.
+
 ## From card to delivery
 
 1. In **Library**, choose **Import**. Select a card folder in Places or add it with
@@ -19,8 +23,12 @@ and has not been notarized. See [build provenance](Source.md).
    current collection by visual similarity. Ratings and colors wait for grouping to
    finish. Lower **Similarity** for larger groups. Choose single image or side by side.
    In a pair, the outline identifies the photo receiving a rating or color. The
-   first photo in the group anchors the comparison. The strip selects another frame.
-   Advance manually, after a rating, after a color, or after either.
+   first photo in the group anchors the comparison. Choose **Pin reference** to
+   keep another frame on the left as you move through that group. **Clear pin**
+   restores the first frame. The strip selects another frame. **Inspect** shows
+   both previews at Fit, 2x or 4x. Drag a magnified preview to pan both views.
+   Use Edit at 100% to judge full-resolution detail. Advance manually, after
+   a rating, after a color, or after either.
 3. Open **Edit** on the active image. The left panel starts with quick adjustments.
    Click a heading to fold it, or use its arrow to open the full processing tool.
    Use the group menu to duplicate a layout and change its contents. The search
@@ -49,7 +57,10 @@ and has not been notarized. See [build provenance](Source.md).
    start batch export. If only one recipe failed, correct the cause and use
    **Export pending** with the same checked recipes. A current, successfully
    written recipe is skipped by this retry. The normal export action still
-   requests another export. Select one image to review the recorded outcomes.
+   requests another export. Select one image and click the status under Smart
+   albums to open **Export details**. You can select and copy the error, time
+   and recorded output paths. If a retry fails, the last written path refers
+   to the earlier output.
 
 ## Keyboard reference
 
@@ -67,7 +78,8 @@ The checks below used Windows. macOS keyboard behavior still needs interactive v
 | 0 through 5 / R | Rating / reject |
 | F1 through F5 | Red, yellow, green, blue, purple |
 | Escape | Leave Cull |
-| Comma / period | Fit / 100% in Edit |
+| Comma / period | Fit / 2x previews in Cull, Fit / 100% in Edit |
+| Alt+arrow | Pan magnified Cull previews together |
 | K / B / L | Geometry / mask brush / linear gradient |
 | M / Q | Toggle drawn masks / focus peaking |
 | O / Shift+O | Output / RAW clipping warnings |
@@ -106,8 +118,10 @@ and individual slider response follow darktable.
 The [source notes](Source.md) identify the upstream baseline and explain how to
 reverse the downstream changes. The first private snapshot introduced the
 workspace, selection and delivery controls. Revision `7ec952d` added pending
-recipe retries and verified the first Apple Silicon bundle. The second workspace revision
-adds named albums, the cursor row, mask verification and bounded parallel grouping.
+recipe retries and verified the first Apple Silicon bundle. Revision `184eafae`
+added named albums, the cursor row, mask verification and bounded parallel grouping.
+The third workspace revision adds [startup progress](../../src/gui/splash.c),
+pinned comparisons, guarded import names and per-recipe export details.
 
 - **Storage.** [Profile paths](../../src/common/file_location.c) use Develop.
   The SQLite library and data databases remain the primary store. New profiles
@@ -116,7 +130,9 @@ adds named albums, the cursor row, mask verification and bounded parallel groupi
   to migrate a catalog. A cached thumbnail alone cannot replace an offline RAW.
 - **Import.** The [copy helper](../../src/common/workflow.c) checks the exact
   destination, including same-name collisions and neighboring sidecars.
-  Matching bytes at that name count as a duplicate. Other filenames are not
+  Names belonging to offline originals, versioned XMP or mask data and
+  extensionless-stem XMP files stay reserved. Matching bytes at a registered
+  or unreserved name count as a duplicate. Other filenames are not
   searched by content. The [import job](../../src/control/jobs/control_jobs.c)
   records batch membership in internal tags excluded from normal tag export.
   A failed write may leave a partial file for inspection. A full disk, card
@@ -126,6 +142,9 @@ adds named albums, the cursor row, mask verification and bounded parallel groupi
   data is written into the source files. [Targeting](../../src/common/act_on.c)
   isolates the active frame and preserves the underlying selection. The similarity
   percentage controls a distance threshold. It is not a confidence score.
+  A pin stays within one group. Inspection retains up to two preview surfaces
+  with a maximum requested side of 3072 physical pixels. The two views share
+  the same relative pan position.
 - **Comparison and transfer.** [Comparison](../../src/libs/snapshots.c) reserves
   a separate original even with all snapshot slots occupied. If the initial
   history hash cannot be recovered in the first 64 steps, the session start is
@@ -154,6 +173,8 @@ adds named albums, the cursor row, mask verification and bounded parallel groupi
   preset settings as well as the edit revision. Moving a catalog, renaming a
   recipe or removing an already delivered file does not migrate those records.
   External services and files removed after delivery are not monitored.
+  The [details dialog](../../src/libs/library.c) reads local records without
+  opening destination files or reconnecting drives. Times use the local zone.
 - **Shortcuts.** New commands use the [action registry](../../src/gui/accelerators.c).
   Shift+B, Shift+L and Shift+M free the plain keys for masking. Some inherited
   gestures and modal cancellation keys still have direct handlers. Complete
@@ -175,6 +196,10 @@ upstream GTK, shortcut, history and RAW processing infrastructure.
   and [file naming](https://support.captureone.com/hc/en-us/articles/360002529417-Name-files-when-importing-images)
   describe the source and destination workflow. [Culling from Pro 23](https://support.captureone.com/hc/en-us/articles/7185822431645-Culling-images)
   informed grouping, thresholds and advancement. The matching algorithm is independent.
+- [Compare Variant](https://support.captureone.com/hc/en-us/articles/360002481017-Compare-Variant-Pro-Studio)
+  and [Viewer modes](https://support.captureone.com/hc/en-us/articles/360002473598-The-Viewer-modes)
+  informed pinning and comparison. Develop limits the pin to a single group
+  and synchronizes magnified previews by default. These choices are provisional.
 - [Shortcut sets](https://support.captureone.com/hc/en-us/articles/360002490637-Keyboard-shortcut-sets),
   the [Capture One 20 hotkeys](https://support.captureone.com/hc/en-us/articles/360003399778-What-are-the-hotkeys-in-Capture-One),
   [before and after](https://support.captureone.com/hc/en-us/articles/360008828758-Comparing-images-with-the-Before-After-feature)

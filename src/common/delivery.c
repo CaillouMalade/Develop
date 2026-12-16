@@ -20,6 +20,7 @@ struct dt_delivery_t
   GHashTable *remaining;
   char revision[65];
   GPtrArray *written, *skipped;
+  gchar *error;
   int counts[DT_DELIVERY_CHANGED + 1];
 };
 
@@ -143,7 +144,40 @@ static const char *_status_name(const dt_delivery_result_t status)
   }
 }
 
-static int _state(const dt_delivery_image_t *image, GString *summary)
+static void _append_time(GString *out, GKeyFile *file, const char *key,
+                         const char *field, const char *label)
+{
+  const gint64 stamp = g_key_file_get_int64(file, key, field, NULL);
+  if(stamp <= 0) return;
+  GDateTime *time = g_date_time_new_from_unix_local(stamp / G_USEC_PER_SEC);
+  if(time)
+  {
+    gchar *local = g_date_time_format(time, "%x  %X");
+    if(local) g_string_append_printf(out, "\n%s  %s", label, local);
+    g_free(local);
+    g_date_time_unref(time);
+  }
+}
+
+static void _append_details(GString *out, GKeyFile *file, const char *key)
+{
+  if(g_key_file_get_integer(file, key, "result", NULL) != DT_DELIVERY_WRITTEN)
+    _append_time(out, file, key, "attempted", _("last attempt"));
+  gchar *error = g_key_file_get_string(file, key, "error", NULL);
+  if(error) g_string_append_printf(out, "\n%s", error);
+  g_free(error);
+  gchar **skipped = g_key_file_get_string_list(file, key, "skipped", NULL, NULL);
+  for(int i = 0; skipped && skipped[i]; i++)
+    g_string_append_printf(out, "\n%s  %s", _("skipped"), skipped[i]);
+  g_strfreev(skipped);
+  _append_time(out, file, key, "last_write", _("last written"));
+  gchar **written = g_key_file_get_string_list(file, key, "written", NULL, NULL);
+  for(int i = 0; written && written[i]; i++)
+    g_string_append_printf(out, "\n%s", written[i]);
+  g_strfreev(written);
+}
+
+static int _state(const dt_delivery_image_t *image, GString *summary, const gboolean details)
 {
   int flags = image->exported ? EVER : 0;
   const gboolean busy = g_hash_table_contains(in_flight, GINT_TO_POINTER(image->id));
@@ -178,9 +212,10 @@ static int _state(const dt_delivery_image_t *image, GString *summary)
     if(summary)
     {
       gchar *name = g_key_file_get_string(file, key, "name", NULL);
-      if(summary->len) g_string_append_c(summary, '\n');
+      if(summary->len) g_string_append(summary, details ? "\n\n" : "\n");
       g_string_append_printf(summary, "%s - %s", name ? name : _("export"), _status_name(status));
       g_free(name);
+      if(details) _append_details(summary, file, key);
     }
   }
   g_strfreev(groups);
@@ -197,22 +232,32 @@ static void _sql_state(sqlite3_context *ctx, int argc, sqlite3_value **values)
   const char *revision = (const char *)sqlite3_value_text(values[4]);
   g_strlcpy(image.revision, revision ? revision : "", sizeof(image.revision));
   G_LOCK(receipts);
-  const int flags = _state(&image, NULL);
+  const int flags = _state(&image, NULL, FALSE);
   G_UNLOCK(receipts);
   sqlite3_result_int(ctx, flags);
 }
 
-gchar *dt_delivery_summary(const dt_imgid_t id)
+static gchar *_describe(const dt_imgid_t id, const gboolean details)
 {
   dt_delivery_image_t image;
   if(!dt_is_valid_imgid(id) || !_image(id, &image)) return NULL;
   GString *summary = g_string_new(NULL);
   G_LOCK(receipts);
-  const int flags = _state(&image, summary);
+  const int flags = _state(&image, summary, details);
   G_UNLOCK(receipts);
   if(!summary->len)
     g_string_append(summary, flags & EVER ? _("previous export unverified") : _("never exported"));
   return g_string_free(summary, FALSE);
+}
+
+gchar *dt_delivery_summary(const dt_imgid_t id)
+{
+  return _describe(id, FALSE);
+}
+
+gchar *dt_delivery_details(const dt_imgid_t id)
+{
+  return _describe(id, TRUE);
 }
 
 static void _cleanup(void *data)
@@ -346,6 +391,13 @@ void dt_delivery_output(const char *path, const gboolean skipped)
   if(job) g_ptr_array_add(skipped ? job->skipped : job->written, g_strdup(path));
 }
 
+void dt_delivery_error(const char *reason, const char *path)
+{
+  dt_delivery_t *job = g_private_get(&active);
+  if(job && !job->error)
+    job->error = path ? g_strdup_printf("%s  %s", reason, path) : g_strdup(reason);
+}
+
 static void _paths(GKeyFile *file, const char *group, const char *key, GPtrArray *paths)
 {
   if(paths->len)
@@ -365,10 +417,13 @@ static gboolean _save(const dt_delivery_image_t *image, dt_delivery_t *job,
   g_key_file_set_string(file, key, "revision", image->revision);
   g_key_file_set_int64(file, key, "attempted", g_get_real_time());
   g_key_file_set_integer(file, key, "result", status);
-  _paths(file, key, "written", job->written);
+  if(job->error) g_key_file_set_string(file, key, "error", job->error);
+  else g_key_file_remove_key(file, key, "error", NULL);
   _paths(file, key, "skipped", job->skipped);
   if(job->written->len)
   {
+    // a failed retry must leave the preceding output paths with their timestamp
+    _paths(file, key, "written", job->written);
     g_key_file_set_boolean(file, "image", "delivered", TRUE);
     g_key_file_set_int64(file, key, "last_write", g_get_real_time());
     g_key_file_set_string(file, key, "last_revision", job->revision);
@@ -406,6 +461,7 @@ dt_delivery_result_t dt_delivery_finish(dt_delivery_t *job, const dt_imgid_t id,
     status = DT_DELIVERY_FAILED;
   }
   job->counts[status]++;
+  g_clear_pointer(&job->error, g_free);
   g_ptr_array_set_size(job->written, 0);
   g_ptr_array_set_size(job->skipped, 0);
   return status;
@@ -437,6 +493,7 @@ void dt_delivery_close(dt_delivery_t *job)
   g_ptr_array_unref(job->written);
   g_ptr_array_unref(job->skipped);
   g_hash_table_unref(job->remaining);
+  g_free(job->error);
   g_free(job->settings);
   g_free(job->key);
   g_free(job->name);

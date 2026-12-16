@@ -4,6 +4,7 @@
 #include "common/collection.h"
 #include "common/database.h"
 #include "common/debug.h"
+#include "common/image.h"
 #include "common/tags.h"
 #include "control/conf.h"
 
@@ -29,26 +30,86 @@ static gboolean _matches(GFile *file, const char *data, const gsize size)
   return equal;
 }
 
-static gboolean _has_sidecar(const char *path)
+// an old versioned mask or XMP can attach to a new original on import.
+// Index the directory once per import, including extensionless Lightroom stems
+static GHashTable *_reserved_names(GHashTable *folders, const char *path, GError **error)
 {
+  gchar *folder = g_path_get_dirname(path);
+  GHashTable *names = g_hash_table_lookup(folders, folder);
+  if(names)
+  {
+    g_free(folder);
+    return names;
+  }
+
+  GDir *dir = g_dir_open(folder, 0, error);
+  if(!dir)
+  {
+    g_free(folder);
+    return NULL;
+  }
+  names = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+  const char *entry;
+  while((entry = g_dir_read_name(dir)))
+  {
+    const char *tail = strrchr(entry, '.');
+    if(!tail || (g_ascii_strcasecmp(tail, ".xmp") && g_ascii_strcasecmp(tail, ".dtdata"))) continue;
+    char *name = g_ascii_strdown(entry, tail - entry);
+    char *ext = strrchr(name, '.');
+    if(ext)
+    {
+      char *p = ext;
+      while(p > name && g_ascii_isdigit(p[-1])) p--;
+      if(p > name && p < ext && p[-1] == '_')
+        g_hash_table_add(names, g_strdup_printf("%.*s%s", (int)(p - name - 1), name, ext));
+    }
+    g_hash_table_add(names, name);
+  }
+  g_dir_close(dir);
+  g_hash_table_insert(folders, folder, names);
+  return names;
+}
+
+static gboolean _has_sidecar(GHashTable *names, const char *base, const char *path)
+{
+  char *name = g_ascii_strdown(base, -1);
+  gboolean found = g_hash_table_contains(names, name);
+  char *ext = strrchr(name, '.');
+  if(ext)
+  {
+    *ext = '\0';
+    found |= g_hash_table_contains(names, name);
+  }
+  g_free(name);
+  if(found) return TRUE;
+
+  // a sidecar for an earlier member of this batch may have appeared since the scan
   char *xmp = g_strconcat(path, ".xmp", NULL);
   char *masks = g_strconcat(path, ".dtdata", NULL);
-  const gboolean found = g_file_test(xmp, G_FILE_TEST_EXISTS) || g_file_test(masks, G_FILE_TEST_EXISTS);
+  found = g_file_test(xmp, G_FILE_TEST_EXISTS) || g_file_test(masks, G_FILE_TEST_EXISTS);
   g_free(masks);
   g_free(xmp);
   return found;
 }
 
-gboolean dt_workflow_copy(const char *data, const gsize size, char **path,
+gboolean dt_workflow_copy(GHashTable *folders, const dt_filmid_t film,
+                          const char *data, const gsize size, char **path,
                           gboolean *duplicate, GError **error)
 {
   *duplicate = FALSE;
-  const char *dot = strrchr(*path, '.');
-  if(!dot || !size)
+  gchar *base = g_path_get_basename(*path);
+  const char *ext = strrchr(base, '.');
+  const char *dot = ext ? strrchr(*path, '.') : NULL;
+  const gboolean invalid = !ext || ext == base || !ext[1] || !size;
+  g_free(base);
+  if(invalid)
   {
     g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT, _("empty file or missing extension"));
     return FALSE;
   }
+
+  GHashTable *names = _reserved_names(folders, *path, error);
+  if(!names) return FALSE;
 
   // creating exclusively also protects a paired JPEG when only its RAW
   // partner went through the naming pattern's conflict check
@@ -57,19 +118,19 @@ gboolean dt_workflow_copy(const char *data, const gsize size, char **path,
     gchar *candidate = suffix
       ? g_strdup_printf("%.*s_%d%s", (int)(dot - *path), *path, suffix, dot)
       : g_strdup(*path);
-    if(_has_sidecar(candidate))
-    {
-      g_free(candidate);
-      continue;
-    }
-
+    // a missing original may still own this name and its edits in the library
+    gchar *filename = g_path_get_basename(candidate);
+    const gboolean registered = dt_is_valid_filmid(film) && dt_is_valid_imgid(dt_image_get_id(film, filename));
+    const gboolean reserved = registered || _has_sidecar(names, filename, candidate);
+    g_free(filename);
     GFile *file = g_file_new_for_path(candidate);
     GError *failure = NULL;
-    GFileOutputStream *out = g_file_create(file, G_FILE_CREATE_NONE, NULL, &failure);
-    if(!out && g_error_matches(failure, G_IO_ERROR, G_IO_ERROR_EXISTS))
+    GFileOutputStream *out = reserved ? NULL : g_file_create(file, G_FILE_CREATE_NONE, NULL, &failure);
+    if(reserved || (!out && g_error_matches(failure, G_IO_ERROR, G_IO_ERROR_EXISTS)))
     {
       g_clear_error(&failure);
-      *duplicate = g_file_query_file_type(file, G_FILE_QUERY_INFO_NOFOLLOW_SYMLINKS, NULL)
+      *duplicate = (!reserved || registered)
+                   && g_file_query_file_type(file, G_FILE_QUERY_INFO_NOFOLLOW_SYMLINKS, NULL)
                      == G_FILE_TYPE_REGULAR && _matches(file, data, size);
       if(!*duplicate)
       {

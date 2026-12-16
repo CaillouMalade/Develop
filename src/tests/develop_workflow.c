@@ -28,11 +28,13 @@
 #include "develop/masks.h"
 #include "gui/accelerators.h"
 #include "gui/gtk.h"
+#include "gui/splash.h"
 #include "libs/lib.h"
 #include "views/view.h"
 
 #ifdef HAVE_AI
 #include "common/ai/segmentation.h"
+#include "common/ai_models.h"
 #endif
 
 #ifdef _WIN32
@@ -50,7 +52,7 @@ static gboolean _check(const gboolean ok, const char *description)
 
 #define CHECK(x) if(!_check((x), #x)) return G_SOURCE_REMOVE
 
-static gboolean _render(GtkWidget *widget, const char *filename)
+static cairo_surface_t *_draw_widget(GtkWidget *widget)
 {
   cairo_surface_t *surface = cairo_image_surface_create(CAIRO_FORMAT_RGB24,
                                                         gtk_widget_get_allocated_width(widget),
@@ -58,9 +60,36 @@ static gboolean _render(GtkWidget *widget, const char *filename)
   cairo_t *cr = cairo_create(surface);
   gtk_widget_draw(widget, cr);
   cairo_destroy(cr);
+  cairo_surface_flush(surface);
+  return surface;
+}
+
+static gboolean _render(GtkWidget *widget, const char *filename)
+{
+  cairo_surface_t *surface = _draw_widget(widget);
   const cairo_status_t status = cairo_surface_write_to_png(surface, filename);
   cairo_surface_destroy(surface);
   return status == CAIRO_STATUS_SUCCESS;
+}
+
+static gboolean _moved_both(GtkWidget *viewer)
+{
+  cairo_surface_t *before = _draw_widget(viewer);
+  const int col = cairo_image_surface_get_width(before) / 2;
+  const int y = cairo_image_surface_get_height(before) / 3;
+  const int stride = cairo_image_surface_get_stride(before);
+  const float x = dt_action_process("lib/albums/pan previews", 0, "left", "move", 1.0f);
+  cairo_surface_t *after = _draw_widget(viewer);
+  gboolean moved = fabsf(x - 0.4f) < 0.001f;
+  for(int i = 0; i < 2 && moved; i++)
+  {
+    const int offset = y * stride + 4 * (i * col + col / 8);
+    moved = memcmp(cairo_image_surface_get_data(before) + offset,
+                   cairo_image_surface_get_data(after) + offset, 4 * (col * 3 / 4)) != 0;
+  }
+  cairo_surface_destroy(before);
+  cairo_surface_destroy(after);
+  return moved;
 }
 
 static GtkWidget *_find_section(GtkWidget *widget, const char *name)
@@ -251,6 +280,38 @@ static gboolean _respond_to_album(gpointer data)
       _render(l->data, "new-album.png");
       gtk_dialog_response(dialog, GTK_RESPONSE_ACCEPT);
     }
+    break;
+  }
+  g_list_free(windows);
+  return G_SOURCE_REMOVE;
+}
+
+static gboolean report_seen;
+
+static gboolean _respond_to_report(gpointer unused)
+{
+  GList *windows = gtk_window_list_toplevels();
+  for(const GList *l = windows; l; l = l->next)
+  {
+    if(!GTK_IS_DIALOG(l->data) || !gtk_widget_get_visible(l->data)
+       || g_strcmp0(gtk_window_get_title(l->data), "export details")) continue;
+    GtkDialog *dialog = GTK_DIALOG(l->data);
+    GtkContainer *content = GTK_CONTAINER(gtk_dialog_get_content_area(dialog));
+    GtkWidget *scroll = dt_gui_container_nth_child(content, 1);
+    if(GTK_IS_SCROLLED_WINDOW(scroll) && GTK_IS_TEXT_VIEW(gtk_bin_get_child(GTK_BIN(scroll))))
+    {
+      GtkTextView *report = GTK_TEXT_VIEW(gtk_bin_get_child(GTK_BIN(scroll)));
+      GtkTextBuffer *buffer = gtk_text_view_get_buffer(report);
+      GtkTextIter start, end;
+      gtk_text_buffer_get_bounds(buffer, &start, &end);
+      gchar *text = gtk_text_buffer_get_text(buffer, &start, &end, FALSE);
+      report_seen = !gtk_text_view_get_editable(report) && strstr(text, "web - written")
+        && strstr(text, "two.jpg") && strstr(text, "print - failed") && strstr(text, "blocked")
+        && strstr(text, "could not create folder") && strstr(text, "last attempt")
+        && strstr(text, "last written") && _render(l->data, "export-details.png");
+      g_free(text);
+    }
+    gtk_dialog_response(dialog, GTK_RESPONSE_CLOSE);
     break;
   }
   g_list_free(windows);
@@ -490,6 +551,65 @@ static gboolean _verify_groups(void)
   return ok;
 }
 
+static gboolean _test_copy_collisions(const dt_imgid_t id)
+{
+  const dt_image_t *image = dt_image_cache_get(id, 'r');
+  CHECK(image != NULL);
+  const dt_filmid_t film = image->film_id;
+  dt_image_cache_read_release(image);
+  CHECK(dt_is_valid_filmid(film) && dt_image_get_id(film, "two.png") == id);
+  const char *reserved[] = { "shoot.xmp", "shoot_1.png.dtdata", "shoot_2_01.png.xmp",
+                             "shoot_3_02.png.dtdata", "shoot_4.XMP" };
+  CHECK(!g_mkdir("guard", 0700));
+  for(int i = 0; i < G_N_ELEMENTS(reserved); i++)
+  {
+    gchar *name = g_build_filename("guard", reserved[i], NULL);
+    CHECK(g_file_set_contents(name, "fixture", -1, NULL));
+    g_free(name);
+  }
+  gchar *source = NULL;
+  gsize size;
+  CHECK(g_file_get_contents("card/one.png", &source, &size, NULL));
+  GHashTable *folders = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
+                                               (GDestroyNotify)g_hash_table_unref);
+  gboolean duplicate;
+  GError *error = NULL;
+  gchar *out = g_build_filename("guard", "shoot.png", NULL);
+  CHECK(dt_workflow_copy(folders, NO_FILMID, source, size, &out, &duplicate, &error));
+  CHECK(!duplicate && !error && g_str_has_suffix(out, "shoot_5.png"));
+  CHECK(_equal_files(out, "card/one.png"));
+  g_free(out);
+  out = g_build_filename("guard", "shoot.png", NULL);
+  CHECK(dt_workflow_copy(folders, NO_FILMID, source, size, &out, &duplicate, &error));
+  CHECK(duplicate && !error && g_str_has_suffix(out, "shoot_5.png"));
+  g_free(out);
+  for(int i = 0; i < G_N_ELEMENTS(reserved); i++)
+  {
+    gchar *name = g_build_filename("guard", reserved[i], NULL), *contents = NULL;
+    CHECK(g_file_get_contents(name, &contents, NULL, NULL) && !strcmp(contents, "fixture"));
+    g_free(contents);
+    g_free(name);
+  }
+  CHECK(g_file_set_contents("guard/unavailable", "file", -1, NULL));
+  out = g_build_filename("guard", "unavailable", "copy.png", NULL);
+  CHECK(!dt_workflow_copy(folders, NO_FILMID, source, size, &out, &duplicate, &error));
+  CHECK(error && !duplicate);
+  g_clear_error(&error);
+  g_free(out);
+  CHECK(!g_rename("store/two.png", "held-original.png"));
+  out = g_build_filename("store", "two.png", NULL);
+  CHECK(dt_workflow_copy(folders, film, source, size, &out, &duplicate, &error));
+  CHECK(!duplicate && !error && g_str_has_suffix(out, "two_1.png"));
+  CHECK(!g_file_test("store/two.png", G_FILE_TEST_EXISTS));
+  CHECK(dt_image_get_id(film, "two.png") == id);
+  CHECK(!g_rename("held-original.png", "store/two.png"));
+  CHECK(_equal_files("store/two.png", "card/two.png"));
+  g_free(out);
+  g_free(source);
+  g_hash_table_unref(folders);
+  return TRUE;
+}
+
 static gboolean _exercise(gpointer unused)
 {
   static int step;
@@ -503,6 +623,21 @@ static gboolean _exercise(gpointer unused)
   switch(step++)
   {
     case 0:
+      CHECK(dt_conf_get_bool("show_splash_screen"));
+      CHECK(!darktable.splash.start_screen);
+      dt_splash_screen_create(FALSE);
+      CHECK(darktable.splash.start_screen != NULL);
+      const gint64 now = g_get_monotonic_time();
+      dt_splash_modules_t progress = { .total = 2, .message = "loading adjustments (%d%%)",
+                                      .last = now - G_USEC_PER_SEC, .start = now - 3 * G_USEC_PER_SEC };
+      dt_splash_module_loaded(&progress);
+      CHECK(!strcmp(gtk_label_get_text(GTK_LABEL(darktable.splash.progress_text)), "loading adjustments (50%)"));
+      CHECK(_render(darktable.splash.start_screen, "loading.png"));
+      dt_splash_screen_destroy();
+      dt_conf_set_bool("show_splash_screen", FALSE);
+      dt_splash_screen_create(FALSE);
+      CHECK(!darktable.splash.start_screen);
+      dt_conf_set_bool("show_splash_screen", TRUE);
       gtk_window_unmaximize(GTK_WINDOW(window));
       gtk_window_resize(GTK_WINDOW(window), 1440, 900);
       break;
@@ -709,21 +844,69 @@ static gboolean _exercise(gpointer unused)
       CHECK(dt_cull_current() == first);
       dt_action_t *mode = dt_action_locate(NULL, (gchar *[]){"lib", "albums", "compare", NULL}, FALSE);
       CHECK(mode && mode->target);
-      dt_bauhaus_combobox_set(mode->target, 1);
+      dt_action_process("lib/albums/compare", 0, NULL, "item:side by side", 1.0f);
+      CHECK(dt_bauhaus_combobox_get(mode->target) == 1);
       dt_action_process("views/lighttable/move/horizontal", 0, "move", "next", 1.0f);
       CHECK(dt_cull_current() == second);
       dt_action_t *advance = dt_action_locate(NULL, (gchar *[]){"lib", "albums", "advance", NULL}, FALSE);
       CHECK(advance && advance->target);
-      dt_bauhaus_combobox_set(advance->target, 3);
+      dt_action_process("lib/albums/advance", 0, NULL, "item:after either", 1.0f);
+      CHECK(dt_bauhaus_combobox_get(advance->target) == 3);
       break;
     case 14:
+    {
       CHECK(_render(window, "pair.png"));
+      dt_action_t *pin = dt_action_locate(NULL, (gchar *[]){"lib", "albums", "pin reference", NULL}, FALSE);
+      dt_action_t *clear = dt_action_locate(NULL, (gchar *[]){"lib", "albums", "clear pin", NULL}, FALSE);
+      dt_action_t *zoom = dt_action_locate(NULL, (gchar *[]){"lib", "albums", "inspect", NULL}, FALSE);
+      CHECK(pin && pin->target && clear && clear->target && zoom && zoom->target);
+      CHECK(gtk_widget_is_sensitive(pin->target) && !gtk_widget_is_sensitive(clear->target));
+      g_signal_emit_by_name(pin->target, "clicked");
+      CHECK(!gtk_widget_is_sensitive(pin->target) && gtk_widget_is_sensitive(clear->target));
+      CHECK(dt_cull_current() == second);
+      _key(GDK_KEY_Left);
+      CHECK(dt_cull_current() == first);
+      _key(GDK_KEY_period);
+      CHECK(dt_bauhaus_combobox_get(zoom->target) == 1);
+      step = 70;
+      break;
+    }
+    case 70:
+      CHECK(_render(window, "inspect.png"));
+      CHECK(dt_act_on_get_main_image() == first && dt_act_on_get_images_nb(TRUE, TRUE) == 1);
+      dt_action_process("lib/albums/inspect", 0, NULL, "item:4x", 1.0f);
+      break;
+    case 71:
+    {
+      dt_action_t *zoom = dt_action_locate(NULL, (gchar *[]){"lib", "albums", "inspect", NULL}, FALSE);
+      CHECK(dt_bauhaus_combobox_get(zoom->target) == 2);
+      CHECK(_render(window, "detail.png"));
+      dt_action_t *pan = dt_action_locate(NULL, (gchar *[]){"lib", "albums", "pan previews", NULL}, FALSE);
+      CHECK(pan && GTK_IS_DRAWING_AREA(pan->target) && _moved_both(pan->target));
+      CHECK(_render(window, "panned.png"));
+      CHECK(dt_action_process("lib/albums/pan previews", 0, "up", "move", 9.0f) == 0.0f);
+      CHECK(dt_action_process("lib/albums/pan previews", 0, "center", "move", 1.0f) == 0.5f);
+      CHECK(dt_cull_current() == first);
+      _key(GDK_KEY_comma);
+      CHECK(dt_bauhaus_combobox_get(zoom->target) == 0);
+      _key(GDK_KEY_Right);
+      CHECK(dt_cull_current() == second);
+      dt_action_t *pin = dt_action_locate(NULL, (gchar *[]){"lib", "albums", "pin reference", NULL}, FALSE);
+      dt_action_t *clear = dt_action_locate(NULL, (gchar *[]){"lib", "albums", "clear pin", NULL}, FALSE);
+      CHECK(!gtk_widget_is_sensitive(pin->target) && gtk_widget_is_sensitive(clear->target));
+      g_signal_emit_by_name(clear->target, "clicked");
+      CHECK(gtk_widget_is_sensitive(pin->target) && !gtk_widget_is_sensitive(clear->target));
+      g_signal_emit_by_name(pin->target, "clicked");
+      step = 15;
       _key(GDK_KEY_F3);
       CHECK(dt_colorlabels_get_labels(second) == (1 << DT_COLORLABELS_GREEN));
       CHECK(!dt_colorlabels_get_labels(first) && !dt_colorlabels_get_labels(other));
       break;
+    }
     case 15:
       CHECK(dt_cull_current() == other);
+      CHECK(!gtk_widget_is_sensitive(dt_action_locate(NULL,
+            (gchar *[]){"lib", "albums", "clear pin", NULL}, FALSE)->target));
       dt_action_process("lib/albums/prev group", 0, NULL, NULL, 1.0f);
       break;
     case 16:
@@ -820,6 +1003,9 @@ static gboolean _exercise(gpointer unused)
         break;
       }
       CHECK(_receipt_has(second, "web - skipped"));
+      gchar *skipped = dt_delivery_details(second);
+      CHECK(skipped && strstr(skipped, "two.jpg") && !strstr(skipped, "last written"));
+      g_free(skipped);
       CHECK(_render(window, "saved-album.png"));
       dt_delivery_open_album(DT_DELIVERY_COMPLETE_RULE, FALSE);
       CHECK(!dt_collection_get_count_no_group(darktable.collection));
@@ -848,6 +1034,15 @@ static gboolean _exercise(gpointer unused)
       }
       CHECK(_receipt_has(second, "web - written"));
       CHECK(_receipt_has(second, "print - failed"));
+      dt_selection_select_single(darktable.selection, second);
+      dt_lib_module_t *albums = dt_lib_get_module("albums");
+      albums->gui_update(albums);
+      dt_action_t *details = dt_action_locate(NULL, (gchar *[]){"lib", "albums", "export details", NULL}, FALSE);
+      CHECK(details && GTK_IS_BUTTON(details->target) && gtk_widget_get_visible(details->target));
+      CHECK(dt_act_on_get_main_image() == second);
+      g_timeout_add(180, _respond_to_report, NULL);
+      g_signal_emit_by_name(details->target, "clicked");
+      CHECK(report_seen);
       CHECK(g_file_test("web/two.jpg", G_FILE_TEST_IS_REGULAR));
       CHECK(_exported(second));
       CHECK(dt_is_tag_attached(dt_tag_get_tag_id_by_name("darktable|exported"), second));
@@ -866,6 +1061,9 @@ static gboolean _exercise(gpointer unused)
         break;
       }
       CHECK(_receipt_has(second, "print - written"));
+      gchar *retry = dt_delivery_details(second);
+      CHECK(retry && !strstr(retry, "blocked") && strstr(retry, "two.tif"));
+      g_free(retry);
       CHECK(g_file_test("print/two.tif", G_FILE_TEST_IS_REGULAR));
       CHECK(!dt_collection_get_count_no_group(darktable.collection));
       dt_delivery_open_album(DT_DELIVERY_COMPLETE_RULE, FALSE);
@@ -949,7 +1147,7 @@ static gboolean _exercise(gpointer unused)
       CHECK(!_exporting(second));
       CHECK(!g_file_test("batch-print/two_01.tif", G_FILE_TEST_EXISTS));
       CHECK(!g_rename("store/two.png", "offline-copy.png"));
-      _disk_job(second, "offline", "jpeg", "reconnected", 0);
+      _disk_job(second, "web", "jpeg", "reconnected", 0);
       break;
     case 37:
       if(_exporting(second) && waits++ < 110)
@@ -957,11 +1155,14 @@ static gboolean _exercise(gpointer unused)
         step--;
         break;
       }
-      CHECK(_receipt_has(second, "offline - original unavailable"));
+      CHECK(_receipt_has(second, "web - original unavailable"));
+      gchar *previous = dt_delivery_details(second);
+      CHECK(previous && strstr(previous, "two_01.jpg") && !strstr(previous, "reconnected"));
+      g_free(previous);
       CHECK(!g_file_test("reconnected/two.jpg", G_FILE_TEST_EXISTS));
       CHECK(!g_rename("offline-copy.png", "store/two.png"));
       CHECK(_equal_files("store/two.png", "card/two.png"));
-      _disk_job(second, "offline", "jpeg", "reconnected", 0);
+      _disk_job(second, "web", "jpeg", "reconnected", 0);
       break;
     case 38:
       if(_exporting(second) && waits++ < 120)
@@ -969,7 +1170,10 @@ static gboolean _exercise(gpointer unused)
         step--;
         break;
       }
-      CHECK(_receipt_has(second, "offline - written"));
+      CHECK(_receipt_has(second, "web - written"));
+      gchar *updated = dt_delivery_details(second);
+      CHECK(updated && strstr(updated, "reconnected") && !strstr(updated, "two_01.jpg"));
+      g_free(updated);
       CHECK(g_file_test("reconnected/two.jpg", G_FILE_TEST_IS_REGULAR));
       dt_delivery_open_album(DT_DELIVERY_PENDING_RULE, TRUE);
       CHECK(!dt_collection_get_count_no_group(darktable.collection));
@@ -1025,9 +1229,83 @@ static gboolean _exercise(gpointer unused)
       CHECK(dev->form_visible && (dev->form_visible->type & DT_MASKS_GRADIENT));
       CHECK(!dt_is_valid_maskid(base->blend_params->mask_id));
       dt_masks_change_form_gui(NULL);
+#ifdef HAVE_AI
+      if(g_getenv("DEVELOP_TEST_MODELS"))
+      {
+        dt_conf_set_bool("plugins/ai/auto_check_updates", FALSE);
+        dt_conf_set_string("plugins/ai/provider", "CPU");
+        dt_conf_set_string("plugins/ai/models_path", g_getenv("DEVELOP_TEST_MODELS"));
+        dt_conf_set_bool("plugins/ai/enabled", TRUE);
+        dt_ai_registry_set_enabled(TRUE);
+        dt_ai_models_init_lazy();
+        dt_ai_models_set_active_for_task("mask", "mask-object-sam21-small");
+        CHECK(dt_masks_object_available());
+        step = 59;
+        break;
+      }
+#endif
       CHECK(!dt_view_manager_switch(darktable.view_manager, "lighttable"));
       break;
+#ifdef HAVE_AI
+    case 59:
+    {
+      CHECK(dt_dev_gui_module() == local);
+      dt_action_t *ai = dt_action_locate(NULL, (gchar *[]){"lib", "cursors", "AI object", NULL}, FALSE);
+      CHECK(ai && ai->target && GTK_IS_BUTTON(ai->target));
+      CHECK(gtk_widget_is_sensitive(ai->target) && gtk_widget_get_visible(ai->target));
+      g_signal_emit_by_name(ai->target, "clicked");
+      started = g_get_monotonic_time();
+      break;
+    }
+    case 60:
+    {
+      CHECK(dev->form_visible && (dev->form_visible->type & DT_MASKS_OBJECT));
+      CHECK(dev->form_gui->creation && dev->form_gui->creation_module == local);
+      dt_masks_object_creation_params_t params;
+      CHECK(dt_masks_object_creation_get_params(&params) && params.as_paths_locked && params.as_paths);
+      // the object tool exposes hints only when the asynchronous encoder is ready
+      char hint[1024] = { 0 };
+      dev->form_visible->functions->set_hint_message(dev->form_gui, dev->form_visible, 100, hint, sizeof(hint));
+      if(!*hint)
+      {
+        CHECK(g_get_monotonic_time() - started < 45 * G_USEC_PER_SEC);
+        step--;
+        break;
+      }
+      CHECK(dt_masks_events_button_pressed(local, .5f, .5f, 1., 1, GDK_BUTTON_PRESS, 0));
+      CHECK(dt_masks_events_button_released(local, .5f, .5f, 1, 0, 1.0f));
+      break;
+    }
+    case 61:
+      CHECK(_render(window, "object.png"));
+      CHECK(dt_masks_events_button_pressed(local, .15f, .15f, 1., 1, GDK_BUTTON_PRESS, GDK_SHIFT_MASK));
+      CHECK(dt_masks_events_button_released(local, .15f, .15f, 1, GDK_SHIFT_MASK, 1.0f));
+      CHECK(dt_masks_events_button_pressed(local, .5f, .5f, 1., 3, GDK_BUTTON_PRESS, 0));
+      break;
+    case 62:
+    {
+      CHECK(!dev->form_gui->creation);
+      CHECK(dt_is_valid_maskid(local->blend_params->mask_id));
+      CHECK(!dt_is_valid_maskid(base->blend_params->mask_id));
+      GList *tree = dt_masks_tree_forms(dev->forms, local->blend_params->mask_id);
+      int paths = 0;
+      for(const GList *l = tree; l; l = l->next)
+      {
+        const dt_masks_form_t *form = l->data;
+        if(form->type & DT_MASKS_PATH) paths++;
+      }
+      g_list_free(tree);
+      CHECK(paths > 0);
+      CHECK(!g_file_test("store/one_1.png.dtdata", G_FILE_TEST_EXISTS));
+      CHECK(!g_file_test("store/one_1.png.xmp", G_FILE_TEST_EXISTS));
+      CHECK(_render(window, "object-paths.png"));
+      CHECK(!dt_view_manager_switch(darktable.view_manager, "lighttable"));
+      step = 47;
+      break;
+    }
+#endif
     case 47:
+      CHECK(_test_copy_collisions(second));
       CHECK(_test_mask_transfer(second, first));
       if(!g_getenv("DEVELOP_TEST_BURST")) goto done;
       GList *burst = NULL;

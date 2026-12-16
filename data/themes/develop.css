@@ -100,6 +100,9 @@
 #develop-library #develop-queue { background: #263f37; }
 #develop-library #develop-queue label { color: #acf1be; }
 #develop-library #develop-queue:hover { background: #335748; }
+#develop-library #develop-receipt { background: transparent; border-color: transparent; padding: 2px 6px; }
+#develop-library #develop-receipt:hover { background: #353a3e; border-color: #52585c; }
+#develop-library #develop-receipt:hover label { color: #9be5dc; }
 
 #develop-cursors button {
   padding: 0.25em;
@@ -140,3 +143,35 @@
 }
 #develop-toolbar #develop-export label { color: #111c1c; }
 #develop-toolbar #develop-export:hover { background-color: #a5eee6; }
+
+#splashscreen {
+  background-color: #1a1c1f;
+  border: 1px solid #3b3f43;
+  min-width: 520px;
+}
+
+#splashscreen-logo {
+  min-width: 90px;
+  min-height: 90px;
+  margin: 32px 25px 8px 32px;
+}
+
+#splashscreen-program { margin: 18px 0 0; }
+#splashscreen-version { color: @develop_accent; font-size: 12pt; }
+#splashscreen-copyright { color: #93989e; font-size: 9pt; margin-left: 7px; }
+#splashscreen-description {
+  color: @fg_color;
+  font-size: 12pt;
+  margin: 18px 32px;
+}
+
+#splashscreen-separator {
+  background-color: #393c40;
+  margin: 2px 32px;
+}
+
+#splashscreen-progress, #splashscreen-remaining {
+  color: @develop_accent;
+  font-size: 11pt;
+  margin: 15px 32px 24px;
+}

@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 EXCLUDE = {"bin/darktable-rs-identify.exe", "share/darktable/tools/purge_nonexistent_images.bat"}
 REQUIRED = (
     "bin/Develop.exe", "bin/darktable-cli.exe", "bin/libdarktable.dll",
+    "share/darktable/ai_models.json", "share/darktable/ort_gpu.json",
     "bin/onnxruntime.dll", "share/darktable/darktablerc", "share/darktable/pixmaps/develop.svg",
     "share/darktable/themes/develop.css", "share/glib-2.0/schemas/gschemas.compiled",
     "lib/darktable/plugins/lighttable/libalbums.dll", "lib/darktable/plugins/lighttable/libworkflow.dll",

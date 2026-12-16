@@ -22,6 +22,10 @@ with the [Homebrew packager](../../packaging/macosx/3_make_hb_darktable_package.
 then [resolves and checks embedded libraries](../../packaging/macosx/develop_bundle.py).
 After extraction into a path with spaces, it validates arm64 slices, ad-hoc
 signatures and load commands, then [renders generated DNG and PNG inputs](../../src/tests/develop_smoke.py).
+The packaged desktop executable also initializes GTK through its thumbnail
+interface with an in-memory library. It renders a generated RAW into a 256 by
+192 JPEG, which the CLI decodes and checks. This exercises startup without
+driving the interactive Mac interface. The Windows archive uses the same test.
 Only the zipped app and its SHA-256 checksum belong in the private artifact.
 The app is neither Developer ID signed nor notarized.
 
@@ -78,12 +82,15 @@ python -B src/tests/develop_smoke.py "$app/bin/darktable-cli.exe" "$run" \
 
 The [GTK test](../../src/tests/develop_workflow.c) uses a memory library and
 isolated configuration, cache and temporary directories. It exercises the
-import chooser, copy verification, culling, key remapping, rating and color,
-smart albums, editing, comparison, adjustment transfer, disk recipes and
-retry. The optional burst checks 500 generated frames across 50 scenes.
+import chooser, protected offline and sidecar names, copy verification,
+culling, pinned inspection, key remapping, rating and color, smart albums,
+editing, comparison, adjustment transfer, disk recipes, receipts and retry. The optional burst checks 500 generated frames across 50 scenes.
 The driver fingerprints the input folders before and after the run. An
 optional `DEVELOP_TEST_MODELS` directory containing the extracted
-`mask-object-sam21-small` model enables two CPU segmentation checks.
+`mask-object-sam21-small` model enables two CPU segmentation checks. In an
+AI-enabled build, the test also opens object selection from the cursor row,
+adds and subtracts points and commits a path to a new local adjustment.
+The model is optional and excluded from the archives.
 These tests do not establish camera-specific rendering, hardware acceleration,
 or Mac GUI behavior. See the [workspace guide](Workspace.md) for defaults,
 control mappings and remaining limits.

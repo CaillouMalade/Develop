@@ -3042,6 +3042,7 @@ static dt_filmid_t _control_import_image_copy(const char *filename,
                                               const char **prev_filename,
                                               char **prev_output,
                                               struct dt_import_session_t *session,
+                                              GHashTable *folders,
                                               GList **imgs,
                                               guint *skipped)
 {
@@ -3095,8 +3096,8 @@ static dt_filmid_t _control_import_image_copy(const char *filename,
   }
 
   gboolean duplicate = FALSE;
-  if(!dt_workflow_copy(data, size, &output, &duplicate, &error)) goto done;
   const dt_filmid_t film = dt_import_session_film_id(session);
+  if(!dt_workflow_copy(folders, film, data, size, &output, &duplicate, &error)) goto done;
   gchar *stored_name = g_path_get_basename(output);
   if(duplicate && dt_is_valid_imgid(dt_image_get_id(film, stored_name)))
   {
@@ -3252,12 +3253,14 @@ static int32_t _control_import_job_run(dt_job_t *job)
   double update_interval = INIT_UPDATE_INTERVAL;
   const char *prev_filename = NULL;
   char *prev_output = NULL;
+  GHashTable *folders = data->session
+    ? g_hash_table_new_full(g_str_hash, g_str_equal, g_free, (GDestroyNotify)g_hash_table_unref) : NULL;
   for(GList *img = t; img && !_job_cancelled(job); img = g_list_next(img))
   {
     attempted++;
     if(data->session)
       filmid = _control_import_image_copy(img->data, &prev_filename, &prev_output,
-                                          data->session, &imgs, &skipped);
+                                          data->session, folders, &imgs, &skipped);
     else
       filmid = _control_import_image_insitu((char *)img->data, &imgs,
                                             &last_coll_update, &update_interval);
@@ -3274,6 +3277,7 @@ static int32_t _control_import_job_run(dt_job_t *job)
     }
   }
   g_free(prev_output);
+  if(folders) g_hash_table_unref(folders);
 
   const guint failed = attempted - cntr - skipped;
   if(data->session)

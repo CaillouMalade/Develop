@@ -18,6 +18,16 @@
 
 #include <gtk/gtk.h>
 
+typedef struct dt_splash_modules_t
+{
+  const char *message;
+  gint64 start, last;
+  int total, done;
+} dt_splash_modules_t;
+
+dt_splash_modules_t dt_splash_modules_begin(GDir *dir, const char *message);
+void dt_splash_module_loaded(dt_splash_modules_t *progress);
+
 void dt_splash_screen_create(const gboolean force);
 void dt_splash_screen_allow_create(const gboolean allow_create);
 void dt_splash_screen_set_progress(const char *msg);

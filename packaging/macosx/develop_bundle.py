@@ -181,6 +181,7 @@ def verify(app):
             raise RuntimeError(f"missing executable {name}")
     for name in ("LICENSE", "AUTHORS", "Icons.icns", "lib/darktable/libdarktable.dylib",
                  "share/darktable/themes/develop.css", "share/darktable/pixmaps/develop.svg",
+                 "share/darktable/ai_models.json", "share/darktable/ort_gpu.json",
                  "share/darktable/darktablerc", "etc/gtk-3.0/gtk.immodules", "etc/gtk-3.0/loaders.cache"):
         path = resources / name
         if not path.is_file() or not path.stat().st_size:

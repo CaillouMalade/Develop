@@ -37,9 +37,21 @@ typedef struct dt_cull_scan_t
   dt_cull_item_t items[];
 } dt_cull_scan_t;
 
+typedef struct dt_cull_preview_t
+{
+  cairo_surface_t *surface;
+  dt_imgid_t id;
+  int width, height;
+} dt_cull_preview_t;
+
 typedef struct dt_cull_panel_t
 {
   GtkWidget *panel, *viewer, *status, *similarity, *advance, *mode, *navigation;
+  GtkWidget *pin, *clear_pin, *zoom;
+  dt_cull_preview_t preview[2];
+  int pinned, candidate;
+  double pan_x, pan_y, drag_x, drag_y, travel_x, travel_y;
+  gboolean dragging;
   dt_cull_scan_t *scan;
   guint timer;
   int *order, *start, group, groups, pos;
@@ -133,12 +145,36 @@ static dt_cull_item_t *_item(dt_cull_panel_t *d, const int pos)
   return &d->scan->items[d->order[pos]];
 }
 
+static void _clear_previews(dt_cull_panel_t *d)
+{
+  for(int i = 0; i < G_N_ELEMENTS(d->preview); i++)
+    g_clear_pointer(&d->preview[i].surface, cairo_surface_destroy);
+  d->travel_x = d->travel_y = 0;
+}
+
+static void _recenter(dt_cull_panel_t *d)
+{
+  d->pan_x = d->pan_y = 0.5;
+  d->dragging = FALSE;
+}
+
+static int _anchor(const dt_cull_panel_t *d)
+{
+  return d->pinned >= 0 ? d->pinned : d->start[d->group];
+}
+
 static void _show(dt_cull_panel_t *d, const int pos)
 {
   if(pos < 0 || pos >= d->start[d->groups]) return;
   dt_cull_item_t *item = _item(d, pos);
+  if(d->group != item->group) _recenter(d);
   d->pos = pos;
   d->group = item->group;
+  const int first = d->start[d->group], end = d->start[d->group + 1];
+  if(d->pinned < first || d->pinned >= end) d->pinned = -1;
+  if(pos != _anchor(d)) d->candidate = pos;
+  gtk_widget_set_sensitive(d->pin, end - first > 1 && pos != d->pinned);
+  gtk_widget_set_sensitive(d->clear_pin, d->pinned >= 0);
   g_atomic_int_set(&current, item->id);
   _target_changed(FALSE);
   gchar *text = g_strdup_printf(_("group %d of %d  /  image %d of %d"),
@@ -152,6 +188,8 @@ static void _show(dt_cull_panel_t *d, const int pos)
 static void _group(dt_cull_panel_t *d, const dt_imgid_t focus)
 {
   const int count = d->scan->count;
+  const int pinned = d->pinned >= 0 ? d->order[d->pinned] : -1;
+  d->pinned = d->candidate = -1;
   const int limit = (100 - (int)dt_bauhaus_slider_get(d->similarity)) * SAMPLES + 1;
   int *leader = g_new(int, count);
   memset(d->start, 0, sizeof(int) * (count + 1));
@@ -199,6 +237,7 @@ static void _group(dt_cull_panel_t *d, const dt_imgid_t focus)
     if(!item->present) continue;
     const int at = leader[item->group]++;
     d->order[at] = i;
+    if(i == pinned) d->pinned = at;
     if(item->id == focus) pos = at;
   }
   g_free(leader);
@@ -261,6 +300,10 @@ gboolean dt_cull_stop(void)
   g_clear_pointer(&d->scan, _release);
   g_clear_pointer(&d->order, g_free);
   g_clear_pointer(&d->start, g_free);
+  _clear_previews(d);
+  d->pinned = d->candidate = -1;
+  _recenter(d);
+  dt_bauhaus_combobox_set(d->zoom, 0);
   gtk_widget_hide(d->viewer);
   gtk_widget_hide(d->panel);
   _target_changed(TRUE);
@@ -362,12 +405,15 @@ static void _collection_changed(gpointer instance, const dt_collection_change_t 
 }
 
 static void _caption(GtkWidget *widget, cairo_t *cr, const dt_imgid_t id,
-                     const int x, const int y, const int width, const gboolean active)
+                     const int x, const int y, const int width, const gboolean active,
+                     const gboolean pinned)
 {
   const int labels = dt_colorlabels_get_labels(id);
   const int rating = dt_ratings_get(id);
   gchar *file = dt_image_get_filename(id);
-  GString *text = g_string_new(file);
+  GString *text = g_string_new(NULL);
+  if(pinned) g_string_append_printf(text, "%s    ", _("reference"));
+  g_string_append(text, file);
   g_free(file);
   if(rating == DT_VIEW_REJECT) g_string_append_printf(text, "    %s", _("rejected"));
   else if(rating > 0)
@@ -398,32 +444,60 @@ static void _caption(GtkWidget *widget, cairo_t *cr, const dt_imgid_t id,
     }
 }
 
-static void _photo(GtkWidget *widget, cairo_t *cr, const dt_cull_item_t *item,
-                   const int x, const int y, const int width, const int height,
-                   const gboolean active, const gboolean caption)
+static void _photo(dt_cull_panel_t *d, cairo_t *cr, const int pos, const int slot,
+                   const int x, const int y, const int width, const int height)
 {
+  const dt_imgid_t id = _item(d, pos)->id;
+  const gboolean active = pos == d->pos, pinned = pos == d->pinned;
   const int pad = DT_PIXEL_APPLY_DPI(5);
-  const int label = caption ? DT_PIXEL_APPLY_DPI(32) : 0;
-  if(width <= 2 * pad || height <= label + 2 * pad) return;
+  const int label = slot >= 0 ? DT_PIXEL_APPLY_DPI(32) : 0;
+  const int w = width - 2 * pad, h = height - label - 2 * pad;
+  if(w <= 0 || h <= 0) return;
+
   cairo_save(cr);
-  if(active)
+  if(active || pinned)
   {
-    cairo_set_source_rgb(cr, 0.50, 0.84, 0.80);
+    if(active) cairo_set_source_rgb(cr, 0.50, 0.84, 0.80);
+    else cairo_set_source_rgb(cr, 0.79, 0.69, 0.46);
     cairo_rectangle(cr, x + 1, y + 1, width - 2, height - 2);
     cairo_set_line_width(cr, 2);
     cairo_stroke(cr);
   }
-  if(caption)
-    _caption(widget, cr, item->id, x, y + height - label/2 - pad, width, active);
+  if(slot >= 0)
+    _caption(d->viewer, cr, id, x, y + height - label/2 - pad, width, active, pinned);
+
+  // retain only the two inspection previews. Limit each surface to 3072
+  // physical pixels per side and magnify the result on larger displays
+  const int zoom = slot < 0 ? 1 : 1 << CLAMP(dt_bauhaus_combobox_get(d->zoom), 0, 2);
+  const double ppd = darktable.gui->ppd_thb;
+  const double factor = zoom == 1 ? 1.0 : MIN(1.0, 3072.0 / (ppd * zoom * MAX(w, h)));
+  const int req_w = MAX(1, (int)(w * zoom * factor)), req_h = MAX(1, (int)(h * zoom * factor));
+  dt_cull_preview_t *cache = zoom > 1 ? &d->preview[slot] : NULL;
   cairo_surface_t *surface = NULL;
-  dt_view_image_get_surface(item->id, width - 2 * pad, height - label - 2 * pad, &surface, caption);
+  if(cache && cache->surface && cache->id == id && cache->width == req_w && cache->height == req_h)
+    surface = cairo_surface_reference(cache->surface);
+  else
+  {
+    if(cache) g_clear_pointer(&cache->surface, cairo_surface_destroy);
+    const dt_view_surface_value_t status = dt_view_image_get_surface(id, req_w, req_h, &surface, slot >= 0);
+    if(cache && surface && status == DT_VIEW_SURFACE_OK)
+      *cache = (dt_cull_preview_t){ cairo_surface_reference(surface), id, req_w, req_h };
+  }
   if(surface)
   {
-    const double ppd = darktable.gui->ppd_thb;
-    const double left = x + (width - cairo_image_surface_get_width(surface) / ppd) / 2;
-    const double top = y + (height - label - cairo_image_surface_get_height(surface) / ppd) / 2;
-    cairo_translate(cr, left, top);
-    cairo_scale(cr, 1.0 / ppd, 1.0 / ppd);
+    const double scale = 1.0 / (ppd * factor);
+    const double dx = cairo_image_surface_get_width(surface) * scale - w;
+    const double dy = cairo_image_surface_get_height(surface) * scale - h;
+    if(slot >= 0 && active)
+    {
+      d->travel_x = MAX(0., dx);
+      d->travel_y = MAX(0., dy);
+    }
+    cairo_rectangle(cr, x + pad, y + pad, w, h);
+    cairo_clip(cr);
+    cairo_translate(cr, x + pad - dx * (zoom > 1 && dx > 0.0 ? d->pan_x : 0.5),
+                        y + pad - dy * (zoom > 1 && dy > 0.0 ? d->pan_y : 0.5));
+    cairo_scale(cr, scale, scale);
     cairo_set_source_surface(cr, surface, 0, 0);
     cairo_paint(cr);
     cairo_surface_destroy(surface);
@@ -435,7 +509,11 @@ static int _partner(dt_cull_panel_t *d)
 {
   const int first = d->start[d->group];
   if(!dt_bauhaus_combobox_get(d->mode) || d->start[d->group + 1] - first < 2) return -1;
-  return d->pos == first ? first + 1 : first;
+  const int anchor = _anchor(d);
+  if(d->pos != anchor) return anchor;
+  if(d->candidate >= first && d->candidate < d->start[d->group + 1] && d->candidate != anchor)
+    return d->candidate;
+  return anchor == first ? first + 1 : first;
 }
 
 static gboolean _draw(GtkWidget *widget, cairo_t *cr, dt_cull_panel_t *d)
@@ -454,17 +532,14 @@ static gboolean _draw(GtkWidget *widget, cairo_t *cr, dt_cull_panel_t *d)
   cairo_set_source_rgb(cr, 0.10, 0.105, 0.11);
   cairo_paint(cr);
   const int col = partner < 0 ? w : w / 2;
-  const int active = partner >= 0 && d->pos > partner ? col : 0;
-  _photo(widget, cr, _item(d, d->pos), active + gap, gap, col - 2 * gap,
-         d->strip_y - 2 * gap, TRUE, TRUE);
+  const int slot = partner >= 0 && d->pos != _anchor(d) ? 1 : 0;
+  _photo(d, cr, d->pos, slot, slot * col + gap, gap, col - 2 * gap, d->strip_y - 2 * gap);
   if(partner >= 0)
-    _photo(widget, cr, _item(d, partner), col - active + gap, gap, col - 2 * gap,
-           d->strip_y - 2 * gap, FALSE, TRUE);
+    _photo(d, cr, partner, 1 - slot, (1 - slot) * col + gap, gap, col - 2 * gap, d->strip_y - 2 * gap);
   for(int i = 0; i < d->strip_size; i++)
   {
     const int pos = d->strip_start + i;
-    _photo(widget, cr, _item(d, pos), d->strip_x + i * d->cell + gap/2, d->strip_y,
-           d->cell - gap, strip - gap, pos == d->pos, FALSE);
+    _photo(d, cr, pos, -1, d->strip_x + i * d->cell + gap/2, d->strip_y, d->cell - gap, strip - gap);
   }
   return TRUE;
 }
@@ -479,10 +554,82 @@ static void _clicked(GtkGestureSingle *gesture, const int n, const double x, con
   {
     const int partner = _partner(d);
     const gboolean left = x < gtk_widget_get_allocated_width(d->viewer) / 2;
-    if(partner >= 0 && (partner < d->pos) == left) _show(d, partner);
+    if(partner >= 0 && (partner == _anchor(d)) == left) _show(d, partner);
   }
   else return;
   if(n == 2) dt_ctl_switch_mode_to("darkroom");
+}
+
+static void _pan(dt_cull_panel_t *d, const double x, const double y)
+{
+  if(d->travel_x > 0) d->pan_x = CLAMP(x, 0., 1.);
+  if(d->travel_y > 0) d->pan_y = CLAMP(y, 0., 1.);
+  gtk_widget_queue_draw(d->viewer);
+}
+
+enum { PAN_LEFT, PAN_RIGHT, PAN_UP, PAN_DOWN, PAN_CENTER };
+
+static float _pan_action(gpointer target, const dt_action_element_t element,
+                         const dt_action_effect_t effect, const float size)
+{
+  dt_cull_panel_t *d = panel;
+  if(!d || !d->order || dt_bauhaus_combobox_get(d->zoom) < 1) return 0;
+  if(DT_PERFORM_ACTION(size))
+  {
+    const double step = 0.1 * size;
+    switch(element)
+    {
+      case PAN_LEFT: _pan(d, d->pan_x - step, d->pan_y); break;
+      case PAN_RIGHT: _pan(d, d->pan_x + step, d->pan_y); break;
+      case PAN_UP: _pan(d, d->pan_x, d->pan_y - step); break;
+      case PAN_DOWN: _pan(d, d->pan_x, d->pan_y + step); break;
+      case PAN_CENTER: _pan(d, 0.5, 0.5); break;
+    }
+  }
+  return element == PAN_LEFT || element == PAN_RIGHT ? d->pan_x : d->pan_y;
+}
+
+static const gchar *_pan_effects[] = { N_("move"), NULL };
+static const dt_action_element_def_t _pan_elements[] =
+  { { N_("left"), _pan_effects }, { N_("right"), _pan_effects },
+    { N_("up"), _pan_effects }, { N_("down"), _pan_effects },
+    { N_("center"), _pan_effects }, { NULL } };
+static const dt_action_def_t _pan_definition =
+  { N_("pan previews"), _pan_action, _pan_elements, NULL };
+
+static void _drag_begin(GtkGestureDrag *drag, const double x, const double y, dt_cull_panel_t *d)
+{
+  d->dragging = d->order && y < d->strip_y && dt_bauhaus_combobox_get(d->zoom) > 0;
+  d->drag_x = d->pan_x;
+  d->drag_y = d->pan_y;
+}
+
+static void _drag_update(GtkGestureDrag *drag, const double dx, const double dy, dt_cull_panel_t *d)
+{
+  if(!d->dragging || !d->order) return;
+  _pan(d, d->drag_x - dx / MAX(1., d->travel_x),
+          d->drag_y - dy / MAX(1., d->travel_y));
+}
+
+static void _drag_end(GtkGestureDrag *drag, const double dx, const double dy, dt_cull_panel_t *d)
+{
+  _drag_update(drag, dx, dy, d);
+  d->dragging = FALSE;
+}
+
+static void _pin(GtkWidget *widget, dt_cull_panel_t *d)
+{
+  if(!d->order) return;
+  d->pinned = widget == d->pin ? d->pos : -1;
+  if(d->pinned >= 0) dt_bauhaus_combobox_set(d->mode, 1);
+  _show(d, d->pos);
+}
+
+static void _inspect(GtkWidget *widget, dt_cull_panel_t *d)
+{
+  _clear_previews(d);
+  _recenter(d);
+  gtk_widget_queue_draw(d->viewer);
 }
 
 static void _updated(gpointer instance, const dt_imgid_t id, dt_cull_panel_t *d)
@@ -493,6 +640,9 @@ static void _updated(gpointer instance, const dt_imgid_t id, dt_cull_panel_t *d)
   const int end = MIN(d->strip_start + d->strip_size, d->start[d->groups]);
   for(int i = d->strip_start; !visible && i < end; i++)
     visible = _item(d, i)->id == id;
+  for(int i = 0; i < G_N_ELEMENTS(d->preview); i++)
+    if(d->preview[i].id == id)
+      g_clear_pointer(&d->preview[i].surface, cairo_surface_destroy);
   if(visible) gtk_widget_queue_draw(d->viewer);
 }
 
@@ -506,6 +656,7 @@ static void _options(GtkWidget *widget, dt_cull_panel_t *d)
   }
   else
   {
+    if(widget == d->mode) _clear_previews(d);
     dt_conf_set_int(widget == d->advance ? "plugins/lighttable/cull_advance" : "plugins/lighttable/cull_mode",
                     dt_bauhaus_combobox_get(widget));
     gtk_widget_queue_draw(d->viewer);
@@ -536,6 +687,14 @@ GtkWidget *dt_cull_init(dt_lib_module_t *self)
   gtk_overlay_add_overlay(GTK_OVERLAY(dt_ui_center_base(darktable.gui->ui)), d->viewer);
   g_signal_connect(d->viewer, "draw", G_CALLBACK(_draw), d);
   dt_gui_connect_click(d->viewer, _clicked, NULL, d);
+  dt_gui_connect_drag(d->viewer, _drag_begin, _drag_end, _drag_update, d);
+  dt_action_t *pan = dt_action_define(DT_ACTION(self), NULL, N_("pan previews"), d->viewer, &_pan_definition);
+  dt_shortcut_register(pan, PAN_LEFT, 0, GDK_KEY_Left, GDK_MOD1_MASK);
+  dt_shortcut_register(pan, PAN_RIGHT, 0, GDK_KEY_Right, GDK_MOD1_MASK);
+  dt_shortcut_register(pan, PAN_UP, 0, GDK_KEY_Up, GDK_MOD1_MASK);
+  dt_shortcut_register(pan, PAN_DOWN, 0, GDK_KEY_Down, GDK_MOD1_MASK);
+  d->pinned = d->candidate = -1;
+  _recenter(d);
   d->status = gtk_label_new(NULL);
   gtk_label_set_line_wrap(GTK_LABEL(d->status), TRUE);
   d->similarity = dt_bauhaus_slider_new_action(DT_ACTION(self), 0, 100, 1, 75, 0);
@@ -543,22 +702,25 @@ GtkWidget *dt_cull_init(dt_lib_module_t *self)
   dt_bauhaus_slider_set_format(d->similarity, "%");
   dt_bauhaus_slider_set(d->similarity, dt_conf_get_int("plugins/lighttable/similarity"));
   gtk_widget_set_tooltip_text(d->similarity, _("lower values create fewer, larger groups"));
-  d->mode = dt_bauhaus_combobox_new_action(DT_ACTION(self));
-  dt_bauhaus_widget_set_label(d->mode, NULL, N_("compare"));
-  dt_bauhaus_combobox_add(d->mode, _("single image"));
-  dt_bauhaus_combobox_add(d->mode, _("side by side"));
-  dt_bauhaus_combobox_set(d->mode, dt_conf_get_int("plugins/lighttable/cull_mode"));
-  d->advance = dt_bauhaus_combobox_new_action(DT_ACTION(self));
-  dt_bauhaus_widget_set_label(d->advance, NULL, N_("advance"));
-  dt_bauhaus_combobox_add(d->advance, _("manually"));
-  dt_bauhaus_combobox_add(d->advance, _("after rating"));
-  dt_bauhaus_combobox_add(d->advance, _("after color"));
-  dt_bauhaus_combobox_add(d->advance, _("after either"));
-  dt_bauhaus_combobox_set(d->advance, dt_conf_get_int("plugins/lighttable/cull_advance"));
-  g_signal_connect(d->mode, "value-changed", G_CALLBACK(_options), d);
-  g_signal_connect(d->advance, "value-changed", G_CALLBACK(_options), d);
+  DT_BAUHAUS_COMBOBOX_NEW_FULL(d->mode, self, NULL, N_("compare"), NULL,
+    dt_conf_get_int("plugins/lighttable/cull_mode"), _options, d,
+    N_("single image"), N_("side by side"));
+  DT_BAUHAUS_COMBOBOX_NEW_FULL(d->advance, self, NULL, N_("advance"), NULL,
+    dt_conf_get_int("plugins/lighttable/cull_advance"), _options, d,
+    N_("manually"), N_("after rating"), N_("after color"), N_("after either"));
   g_signal_connect(d->similarity, "value-changed", G_CALLBACK(_options), d);
-  d->navigation = dt_gui_vbox(d->similarity, d->mode, d->advance,
+  DT_BAUHAUS_COMBOBOX_NEW_FULL(d->zoom, self, NULL, N_("inspect"),
+    _("magnify both previews and drag to inspect the same area"), 0, _inspect, d,
+    N_("fit"), N_("2x"), N_("4x"));
+  dt_action_t *inspect = dt_action_section(DT_ACTION(self), N_("inspect"));
+  dt_shortcut_register(inspect, 0, DT_ACTION_EFFECT_COMBO_SEPARATOR + 1, GDK_KEY_comma, 0);
+  dt_shortcut_register(inspect, 0, DT_ACTION_EFFECT_COMBO_SEPARATOR + 2, GDK_KEY_period, 0);
+  d->pin = dt_action_button_new(self, N_("pin reference"), _pin, d,
+                                _("keep the active image on the left within this group"), 0, 0);
+  d->clear_pin = dt_action_button_new(self, N_("clear pin"), _pin, d,
+                                      _("compare with the first image again"), 0, 0);
+  d->navigation = dt_gui_vbox(d->similarity, d->mode, d->zoom, d->advance,
+    dt_gui_hbox(d->pin, d->clear_pin),
     dt_gui_hbox(dt_action_button_new(self, N_("prev group"), _move_group, GINT_TO_POINTER(-1),
                                      _("previous group of similar images"), 0, 0),
                 dt_action_button_new(self, N_("next group"), _move_group, GINT_TO_POINTER(1),

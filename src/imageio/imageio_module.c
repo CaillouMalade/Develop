@@ -22,6 +22,7 @@
 #include "control/control.h"
 #include "control/signal.h"
 #include "gui/accelerators.h"
+#include "gui/splash.h"
 #include "imageio/imageio_common.h"
 #include "imageio/imageio_module.h"
 
@@ -154,6 +155,7 @@ static int dt_imageio_load_modules_format(dt_imageio_t *iio)
 
   const int name_offset = strlen(SHARED_MODULE_PREFIX);
   const int name_end = strlen(SHARED_MODULE_PREFIX) + strlen(SHARED_MODULE_SUFFIX);
+  dt_splash_modules_t progress = dt_splash_modules_begin(dir, _("loading image formats (%d%%)"));
 
   while((d_name = g_dir_read_name(dir)))
   {
@@ -179,6 +181,7 @@ static int dt_imageio_load_modules_format(dt_imageio_t *iio)
     if(module->widget) g_object_ref(module->widget);
     g_free(libname);
     res = g_list_insert_sorted(res, module, dt_imageio_sort_modules_format);
+    dt_splash_module_loaded(&progress);
   }
   g_dir_close(dir);
   iio->plugins_format = res;
@@ -270,6 +273,7 @@ static int dt_imageio_load_modules_storage(dt_imageio_t *iio)
   if(!dir) return 1;
   const int name_offset = strlen(SHARED_MODULE_PREFIX),
             name_end = strlen(SHARED_MODULE_PREFIX) + strlen(SHARED_MODULE_SUFFIX);
+  dt_splash_modules_t progress = dt_splash_modules_begin(dir, _("loading export destinations (%d%%)"));
   while((d_name = g_dir_read_name(dir)))
   {
     // get lib*.so
@@ -289,6 +293,7 @@ static int dt_imageio_load_modules_storage(dt_imageio_t *iio)
     if(module->widget) g_object_ref(module->widget);
     g_free(libname);
     dt_imageio_insert_storage(module);
+    dt_splash_module_loaded(&progress);
   }
   g_dir_close(dir);
   return 0;

@@ -136,9 +136,9 @@
   <dtconfig prefs="misc" section="interface">
     <name>show_splash_screen</name>
     <type>bool</type>
-    <default>false</default>
+    <default>true</default>
     <shortdescription>show splash screen at startup</shortdescription>
-    <longdescription>display a small window showing the progress of darktable startup before the main window appears</longdescription>
+    <longdescription>show loading progress before the Develop workspace opens</longdescription>
   </dtconfig>
   <dtconfig prefs="misc" section="interface" common="yes">
     <name>ui/show_welcome_screen</name>

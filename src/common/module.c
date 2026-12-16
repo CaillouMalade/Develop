@@ -23,6 +23,8 @@
 #include "config.h"
 #include "common/file_location.h"
 #include "common/module.h"
+#include "common/darktable.h"
+#include "gui/splash.h"
 
 GList *dt_module_load_modules(const char *subdir,
                               const size_t module_size,
@@ -41,6 +43,10 @@ GList *dt_module_load_modules(const char *subdir,
   if(!dir) return NULL;
   const int name_offset = strlen(SHARED_MODULE_PREFIX),
             name_end = strlen(SHARED_MODULE_PREFIX) + strlen(SHARED_MODULE_SUFFIX);
+  const char *stage = !strcmp(subdir, "/plugins") ? _("loading adjustments (%d%%)")
+                      : !strcmp(subdir, "/views") ? _("loading views (%d%%)")
+                      : _("loading workspace tools (%d%%)");
+  dt_splash_modules_t progress = dt_splash_modules_begin(dir, stage);
   while((dir_name = g_dir_read_name(dir)))
   {
     // get lib*.so
@@ -54,6 +60,7 @@ GList *dt_module_load_modules(const char *subdir,
     const int res = load_module_so(module, libname, plugin_name);
     g_free(libname);
     g_free(plugin_name);
+    dt_splash_module_loaded(&progress);
     if(res)
     {
       free(module);
