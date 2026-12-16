@@ -17,6 +17,7 @@ typedef enum dt_delivery_result_t
 typedef struct dt_delivery_t dt_delivery_t;
 
 void dt_delivery_init(void);
+GList *dt_delivery_pending_targets(const GList *images, const char *preset, const char *settings);
 dt_delivery_t *dt_delivery_new(const GList *images, const char *preset, const char *format,
                                const char *settings);
 void dt_delivery_begin(dt_delivery_t *job, const dt_imgid_t id);

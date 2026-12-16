@@ -28,6 +28,7 @@
 #include "common/datetime.h"
 #include "control/conf.h"
 #include "control/control.h"
+#include "gui/cull.h"
 #include "imageio/imageio_rawspeed.h"
 
 #include <assert.h>
@@ -2911,7 +2912,7 @@ gboolean dt_collection_hint_message_internal(void *message)
   if(count)
   {
     gtk_label_set_markup(GTK_LABEL(count), message);
-    gtk_widget_set_tooltip_markup(count, message);
+    gtk_widget_set_tooltip_text(count, _("selected images / total in this collection"));
   }
   g_free(message);
 
@@ -2926,9 +2927,11 @@ void dt_collection_hint_message(const dt_collection_t *collection)
   gchar *message;
 
   const int c = dt_collection_get_count_no_group(collection);
-  const int cs = dt_collection_get_selected_count();
-
-  message = g_strdup_printf(_("<b>%d</b> of %d selected"), cs, c);
+  dt_imgid_t target;
+  if(dt_cull_get_target(&target))
+    message = g_strdup(dt_is_valid_imgid(target) ? _("cull - <b>1</b>") : _("grouping"));
+  else
+    message = g_strdup_printf(_("<b>%d</b> / %d"), dt_collection_get_selected_count(), c);
 
   g_idle_add(dt_collection_hint_message_internal, message);
 }

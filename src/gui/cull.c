@@ -51,9 +51,31 @@ typedef struct dt_cull_panel_t
 static dt_cull_panel_t *panel;
 static int current = NO_IMGID;
 
+gboolean dt_cull_get_target(dt_imgid_t *target)
+{
+  const int id = g_atomic_int_get(&current);
+  *target = dt_is_valid_imgid(id) ? id : NO_IMGID;
+  return id != NO_IMGID;
+}
+
 dt_imgid_t dt_cull_current(void)
 {
-  return g_atomic_int_get(&current);
+  dt_imgid_t target;
+  dt_cull_get_target(&target);
+  return target;
+}
+
+static void _target_changed(const gboolean mode_changed)
+{
+  dt_act_on_reset_cache(TRUE);
+  dt_act_on_reset_cache(FALSE);
+  if(mode_changed) dt_collection_hint_message(darktable.collection);
+  dt_lib_module_t *albums = dt_lib_get_module("albums");
+  if(albums) dt_lib_gui_queue_update(albums);
+  dt_lib_module_t *workflow = dt_lib_get_module("workflow");
+  if(workflow) dt_lib_gui_queue_update(workflow);
+  dt_lib_module_t *export = dt_lib_get_module("export");
+  if(export) dt_lib_gui_queue_update(export);
 }
 
 static void _release(void *data)
@@ -116,18 +138,13 @@ static void _show(dt_cull_panel_t *d, const int pos)
   d->pos = pos;
   d->group = item->group;
   g_atomic_int_set(&current, item->id);
-  dt_act_on_reset_cache(TRUE);
-  dt_act_on_reset_cache(FALSE);
+  _target_changed(FALSE);
   gchar *text = g_strdup_printf(_("group %d of %d  /  image %d of %d"),
                                 d->group + 1, d->groups, pos - d->start[d->group] + 1,
                                 d->start[d->group + 1] - d->start[d->group]);
   gtk_label_set_text(GTK_LABEL(d->status), text);
   g_free(text);
   gtk_widget_queue_draw(d->viewer);
-  dt_lib_module_t *albums = dt_lib_get_module("albums");
-  if(albums) dt_lib_gui_queue_update(albums);
-  dt_lib_module_t *workflow = dt_lib_get_module("workflow");
-  if(workflow) dt_lib_gui_queue_update(workflow);
 }
 
 static void _group(dt_cull_panel_t *d, const dt_imgid_t focus)
@@ -186,6 +203,24 @@ static void _group(dt_cull_panel_t *d, const dt_imgid_t focus)
   _show(d, pos);
 }
 
+static gboolean _refresh_membership(dt_cull_panel_t *d)
+{
+  GList *list = dt_collection_get_all(darktable.collection, -1);
+  GHashTable *visible = g_hash_table_new(g_direct_hash, g_direct_equal);
+  for(GList *l = list; l; l = l->next) g_hash_table_add(visible, l->data);
+  gboolean changed = FALSE;
+  for(int i = 0; i < d->scan->count; i++)
+  {
+    dt_cull_item_t *item = &d->scan->items[i];
+    const gboolean present = g_hash_table_contains(visible, GINT_TO_POINTER(item->id));
+    changed |= present != item->present;
+    item->present = present;
+  }
+  g_list_free(list);
+  g_hash_table_unref(visible);
+  return changed;
+}
+
 static gboolean _complete(gpointer data)
 {
   dt_cull_panel_t *d = data;
@@ -207,7 +242,9 @@ static gboolean _complete(gpointer data)
   gtk_overlay_reorder_overlay(overlay, gtk_widget_get_parent(dt_ui_log_msg(darktable.gui->ui)), -1);
   gtk_overlay_reorder_overlay(overlay, gtk_widget_get_parent(dt_ui_toast_msg(darktable.gui->ui)), -1);
   gtk_widget_show(d->viewer);
+  _refresh_membership(d);
   _group(d, NO_IMGID);
+  if(d->scan) dt_collection_hint_message(darktable.collection);
   return G_SOURCE_REMOVE;
 }
 
@@ -224,12 +261,7 @@ gboolean dt_cull_stop(void)
   g_clear_pointer(&d->start, g_free);
   gtk_widget_hide(d->viewer);
   gtk_widget_hide(d->panel);
-  dt_act_on_reset_cache(TRUE);
-  dt_act_on_reset_cache(FALSE);
-  dt_lib_module_t *albums = dt_lib_get_module("albums");
-  if(albums) dt_lib_gui_queue_update(albums);
-  dt_lib_module_t *workflow = dt_lib_get_module("workflow");
-  if(workflow) dt_lib_gui_queue_update(workflow);
+  _target_changed(TRUE);
   return TRUE;
 }
 
@@ -263,6 +295,9 @@ void dt_cull_toggle(void)
     dt_cull_stop();
     return;
   }
+  // suppress selection and hover targets until the first group is ready
+  g_atomic_int_set(&current, -1);
+  _target_changed(TRUE);
   dt_ui_panel_show(darktable.gui->ui, DT_UI_PANEL_LEFT, TRUE, TRUE);
   gtk_label_set_text(GTK_LABEL(d->status), _("grouping images"));
   gtk_widget_set_sensitive(d->navigation, FALSE);
@@ -299,19 +334,7 @@ static void _collection_changed(gpointer instance, const dt_collection_change_t 
   const int mode = dt_bauhaus_combobox_get(d->advance);
   const gboolean advance = ((rated && (mode & 1)) || (labeled && (mode & 2)))
                            && g_list_find(images, GINT_TO_POINTER(id)) != NULL;
-  GList *list = dt_collection_get_all(darktable.collection, -1);
-  GHashTable *visible = g_hash_table_new(g_direct_hash, g_direct_equal);
-  for(GList *l = list; l; l = l->next) g_hash_table_add(visible, l->data);
-  gboolean changed = FALSE;
-  for(int i = 0; i < d->scan->count; i++)
-  {
-    dt_cull_item_t *item = &d->scan->items[i];
-    const gboolean present = g_hash_table_contains(visible, GINT_TO_POINTER(item->id));
-    changed |= present != item->present;
-    item->present = present;
-  }
-  g_list_free(list);
-  g_hash_table_unref(visible);
+  const gboolean changed = _refresh_membership(d);
 
   // if a filter removed the target, advancing again would skip its neighbor
   if(changed)

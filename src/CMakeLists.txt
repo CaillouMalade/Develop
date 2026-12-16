@@ -274,7 +274,7 @@ if(WIN32)
   add_definitions("-DUNICODE -D_UNICODE")
 
   # add icon, version, ... resources for Windows executable
-  configure_file("${CMAKE_SOURCE_DIR}/data/pixmaps/dt_logo_128x128.ico" "${CMAKE_BINARY_DIR}/data/pixmaps/dt_logo_128x128.ico" COPYONLY)
+  configure_file("${CMAKE_CURRENT_SOURCE_DIR}/win/develop.ico" "${CMAKE_CURRENT_BINARY_DIR}/win/develop.ico" COPYONLY)
   SET(CMAKE_RC_COMPILE_OBJECT "<CMAKE_RC_COMPILER> -O coff <DEFINES> -i <SOURCE> -o <OBJECT>")
   set(RESOURCE_OBJECT "${CMAKE_CURRENT_BINARY_DIR}/win/darktable.rc")
   configure_file("${CMAKE_CURRENT_SOURCE_DIR}/win/darktable.exe.manifest"
@@ -282,7 +282,8 @@ if(WIN32)
                  COPYONLY)
   configure_file("${CMAKE_CURRENT_SOURCE_DIR}/win/darktable.rc.in" "${CMAKE_CURRENT_BINARY_DIR}/win/darktable.rc")
   set_property(SOURCE "${RESOURCE_OBJECT}" APPEND PROPERTY OBJECT_DEPENDS
-               "${CMAKE_CURRENT_BINARY_DIR}/win/darktable.exe.manifest")
+               "${CMAKE_CURRENT_BINARY_DIR}/win/darktable.exe.manifest"
+               "${CMAKE_CURRENT_BINARY_DIR}/win/develop.ico")
 endif(WIN32)
 
 set(SOURCES ${SOURCE_FILES} ${HEADER_FILES})

@@ -71,7 +71,7 @@ typedef struct dt_lib_export_t
   GtkWidget *upscale, *profile, *pq_peak, *intent, *style, *style_mode;
   dt_gui_collapsible_section_t cs;
   GtkWidget *batch_treeview;
-  GtkButton *export_button, *batch_export_button;
+  GtkButton *export_button, *batch_export_button, *pending_button;
   GtkWidget *storage_extra_container, *format_extra_container;
   GtkWidget *high_quality;
   GtkWidget *export_masks;
@@ -207,11 +207,20 @@ uint32_t container(dt_lib_module_t *self)
   return DT_UI_CONTAINER_PANEL_RIGHT_CENTER;
 }
 
+static gboolean _batch_preset_active(dt_lib_module_t *self);
+
 void gui_update(dt_lib_module_t *self)
 {
   const dt_lib_export_t *d = self->data;
 
-  const gboolean has_act_on = (dt_act_on_get_images_nb(TRUE, FALSE) > 0);
+  const int count = dt_act_on_get_images_nb(TRUE, FALSE);
+  const gboolean has_act_on = count > 0;
+  const gboolean batch = has_act_on && _batch_preset_active(self);
+  gtk_widget_set_sensitive(GTK_WIDGET(d->batch_export_button), batch);
+  gtk_widget_set_sensitive(GTK_WIDGET(d->pending_button), batch);
+  gchar *label = g_strdup_printf(ngettext("export %d image", "export %d images", count), count);
+  gtk_button_set_label(d->export_button, label);
+  g_free(label);
 
   const char *format_name = dt_conf_get_string_const(CONFIG_PREFIX "format_name");
   const char *storage_name = dt_conf_get_string_const(CONFIG_PREFIX "storage_name");
@@ -350,7 +359,7 @@ static void _scale_optim()
 static void _scale_changed(GtkEntry *spin, dt_lib_export_t *d);
 
 static void _export_with_current_settings(dt_lib_module_t *self, const char *recipe,
-                                          const GList *targets)
+                                          const GList *targets, const gboolean pending)
 {
   dt_lib_export_t *d = self->data;
 
@@ -449,12 +458,19 @@ static void _export_with_current_settings(dt_lib_module_t *self, const char *rec
   const dt_iop_color_intent_t icc_intent = dt_conf_get_int(CONFIG_PREFIX "iccintent");
   const int pq_peak_nits = dt_conf_get_int(CONFIG_PREFIX "pq_peak_nits");
 
-  GList *list = g_list_copy((GList *)targets);
   int size = 0;
   void *params = !strcmp(storage_name, "disk") ? get_params(self, &size) : NULL;
   gchar *fingerprint = params ? g_compute_checksum_for_data(G_CHECKSUM_SHA256, params, size) : NULL;
   free(params);
-  dt_control_export_recipe(list, recipe, fingerprint, max_width, max_height, format_index, storage_index,
+  GList *list = pending ? dt_delivery_pending_targets(targets, recipe, fingerprint)
+                        : g_list_copy((GList *)targets);
+  if(pending && !list)
+  {
+    if(!fingerprint) dt_control_log(_("could not verify the settings for recipe '%s'"), recipe);
+    else dt_control_log(_("recipe '%s' is up to date"), recipe);
+  }
+  else
+    dt_control_export_recipe(list, recipe, fingerprint, max_width, max_height, format_index, storage_index,
                     high_quality, upscale, scaledimension,
                     is_scaling, scale_factor,
                     export_masks, style, style_append,
@@ -473,7 +489,8 @@ static void _export_with_current_settings(dt_lib_module_t *self, const char *rec
   g_signal_handlers_unblock_by_func(d->scale, _scale_changed, d);
 }
 
-static void _export_with_preset(const gchar *preset_name, dt_lib_module_t *self, const GList *targets)
+static void _export_with_preset(const gchar *preset_name, dt_lib_module_t *self, const GList *targets,
+                                const gboolean pending)
 {
   dt_lib_export_t *d = self->data;
 
@@ -489,17 +506,22 @@ static void _export_with_preset(const gchar *preset_name, dt_lib_module_t *self,
      && !set_params(self, op_params, op_params_size))
   {
 
-    gboolean login = TRUE;
-    if(d->storage_module->storage_login)
-      login = d->storage_module->storage_login(d->storage_module);
-
-    if(login)
-      _export_with_current_settings(self, preset_name, targets);
-    else
+    if(pending && strcmp(d->storage_module->plugin_name, "disk"))
+      dt_control_log(_("pending export only supports files on disk - skipped '%s'"), preset_name);
+    else if(d->storage_module->storage_login && !d->storage_module->storage_login(d->storage_module))
       dt_control_log(_("could not login to storage `%s'!"), d->storage_module->name(d->storage_module));
+    else
+      _export_with_current_settings(self, preset_name, targets, pending);
   }
   else
+  {
+    // a bad recipe must not let the other successful recipes clear the queue
+    dt_delivery_t *failed = dt_delivery_new(targets, preset_name, NULL, NULL);
+    for(const GList *l = targets; l; l = l->next)
+      dt_delivery_finish(failed, GPOINTER_TO_INT(l->data), DT_DELIVERY_FAILED);
+    dt_delivery_close(failed);
     dt_control_log(_("could not load export recipe `%s'"), preset_name);
+  }
   g_free(op_params);
 
   // restore previous settings
@@ -511,7 +533,7 @@ static void _export_with_preset(const gchar *preset_name, dt_lib_module_t *self,
 static void _export_button_clicked(GtkWidget *widget, dt_lib_module_t *self)
 {
   GList *targets = dt_act_on_get_images(TRUE, TRUE, TRUE);
-  _export_with_current_settings(self, NULL, targets);
+  _export_with_current_settings(self, NULL, targets, FALSE);
   g_list_free(targets);
 }
 
@@ -525,6 +547,12 @@ static void _batch_export_button_clicked(GtkWidget *widget, dt_lib_module_t *sel
   // a completed recipe can remove a green image from its smart album.
   // Freeze the targets before dispatching the first recipe
   GList *targets = dt_act_on_get_images(TRUE, TRUE, TRUE);
+  if(!targets)
+  {
+    dt_control_log(_("select images to export"));
+    return;
+  }
+  const gboolean pending = widget == GTK_WIDGET(d->pending_button);
   gboolean valid = gtk_tree_model_get_iter_first(model, &iter);
   while(valid)
   {
@@ -537,7 +565,7 @@ static void _batch_export_button_clicked(GtkWidget *widget, dt_lib_module_t *sel
                        -1);
 
     if(active)
-      _export_with_preset(preset_name, self, targets);
+      _export_with_preset(preset_name, self, targets, pending);
     g_free(preset_name);
 
     valid = gtk_tree_model_iter_next(model, &iter);
@@ -1312,7 +1340,7 @@ static void _style_popupmenu_callback(GtkWidget *w,
 
 int position(const dt_lib_module_t *self)
 {
-  return 0;
+  return 950;
 }
 
 static void _update_formats_combobox(dt_lib_export_t *d)
@@ -1423,8 +1451,9 @@ static void _batch_export_toggled_callback(GtkCellRendererToggle *cell_renderer,
   gchar *setting = g_strdup_printf(CONFIG_PREFIX "batch_%s", name);
   dt_conf_set_bool(setting, toggle);
   g_free(setting);
+  g_free(name);
 
-  gtk_widget_set_sensitive(GTK_WIDGET(d->batch_export_button), _batch_preset_active(self));
+  dt_lib_gui_queue_update(self);
 }
 
 static void _fill_batch_export_list(dt_lib_module_t *self)
@@ -1445,7 +1474,7 @@ static void _fill_batch_export_list(dt_lib_module_t *self)
                        DT_EXPORT_BATCH_COL_NAME, &preset_name,
                        -1);
 
-    nonexistent_presets = g_list_prepend(nonexistent_presets, g_strdup(preset_name));
+    nonexistent_presets = g_list_prepend(nonexistent_presets, preset_name);
     valid = gtk_tree_model_iter_next(model, &iter);
   }
 
@@ -1483,7 +1512,9 @@ static void _fill_batch_export_list(dt_lib_module_t *self)
   }
   g_list_free_full(names, g_free);
 
-  gtk_widget_set_sensitive(GTK_WIDGET(d->batch_export_button), has_active);
+  const gboolean batch = has_active && dt_act_on_get_images_nb(TRUE, FALSE) > 0;
+  gtk_widget_set_sensitive(GTK_WIDGET(d->batch_export_button), batch);
+  gtk_widget_set_sensitive(GTK_WIDGET(d->pending_button), batch);
 
   // remove non-existent entries from config
   for(GList *preset_iter = nonexistent_presets; preset_iter; preset_iter = g_list_next(preset_iter))
@@ -1799,10 +1830,10 @@ void gui_init(dt_lib_module_t *self)
   // multi-preset export
   dt_gui_new_collapsible_section(&d->cs,
                                  "plugins/lighttable/export/batch_export_expanded",
-                                 _("multi-preset export"),
+                                 _("export recipes"),
                                  GTK_BOX(self->widget),
                                  DT_ACTION(self));
-  gtk_widget_set_tooltip_text(d->cs.expander, _("export the selected images with multiple presets"));
+  gtk_widget_set_tooltip_text(d->cs.expander, _("choose one or more saved presets to run as export recipes"));
   GtkListStore *store = gtk_list_store_new(DT_EXPORT_BATCH_NUM_COLS,
                                            G_TYPE_BOOLEAN,
                                            G_TYPE_STRING);
@@ -1832,10 +1863,15 @@ void gui_init(dt_lib_module_t *self)
                                        _batch_export_button_clicked, self,
                                        NULL, 0, 0));
 
+  d->pending_button = GTK_BUTTON(dt_action_button_new
+                                  (self, NC_("actionbutton", "export pending"),
+                                   _batch_export_button_clicked, self,
+                                   _("run checked disk recipes only for new, changed or incomplete exports"),
+                                   0, 0));
   d->batch_treeview = view;
   _fill_batch_export_list(self);
 
-  dt_gui_box_add(d->cs.container, view, d->batch_export_button);
+  dt_gui_box_add(d->cs.container, view, d->batch_export_button, d->pending_button);
 
   dt_gui_connect_click_all(d->width, _widht_mdlclick_cb, NULL, d);
   dt_gui_connect_click_all(d->height, _height_mdlclick_cb, NULL, d);

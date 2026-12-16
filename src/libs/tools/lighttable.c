@@ -158,6 +158,7 @@ static void _lib_lighttable_set_layout(dt_lib_module_t *self,
 {
   dt_lib_tool_lighttable_t *d = self->data;
 
+  dt_cull_stop();
   // we deal with fullpreview first.
   if((layout == DT_LIGHTTABLE_LAYOUT_PREVIEW) ^ dt_view_lighttable_preview_state(darktable.view_manager))
     dt_view_lighttable_set_preview_state(darktable.view_manager,
@@ -428,6 +429,7 @@ static float _action_process_preview(gpointer target, dt_action_element_t elemen
     {
       if(effect != DT_ACTION_EFFECT_OFF)
       {
+        dt_cull_stop();
         const gboolean sticky = effect == DT_ACTION_EFFECT_HOLD_TOGGLE;
         const gboolean focus = element == DT_ACTION_ELEMENT_PREVIEW_FOCUS_DETECT;
         dt_lighttable_culling_restriction_t restriction = DT_LIGHTTABLE_CULLING_RESTRICTION_AUTO;

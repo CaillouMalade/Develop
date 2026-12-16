@@ -2546,7 +2546,14 @@ static void _init_widgets(dt_gui_gtk_t *gui)
   // allows for proper window resizing
   gtk_window_set_type_hint(GTK_WINDOW(widget), GDK_WINDOW_TYPE_HINT_NORMAL);
 
-  gtk_window_set_icon_name(GTK_WINDOW(widget), "darktable");
+  gchar *icon = g_build_filename(darktable.datadir, "pixmaps", "develop.svg", NULL);
+  GdkPixbuf *pixbuf = gdk_pixbuf_new_from_file_at_scale(icon, 128, 128, TRUE, NULL);
+  if(pixbuf)
+  {
+    gtk_window_set_icon(GTK_WINDOW(widget), pixbuf);
+    g_object_unref(pixbuf);
+  }
+  g_free(icon);
   gtk_window_set_title(GTK_WINDOW(widget), "Develop");
 
   g_signal_connect(G_OBJECT(widget), "delete_event",
@@ -2920,7 +2927,9 @@ void dt_ui_restore_panels(const dt_ui_t *ui)
         const gboolean editing = dt_view_get_current() == DT_VIEW_DARKROOM;
         const gboolean swapped = editing && dt_conf_get_bool("plugins/darkroom/panel_swap");
         const gboolean utility = k == (editing && !swapped ? DT_UI_PANEL_LEFT : DT_UI_PANEL_RIGHT);
-        const gboolean hide = (utility && (editing || dt_view_get_current() == DT_VIEW_LIGHTTABLE))
+        const gboolean browsing = dt_view_get_current() == DT_VIEW_LIGHTTABLE;
+        const gboolean hide = (utility && (editing || browsing))
+                              || (browsing && k == DT_UI_PANEL_BOTTOM)
                               || (editing && k == DT_UI_PANEL_CENTER_TOP);
         dt_ui_panel_show(ui, k, !hide, TRUE);
       }

@@ -382,8 +382,9 @@ GList *dt_act_on_get_images(const gboolean only_visible,
                             const gboolean force,
                             const gboolean ordered)
 {
-  const dt_imgid_t target = dt_cull_current();
-  if(dt_is_valid_imgid(target)) return g_list_append(NULL, GINT_TO_POINTER(target));
+  dt_imgid_t target;
+  if(dt_cull_get_target(&target))
+    return dt_is_valid_imgid(target) ? g_list_append(NULL, GINT_TO_POINTER(target)) : NULL;
   // we first update the cache if needed
   _cache_update(only_visible, force, ordered);
 
@@ -541,8 +542,9 @@ static gchar *_get_query_selection(const gboolean only_visible)
 }
 gchar *dt_act_on_get_query(const gboolean only_visible)
 {
-  const dt_imgid_t target = dt_cull_current();
-  if(dt_is_valid_imgid(target)) return g_strdup_printf("%d", target);
+  dt_imgid_t target;
+  if(dt_cull_get_target(&target))
+    return dt_is_valid_imgid(target) ? g_strdup_printf("%d", target) : g_strdup(" ");
   if(dt_act_on_get_algorithm() == DT_ACT_ON_HOVER)
     return _get_query_hover(only_visible);
   else
@@ -654,8 +656,8 @@ static dt_imgid_t _get_main_image_selection()
 }
 dt_imgid_t dt_act_on_get_main_image()
 {
-  const dt_imgid_t target = dt_cull_current();
-  if(dt_is_valid_imgid(target)) return target;
+  dt_imgid_t target;
+  if(dt_cull_get_target(&target)) return target;
   if(dt_act_on_get_algorithm() == DT_ACT_ON_HOVER)
     return _get_main_image_hover();
   else
@@ -666,7 +668,8 @@ dt_imgid_t dt_act_on_get_main_image()
 int dt_act_on_get_images_nb(const gboolean only_visible,
                             const gboolean force)
 {
-  if(dt_is_valid_imgid(dt_cull_current())) return 1;
+  dt_imgid_t target;
+  if(dt_cull_get_target(&target)) return dt_is_valid_imgid(target) ? 1 : 0;
   // if the cache is valid (whatever the ordering) we return its value
   if(!force)
   {

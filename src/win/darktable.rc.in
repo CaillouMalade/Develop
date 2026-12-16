@@ -5,7 +5,7 @@
 #define DT_VERSION  DT_MAJOR,DT_MINOR,DT_PATCH,DT_N_COMMITS
 
 
-IDI_ICON1               ICON    DISCARDABLE     "../../data/pixmaps/dt_logo_128x128.ico"
+IDI_ICON1               ICON    DISCARDABLE     "@CMAKE_CURRENT_BINARY_DIR@/win/develop.ico"
 1                       24      "@CMAKE_CURRENT_BINARY_DIR@/win/darktable.exe.manifest"
 
 VS_VERSION_INFO VERSIONINFO
@@ -21,13 +21,13 @@ BEGIN
   BEGIN
     BLOCK "040904b0"
     BEGIN
-      VALUE "CompanyName",      "The darktable team"
-      VALUE "FileDescription",  "darktable photo workflow software"
+      VALUE "CompanyName",      "Develop and darktable contributors"
+      VALUE "FileDescription",  "Develop RAW photo editor"
       VALUE "FileVersion",      "${PROJECT_VERSION}"
-      VALUE "InternalName",     "darktable"
+      VALUE "InternalName",     "Develop"
       VALUE "LegalCopyright",   "Copyright \xa9 2009-" LAST_COMMIT_YEAR
-      VALUE "OriginalFilename", "darktable.exe"
-      VALUE "ProductName",      "darktable"
+      VALUE "OriginalFilename", "Develop.exe"
+      VALUE "ProductName",      "Develop"
       VALUE "ProductVersion",   "${PROJECT_VERSION}"
     END
   END

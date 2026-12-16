@@ -5,7 +5,9 @@
 #include "common/colorlabels.h"
 #include "common/delivery.h"
 #include "common/image_cache.h"
+#include "common/presets.h"
 #include "common/ratings.h"
+#include <glib/gstdio.h>
 #include "common/selection.h"
 #include "bauhaus/bauhaus.h"
 #include "gui/cull.h"
@@ -23,6 +25,10 @@
 #include "gui/gtk.h"
 #include "libs/lib.h"
 #include "views/view.h"
+
+#ifdef HAVE_AI
+#include "common/ai/segmentation.h"
+#endif
 
 #ifdef _WIN32
 #include "win/main_wrapper.h"
@@ -68,6 +74,42 @@ static GtkWidget *_find_section(GtkWidget *widget, const char *name)
   return NULL;
 }
 
+static gboolean _choose_exposure(GtkWidget *widget)
+{
+  if(GTK_IS_TREE_VIEW(widget))
+  {
+    GtkTreeView *tree = GTK_TREE_VIEW(widget);
+    GtkTreeModel *model = gtk_tree_view_get_model(tree);
+    GtkTreeIter iter;
+    // the clipboard's fourth column is the localized adjustment name
+    if(!model || gtk_tree_model_get_n_columns(model) != 6
+       || gtk_tree_model_get_column_type(model, 3) != G_TYPE_STRING
+       || !gtk_tree_model_get_iter_first(model, &iter))
+      return FALSE;
+    do
+    {
+      gchar *name = NULL;
+      gtk_tree_model_get(model, &iter, 3, &name, -1);
+      const gboolean exposure = name && g_str_has_prefix(name, "exposure");
+      g_free(name);
+      if(exposure)
+      {
+        GtkTreePath *path = gtk_tree_model_get_path(model, &iter);
+        gtk_tree_view_row_activated(tree, path, gtk_tree_view_get_column(tree, 0));
+        gtk_tree_path_free(path);
+        return TRUE;
+      }
+    }
+    while(gtk_tree_model_iter_next(model, &iter));
+    return FALSE;
+  }
+  if(!GTK_IS_CONTAINER(widget)) return FALSE;
+  const int children = dt_gui_container_num_children(GTK_CONTAINER(widget));
+  for(int i = 0; i < children; i++)
+    if(_choose_exposure(dt_gui_container_nth_child(GTK_CONTAINER(widget), i))) return TRUE;
+  return FALSE;
+}
+
 static gboolean _respond_to_copy(gpointer data)
 {
   GList *windows = gtk_window_list_toplevels();
@@ -76,7 +118,10 @@ static gboolean _respond_to_copy(gpointer data)
        && gtk_window_get_transient_for(l->data) == GTK_WINDOW(dt_ui_main_window(darktable.gui->ui)))
     {
       const int choice = GPOINTER_TO_INT(data);
-      if(choice == GTK_RESPONSE_YES) gtk_dialog_response(l->data, GTK_RESPONSE_YES);
+      if(choice == GTK_RESPONSE_ACCEPT)
+      {
+        if(!_choose_exposure(l->data)) gtk_dialog_response(l->data, GTK_RESPONSE_CANCEL);
+      }
       else gtk_dialog_response(l->data, choice);
       g_list_free(windows);
       if(choice == GTK_RESPONSE_YES)
@@ -128,6 +173,35 @@ static void _disk_job(const dt_imgid_t image, const char *name, const char *form
   dt_control_export_recipe(g_list_append(NULL, GINT_TO_POINTER(image)), name, "fixture",
                            0, 0, encoder, storage, TRUE, FALSE, FALSE, FALSE, 1.0,
                            FALSE, "", FALSE, DT_COLORSPACE_SRGB, "", DT_INTENT_PERCEPTUAL, 1000, "0");
+}
+
+static gboolean _recipe(const char *name, const char *format, const char *folder)
+{
+  dt_lib_module_t *lib = dt_lib_get_module("export");
+  if(!lib || !lib->get_params) return FALSE;
+  gchar *destination = g_build_filename(g_getenv("DEVELOP_TEST_ROOT"), folder, "$(FILE_NAME)", NULL);
+  dt_conf_set_string("plugins/imageio/storage/disk/file_directory", destination);
+  g_free(destination);
+  dt_conf_set_int("plugins/imageio/storage/disk/overwrite", 0);
+  dt_conf_set_string("plugins/lighttable/export/format_name", format);
+  dt_conf_set_string("plugins/lighttable/export/storage_name", "disk");
+  int size = 0;
+  void *params = lib->get_params(lib, &size);
+  if(!params) return FALSE;
+  dt_presets_insert_lib_preset(name, "export", lib->version(), params, size);
+  free(params);
+  gchar *key = g_strdup_printf("plugins/lighttable/export/batch_%s", name);
+  dt_conf_set_bool(key, TRUE);
+  g_free(key);
+  return TRUE;
+}
+
+static gboolean _activate_recipe_action(gchar *name)
+{
+  dt_action_t *action = dt_action_locate(NULL, (gchar *[]){"lib", "export", name, NULL}, FALSE);
+  if(!action || !GTK_IS_BUTTON(action->target) || !gtk_widget_get_sensitive(action->target)) return FALSE;
+  g_signal_emit_by_name(action->target, "clicked");
+  return TRUE;
 }
 
 static gboolean _exporting(const dt_imgid_t image)
@@ -199,7 +273,11 @@ static gboolean _exercise(gpointer unused)
       g_idle_add(_respond_to_copy, GINT_TO_POINTER(GTK_RESPONSE_YES));
       CHECK(dt_history_copy_parts(dev->image_storage.id));
       GList *selection = darktable.view_manager->copy_paste.selops;
-      CHECK(selection != NULL);
+      CHECK(g_list_length(selection) > 1);
+      g_idle_add(_respond_to_copy, GINT_TO_POINTER(GTK_RESPONSE_ACCEPT));
+      CHECK(dt_history_copy_parts(dev->image_storage.id));
+      selection = darktable.view_manager->copy_paste.selops;
+      CHECK(g_list_length(selection) == 1);
       CHECK(!darktable.view_manager->copy_paste.copy_iop_order);
       g_idle_add(_respond_to_copy, GINT_TO_POINTER(GTK_RESPONSE_CANCEL));
       CHECK(!dt_history_copy_parts(dev->image_storage.id));
@@ -311,6 +389,22 @@ static gboolean _exercise(gpointer unused)
         g_print("order %d %s\n", i, filename);
         g_free(filename);
       }
+      dt_cull_toggle();
+      CHECK(!dt_act_on_get_images_nb(TRUE, FALSE));
+      CHECK(!dt_act_on_get_main_image());
+      CHECK(!dt_act_on_get_images(FALSE, TRUE, FALSE));
+      gchar *query = dt_act_on_get_query(TRUE);
+      CHECK(!strcmp(query, " "));
+      g_free(query);
+      dt_action_process("views/thumbtable/rating", 0, "five", "select", 1.0f);
+      dt_action_process("views/thumbtable/color label", 0, "green", NULL, 1.0f);
+      for(int i = 0; i < 4; i++)
+      {
+        const dt_imgid_t waiting = dt_collection_get_nth(darktable.collection, i);
+        CHECK(dt_ratings_get(waiting) != 5 && !dt_colorlabels_get_labels(waiting));
+      }
+      CHECK(dt_cull_stop());
+      CHECK(dt_act_on_get_images_nb(TRUE, TRUE) == 4);
       dt_action_process("lib/workflow/cull", 0, NULL, NULL, 1.0f);
       break;
     case 12:
@@ -406,6 +500,8 @@ static gboolean _exercise(gpointer unused)
       }
       CHECK(dt_history_check_module_exists(second, "exposure", TRUE));
       CHECK(!dt_history_check_module_exists(first, "exposure", TRUE));
+      CHECK(!dt_history_check_module_exists(second, "demosaic", TRUE));
+      CHECK(!dt_history_check_module_exists(second, "rawprepare", TRUE));
       dt_action_process("lib/albums/green queue", 0, NULL, NULL, 1.0f);
       break;
     case 24:
@@ -506,12 +602,127 @@ static gboolean _exercise(gpointer unused)
       CHECK(!dt_collection_get_count_no_group(darktable.collection));
       CHECK(g_file_test("web/two_01.jpg", G_FILE_TEST_IS_REGULAR));
       CHECK(g_file_test("print/two_01.tif", G_FILE_TEST_IS_REGULAR));
+      dt_action_process("lib/albums/all images", 0, NULL, NULL, 1.0f);
+      break;
+    case 33:
+      dt_selection_select_single(darktable.selection, second);
+      CHECK(dt_act_on_get_main_image() == second);
+      CHECK(_recipe("batch proof", "tiff", "batch-print"));
+      CHECK(_recipe("batch screen", "jpeg", "batch-web"));
+      CHECK(g_file_set_contents("batch-print", "busy", -1, NULL));
+      DT_CONTROL_SIGNAL_RAISE(DT_SIGNAL_PRESETS_CHANGED, g_strdup("export"));
+      break;
+    case 34:
+      CHECK(_activate_recipe_action("start batch export"));
+      break;
+    case 35:
+      if(_exporting(second) && waits++ < 90)
+      {
+        step--;
+        break;
+      }
+      CHECK(_receipt_has(second, "batch proof - failed"));
+      CHECK(_receipt_has(second, "batch screen - written"));
+      CHECK(g_file_test("batch-web/two.jpg", G_FILE_TEST_IS_REGULAR));
+      CHECK(!g_file_test("batch-web/two_01.jpg", G_FILE_TEST_EXISTS));
+      CHECK(!g_rename("batch-print", "blocked-job-fixture"));
+      CHECK(_activate_recipe_action("export pending"));
+      break;
+    case 36:
+      if(_exporting(second) && waits++ < 100)
+      {
+        step--;
+        break;
+      }
+      CHECK(_receipt_has(second, "batch proof - written"));
+      CHECK(g_file_test("batch-print/two.tif", G_FILE_TEST_IS_REGULAR));
+      CHECK(!g_file_test("batch-web/two_01.jpg", G_FILE_TEST_EXISTS));
+      CHECK(_activate_recipe_action("export pending"));
+      CHECK(!_exporting(second));
+      CHECK(!g_file_test("batch-print/two_01.tif", G_FILE_TEST_EXISTS));
+      CHECK(!g_rename("store/two.png", "offline-copy.png"));
+      _disk_job(second, "offline", "jpeg", "reconnected", 0);
+      break;
+    case 37:
+      if(_exporting(second) && waits++ < 110)
+      {
+        step--;
+        break;
+      }
+      CHECK(_receipt_has(second, "offline - original unavailable"));
+      CHECK(!g_file_test("reconnected/two.jpg", G_FILE_TEST_EXISTS));
+      CHECK(!g_rename("offline-copy.png", "store/two.png"));
+      CHECK(_equal_files("store/two.png", "card/two.png"));
+      _disk_job(second, "offline", "jpeg", "reconnected", 0);
+      break;
+    case 38:
+      if(_exporting(second) && waits++ < 120)
+      {
+        step--;
+        break;
+      }
+      CHECK(_receipt_has(second, "offline - written"));
+      CHECK(g_file_test("reconnected/two.jpg", G_FILE_TEST_IS_REGULAR));
+      dt_delivery_open_album(DT_DELIVERY_PENDING_RULE, TRUE);
+      CHECK(!dt_collection_get_count_no_group(darktable.collection));
       result = EXIT_SUCCESS;
       dt_control_quit();
       return G_SOURCE_REMOVE;
   }
   return G_SOURCE_CONTINUE;
 }
+
+#ifdef HAVE_AI
+static gboolean _segment(const char *models)
+{
+  dt_conf_set_bool("plugins/ai/auto_check_updates", FALSE);
+  dt_conf_set_string("plugins/ai/provider", "CPU");
+  dt_conf_set_bool("plugins/ai/enabled", TRUE);
+  dt_ai_environment_t *env = dt_ai_env_init(models);
+  dt_seg_context_t *ctx = env ? dt_seg_load(env, "mask-object-sam21-small") : NULL;
+  const int w = 320, h = 224;
+  guint8 *pixels = g_malloc(w * h * 3);
+  for(int y = 0; y < h; y++)
+    for(int x = 0; x < w; x++)
+    {
+      const int dx = x - w / 2, dy = y - h / 2;
+      const gboolean inside = dx * dx + dy * dy < 65 * 65;
+      guint8 *pixel = pixels + (y * w + x) * 3;
+      pixel[0] = inside ? 245 : 19;
+      pixel[1] = inside ? 116 : 75;
+      pixel[2] = inside ? 37 : 95;
+    }
+
+  gboolean ok = ctx && dt_seg_encode_image(ctx, pixels, w, h);
+  const dt_seg_point_t prompts[] = { { w/2, h/2, 1 }, { 16, 16, 0 } };
+  for(int n = 1; n <= G_N_ELEMENTS(prompts) && ok; n++)
+  {
+    int width = 0, height = 0;
+    float *mask = dt_seg_compute_mask(ctx, prompts, n, &width, &height);
+    ok = mask && width == w && height == h;
+    if(ok)
+    {
+      const float center = mask[w * (h / 2) + w / 2];
+      const float edge = mask[16 * w + 16];
+      int area = 0;
+      for(int k = 0; k < w*h; k++)
+      {
+        ok &= mask[k] >= 0.0f && mask[k] <= 1.0f;
+        area += mask[k] >= 0.5f;
+      }
+      g_print("mask %d prompts, %dx%d, center %.4f, background %.4f, area %d\n",
+              n, width, height, center, edge, area);
+      ok &= center > 0.5f && edge < 0.5f && area > 9000 && area < 17500;
+    }
+    g_free(mask);
+  }
+  g_free(pixels);
+  if(ctx) dt_seg_free(ctx);
+  if(env) dt_ai_env_destroy(env);
+  dt_conf_set_bool("plugins/ai/enabled", FALSE);
+  return ok;
+}
+#endif
 
 int main(int argc, char **argv)
 {
@@ -530,6 +741,16 @@ int main(int argc, char **argv)
   if(dt_init(G_N_ELEMENTS(args) - 1, args, TRUE, TRUE, NULL)) return EXIT_FAILURE;
   g_timeout_add(850, _exercise, NULL);
   dt_gui_gtk_run(darktable.gui);
+  const char *models = g_getenv("DEVELOP_TEST_MODELS");
+  if(result == EXIT_SUCCESS && models && *models)
+  {
+#ifdef HAVE_AI
+    if(!_segment(models)) result = EXIT_FAILURE;
+#else
+    g_printerr("AI tests require USE_AI=ON\n");
+    result = EXIT_FAILURE;
+#endif
+  }
   dt_cleanup();
   g_free(temp);
   g_free(cache);

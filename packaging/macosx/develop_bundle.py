@@ -196,7 +196,7 @@ def verify(app):
     if contents / "MacOS/darktable" not in binaries_found:
         raise ValueError("main executable missing from Mach-O set")
     for path in binaries_found:
-        run("lipo", "-verify_arch", "arm64", path)
+        run("lipo", path, "-verify_arch", "arm64")
         run("codesign", "--verify", "--strict", path)
         loads, rpaths, identifier = inspect(path)
         if rpaths or (identifier and not identifier.startswith("@rpath/")):

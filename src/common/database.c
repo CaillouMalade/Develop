@@ -3941,12 +3941,18 @@ static gboolean pid_is_alive(int pid)
   if(h)
   {
     wchar_t wfilename[MAX_PATH];
-    long unsigned int n_filename = sizeof(wfilename);
-    int ret = QueryFullProcessImageNameW(h, 0, wfilename, &n_filename);
-    char *filename = g_utf16_to_utf8(wfilename, -1, NULL, NULL, NULL);
-    if(ret && n_filename > 0 && filename && g_str_has_suffix(filename, "darktable.exe"))
+    DWORD n_filename = G_N_ELEMENTS(wfilename);
+    if(QueryFullProcessImageNameW(h, 0, wfilename, &n_filename) && n_filename > 0)
+    {
+      const wchar_t *name = wcsrchr(wfilename, L'\\');
+      name = name ? name + 1 : wfilename;
+      pid_is_alive = !_wcsicmp(name, L"Develop.exe") || !_wcsicmp(name, L"darktable.exe");
+    }
+    else
+    {
+      // a running owner with an unreadable path is not a stale lock
       pid_is_alive = TRUE;
-    g_free(filename);
+    }
     CloseHandle(h);
   }
 #else

@@ -120,7 +120,8 @@ void gui_init(dt_lib_module_t *self)
 
   /* label to display selected count */
   d->count = gtk_label_new("");
-  gtk_label_set_ellipsize(GTK_LABEL(d->count), PANGO_ELLIPSIZE_MIDDLE);
+  gtk_widget_set_margin_start(d->count, DT_PIXEL_APPLY_DPI(6));
+  gtk_widget_set_margin_end(d->count, DT_PIXEL_APPLY_DPI(6));
   gtk_box_pack_start(GTK_BOX(self->widget), d->count, TRUE, FALSE, 0);
 
   /* initialize proxy */

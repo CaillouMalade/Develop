@@ -1151,10 +1151,10 @@ static void _tooltip_reposition(GtkWidget *widget,
   gint wx, wy, width = gdk_window_get_width(window);
   gdk_window_get_origin(window, &wx, &wy);
 
+  GdkMonitor *monitor = gdk_display_get_monitor_at_window(gdk_window_get_display(window), window);
+  if(!monitor) return;
   GdkRectangle workarea;
-  gdk_monitor_get_workarea(gdk_display_get_monitor_at_window(gdk_window_get_display(window),
-                                                             window),
-                           &workarea);
+  gdk_monitor_get_workarea(monitor, &workarea);
 
   const gint nx = CLAMP(wx, workarea.x, workarea.x + workarea.width - width);
 

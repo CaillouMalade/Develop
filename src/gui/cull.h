@@ -11,6 +11,8 @@ void dt_cull_cleanup(void);
 void dt_cull_toggle(void);
 gboolean dt_cull_stop(void);
 gboolean dt_cull_move(const int frames, const int groups);
+// while grouping, the session owns targeting but has no image to act on
+gboolean dt_cull_get_target(dt_imgid_t *target);
 dt_imgid_t dt_cull_current(void);
 
 // clang-format off

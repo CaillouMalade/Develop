@@ -120,6 +120,8 @@ void gui_update(dt_lib_module_t *self)
   const int count = dt_act_on_get_images_nb(TRUE, FALSE);
   const dt_imgid_t source = darktable.view_manager->copy_paste.copied_imageid;
   gtk_widget_set_sensitive(d->copy, count == 1);
+  gtk_widget_set_tooltip_text(d->export, count ? _("review recipes, destination and output options")
+                                               : _("set up export options, then select images to export"));
   gtk_widget_set_sensitive(d->apply, dt_is_valid_imgid(source)
                            && (count > 1 || (count == 1 && dt_act_on_get_main_image() != source)));
   gchar *label = g_strdup_printf(_("export (%d)"), count);

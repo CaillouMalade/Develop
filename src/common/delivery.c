@@ -104,9 +104,16 @@ static GKeyFile *_receipt(const dt_delivery_image_t *image, const gboolean creat
   if(file && !g_key_file_has_group(file, "image"))
   {
     gchar *path = _path(image->id);
-    const gboolean loaded = g_key_file_load_from_file(file, path, G_KEY_FILE_NONE, NULL);
+    GKeyFile *saved = g_key_file_new();
+    const gboolean loaded = g_key_file_load_from_file(saved, path, G_KEY_FILE_NONE, NULL);
     g_free(path);
-    if(!loaded || g_key_file_get_integer(file, "image", "schema", NULL) != 1) return NULL;
+    if(!loaded || g_key_file_get_integer(saved, "image", "schema", NULL) != 1)
+    {
+      g_key_file_unref(saved);
+      return NULL;
+    }
+    g_hash_table_replace(index_files, key, saved);
+    file = saved;
   }
   if(file && (g_key_file_get_int64(file, "image", "imported", NULL) != image->imported
               || g_key_file_get_integer(file, "image", "version", NULL) != image->version))
@@ -151,6 +158,9 @@ static int _state(const dt_delivery_image_t *image, GString *summary)
     const char *key = groups[i];
     if(!g_str_has_prefix(key, "recipe-")) continue;
     dt_delivery_result_t status = g_key_file_get_integer(file, key, "result", NULL);
+    gchar *last = g_key_file_get_string(file, key, "last_revision", NULL);
+    if(last && strcmp(last, image->revision)) flags |= STALE;
+    g_free(last);
     if(status == DT_DELIVERY_WRITTEN)
     {
       gchar *revision = g_key_file_get_string(file, key, "revision", NULL);
@@ -266,15 +276,50 @@ static void _busy(const dt_imgid_t id, const int delta)
   else g_hash_table_remove(in_flight, key);
 }
 
+static gchar *_recipe_key(const char *name, const gboolean preset)
+{
+  gchar *hash = g_compute_checksum_for_string(G_CHECKSUM_SHA256, name, -1);
+  gchar *key = g_strconcat(preset ? "recipe-preset-" : "recipe-format-", hash, NULL);
+  g_free(hash);
+  return key;
+}
+
+GList *dt_delivery_pending_targets(const GList *images, const char *preset, const char *settings)
+{
+  if(!directory || !preset || !settings) return NULL;
+  gchar *key = _recipe_key(preset, TRUE);
+  GList *pending = NULL;
+  for(const GList *l = images; l; l = l->next)
+  {
+    dt_delivery_image_t image;
+    gboolean complete = FALSE;
+    if(_image(GPOINTER_TO_INT(l->data), &image))
+    {
+      G_LOCK(receipts);
+      GKeyFile *file = _receipt(&image, FALSE);
+      if(file && g_key_file_get_integer(file, key, "result", NULL) == DT_DELIVERY_WRITTEN)
+      {
+        gchar *revision = g_key_file_get_string(file, key, "revision", NULL);
+        gchar *fingerprint = g_key_file_get_string(file, key, "settings", NULL);
+        complete = !g_strcmp0(revision, image.revision) && !g_strcmp0(fingerprint, settings);
+        g_free(fingerprint);
+        g_free(revision);
+      }
+      G_UNLOCK(receipts);
+    }
+    if(!complete) pending = g_list_prepend(pending, l->data);
+  }
+  g_free(key);
+  return g_list_reverse(pending);
+}
+
 dt_delivery_t *dt_delivery_new(const GList *images, const char *preset, const char *format,
                                const char *settings)
 {
   if(!directory || !images) return NULL;
   dt_delivery_t *job = g_new0(dt_delivery_t, 1);
   job->name = g_strdup(preset ? preset : format);
-  gchar *hash = g_compute_checksum_for_string(G_CHECKSUM_SHA256, job->name, -1);
-  job->key = g_strconcat(preset ? "recipe-preset-" : "recipe-format-", hash, NULL);
-  g_free(hash);
+  job->key = _recipe_key(job->name, preset != NULL);
   job->settings = g_strdup(settings ? settings : "");
   job->written = g_ptr_array_new_with_free_func(g_free);
   job->skipped = g_ptr_array_new_with_free_func(g_free);
@@ -313,7 +358,7 @@ static gboolean _save(const dt_delivery_image_t *image, dt_delivery_t *job,
                       const dt_delivery_result_t status)
 {
   GKeyFile *file = _receipt(image, TRUE);
-  if(!file || g_mkdir_with_parents(directory, 0700)) return FALSE;
+  if(!file) return FALSE;
   const char *key = job->key;
   g_key_file_set_string(file, key, "name", job->name);
   g_key_file_set_string(file, key, "settings", job->settings);
@@ -326,9 +371,10 @@ static gboolean _save(const dt_delivery_image_t *image, dt_delivery_t *job,
   {
     g_key_file_set_boolean(file, "image", "delivered", TRUE);
     g_key_file_set_int64(file, key, "last_write", g_get_real_time());
+    g_key_file_set_string(file, key, "last_revision", job->revision);
   }
   gchar *path = _path(image->id);
-  const gboolean saved = g_key_file_save_to_file(file, path, NULL);
+  const gboolean saved = !g_mkdir_with_parents(directory, 0700) && g_key_file_save_to_file(file, path, NULL);
   g_free(path);
   if(!saved) g_key_file_set_integer(file, key, "result", DT_DELIVERY_FAILED);
   return saved;

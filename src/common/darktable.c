@@ -1972,7 +1972,12 @@ int dt_init(int argc,
 
   // desktop entry name required for mapping application icon to
   // window for KDE/Plasma on Wayland under GTK 3
+#if defined(_WIN32) || defined(__APPLE__)
+  g_set_prgname("com.cailloumalade.develop");
+  g_set_application_name("Develop");
+#else
   g_set_prgname("org.darktable.darktable");
+#endif
 
   setlocale(LC_ALL, "");
   char localedir[PATH_MAX] = { 0 };
