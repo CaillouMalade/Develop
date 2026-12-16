@@ -718,6 +718,44 @@ static gboolean _exercise(gpointer unused)
     case 7:
       CHECK(_render(window, "export.png"));
       CHECK(dt_ui_panel_visible(darktable.gui->ui, DT_UI_PANEL_RIGHT));
+      gtk_window_resize(GTK_WINDOW(window), 1152, 760);
+      step = 72;
+      break;
+    case 72:
+    case 74:
+    {
+      CHECK(gtk_widget_get_allocated_width(window) <= 1152);
+      CHECK(_render(window, "compact.png"));
+      dt_action_t *button = dt_action_locate(NULL, (gchar *[]){"lib", "filter", "filters and sort", NULL}, FALSE);
+      CHECK(button && GTK_IS_BUTTON(button->target) && gtk_widget_get_mapped(button->target));
+      g_signal_emit_by_name(button->target, "clicked");
+      break;
+    }
+    case 73:
+    case 75:
+    {
+      GtkWidget *rules = dt_view_filter_get_filters_box(darktable.view_manager);
+      GtkWidget *sort = dt_view_filter_get_sort_box(darktable.view_manager);
+      GtkWidget *popup = gtk_widget_get_ancestor(rules, GTK_TYPE_POPOVER);
+      CHECK(popup && gtk_widget_get_mapped(popup));
+      CHECK(gtk_widget_get_ancestor(sort, GTK_TYPE_POPOVER) == popup);
+      CHECK(_render(popup, "filter-menu.png"));
+      gtk_popover_popdown(GTK_POPOVER(popup));
+      if(step == 76) gtk_window_resize(GTK_WINDOW(window), 1920, 900);
+      break;
+    }
+    case 76:
+    {
+      GtkWidget *rules = dt_view_filter_get_filters_box(darktable.view_manager);
+      CHECK(!gtk_widget_get_ancestor(rules, GTK_TYPE_POPOVER));
+      CHECK(gtk_widget_get_mapped(rules));
+      CHECK(gtk_widget_get_mapped(dt_view_filter_get_sort_box(darktable.view_manager)));
+      CHECK(_render(window, "wide.png"));
+      gtk_window_resize(GTK_WINDOW(window), 1440, 900);
+      break;
+    }
+    case 77:
+      step = 8;
       dt_ui_panel_show(darktable.gui->ui, DT_UI_PANEL_RIGHT, FALSE, TRUE);
       DT_CONTROL_SIGNAL_CONNECT(DT_SIGNAL_FILMROLLS_IMPORTED, _on_import, NULL);
       gchar *dest = g_build_filename(g_getenv("DEVELOP_TEST_ROOT"), "store", NULL);

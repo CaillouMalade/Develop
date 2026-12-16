@@ -16,6 +16,7 @@ The splash screen preference controls whether it appears.
    the plus button. Choose **Import to**, review the selected count and use **Copy &
    import**. Default naming preserves the filename. Expand **Subfolder and naming**
    for patterns. A different file with the same destination name gets a suffix.
+   Long paths show the destination end. Hover over the entry for the full path.
    The copy operation compares the bytes it read with the closed output. Check the
    result before relying on that copy. It is not a backup or an eject guarantee.
 2. **Last import** opens just the new members of that batch. **Recent imports** lists
@@ -53,7 +54,9 @@ The splash screen preference controls whether it appears.
    Collections preset menu to manage it. **Green - never exported** is narrower
    than the queue once any output has succeeded.
 7. **Export (count)** opens the output options. Use files on disk for delivery
-   tracking. A saved export preset is a recipe. Select the recipes to run, then
+   tracking. When the window is narrow, **Filters and sort** opens the same
+   controls that appear across the top at larger widths. A saved export preset
+   is a recipe. Select the recipes to run, then
    start batch export. If only one recipe failed, correct the cause and use
    **Export pending** with the same checked recipes. A current, successfully
    written recipe is skipped by this retry. The normal export action still
@@ -120,8 +123,10 @@ reverse the downstream changes. The first private snapshot introduced the
 workspace, selection and delivery controls. Revision `7ec952d` added pending
 recipe retries and verified the first Apple Silicon bundle. Revision `184eafae`
 added named albums, the cursor row, mask verification and bounded parallel grouping.
-The third workspace revision adds [startup progress](../../src/gui/splash.c),
-pinned comparisons, guarded import names and per-recipe export details.
+Revision `7cd0f8de` added [startup progress](../../src/gui/splash.c), pinned
+comparisons, guarded import names and per-recipe export details. The next
+revision adapts [filters and sorting](../../src/libs/tools/filter.c) to narrow
+windows and fixes the desktop thumbnail command's exit on macOS.
 
 - **Storage.** [Profile paths](../../src/common/file_location.c) use Develop.
   The SQLite library and data databases remain the primary store. New profiles

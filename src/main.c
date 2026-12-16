@@ -239,7 +239,9 @@ int main(int argc, char *argv[])
     else
       darktable.gimp.error = TRUE;
 
-    return darktable.gimp.error ? 1 : 0;
+    // on macOS this function is a launch callback. Returning would leave
+    // the AppKit event loop running after the thumbnail has been written
+    exit(darktable.gimp.error ? 1 : 0);
   }
 
   if(!dt_gimpmode() || dt_check_gimpmode_ok("file"))

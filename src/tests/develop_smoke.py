@@ -143,8 +143,13 @@ def desktop_thumbnail(executable, root, source):
                "--tmpdir", root / "tmp", "--disable-opencl", "-t", "4", "--library", ":memory:",
                "--conf", "write_sidecar_files=never", "--conf", "show_splash_screen=false",
                "--gimp", "thumb", source, "256"]
-    result = subprocess.run(command, cwd=root, env=env, timeout=240, stdout=subprocess.PIPE,
-                            stderr=subprocess.STDOUT, encoding="utf-8", errors="replace")
+    try:
+        result = subprocess.run(command, cwd=root, env=env, timeout=240, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, encoding="utf-8", errors="replace")
+    except subprocess.TimeoutExpired as timeout:
+        log = (timeout.stdout or b"").decode("utf-8", errors="replace")
+        wrote_image = any((root / "tmp").glob("XDT2GIMP_*/thumb.jpg"))
+        raise RuntimeError(f"desktop timed out, thumbnail present={wrote_image}\n{log[-1800:]}") from timeout
     if result.returncode or "<<<gimp\n" not in result.stdout:
         raise RuntimeError(f"desktop initialization failed ({result.returncode})\n{result.stdout[-1800:]}")
     report = result.stdout.rsplit("<<<gimp\n", 1)[1].splitlines()

@@ -298,6 +298,8 @@ void gui_init(dt_imageio_module_storage_t *self)
                                N_("overwrite"),
                                N_("overwrite if changed"),
                                N_("skip"));
+  dt_bauhaus_combobox_set_entry_label(d->onsave_action, DT_EXPORT_ONCONFLICT_UNIQUEFILENAME,
+                                      _("unique filename"));
 
   self->widget = dt_gui_vbox(dt_gui_hbox(d->entry, widget), d->onsave_action);
 }

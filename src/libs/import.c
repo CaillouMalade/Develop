@@ -1959,7 +1959,7 @@ static void _browse_basedir_clicked(GtkWidget *widget,
     gchar *escaped = dt_util_str_replace(dir, "\\", "\\\\");
 
     gtk_entry_set_text(basedir, escaped); // the signal handler will write this to conf
-    gtk_editable_set_position(GTK_EDITABLE(basedir), strlen(escaped));
+    gtk_editable_set_position(GTK_EDITABLE(basedir), -1);
     g_free(dir);
     g_free(escaped);
   }
@@ -1978,6 +1978,8 @@ static void _set_expander_content(GtkWidget *rbox,
   gint line = 0;
   GtkWidget *basedir = dt_gui_preferences_string
     (grid, "session/base_directory_pattern", 0, line++);
+  gtk_editable_set_position(GTK_EDITABLE(basedir), -1);
+  g_object_bind_property(basedir, "text", basedir, "tooltip-text", G_BINDING_SYNC_CREATE);
 
   GtkWidget *hbox = dt_gui_hbox();
   g_object_ref(basedir);

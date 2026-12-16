@@ -23,7 +23,11 @@ then [resolves and checks embedded libraries](../../packaging/macosx/develop_bun
 After extraction into a path with spaces, it validates arm64 slices, ad-hoc
 signatures and load commands, then [renders generated DNG and PNG inputs](../../src/tests/develop_smoke.py).
 The packaged desktop executable also initializes GTK through its thumbnail
-interface with an in-memory library. It renders a generated RAW into a 256 by
+interface with an in-memory library. The [thumbnail entry point](../../src/main.c)
+exits with the command result. On macOS, returning from the
+[launch callback](../../src/osx/osx.mm) would leave the
+[AppKit loop](https://developer.apple.com/documentation/appkit/nsapplication/run%28%29?language=objc)
+running. The desktop check first exposed this timeout on `7cd0f8de`. It renders a generated RAW into a 256 by
 192 JPEG, which the CLI decodes and checks. This exercises startup without
 driving the interactive Mac interface. The Windows archive uses the same test.
 Only the zipped app and its SHA-256 checksum belong in the private artifact.

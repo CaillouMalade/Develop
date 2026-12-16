@@ -91,6 +91,49 @@ static void _pref_show(GtkButton *button, dt_lib_module_t *self)
   dt_view_filtering_show_pref_menu(darktable.view_manager, GTK_WIDGET(button));
 }
 
+static void _fit_controls(GtkStack *stack, GtkAllocation *allocation, GtkWidget *fields)
+{
+  if(!GTK_IS_VIEWPORT(gtk_widget_get_parent(fields))) return;
+  int width = 0;
+  gtk_widget_get_preferred_width(fields, NULL, &width);
+  const char *page = allocation->width < width ? "compact" : "inline";
+  if(g_strcmp0(gtk_stack_get_visible_child_name(stack), page))
+    gtk_stack_set_visible_child_name(stack, page);
+}
+
+static void _restore_controls(GtkPopover *popover, GtkWidget *viewport)
+{
+  GtkWidget *fields = gtk_bin_get_child(GTK_BIN(popover));
+  if(!fields) return;
+  g_object_ref(fields);
+  gtk_container_remove(GTK_CONTAINER(popover), fields);
+  gtk_orientable_set_orientation(GTK_ORIENTABLE(fields), GTK_ORIENTATION_HORIZONTAL);
+  gtk_container_add(GTK_CONTAINER(viewport), fields);
+  g_object_unref(fields);
+}
+
+static void _show_controls(GtkWidget *button, GtkWidget *fields)
+{
+  GtkWidget *viewport = gtk_widget_get_parent(fields);
+  if(!GTK_IS_VIEWPORT(viewport) || !gtk_widget_get_mapped(button)) return;
+  GtkWidget *popover = g_object_get_data(G_OBJECT(button), "filter-controls");
+  if(!popover)
+  {
+    popover = gtk_popover_new(button);
+    gtk_popover_set_position(GTK_POPOVER(popover), GTK_POS_BOTTOM);
+    g_signal_connect_object(popover, "closed", G_CALLBACK(_restore_controls), viewport, 0);
+    g_object_set_data(G_OBJECT(button), "filter-controls", popover);
+  }
+  // the filtering module owns the live controls and their shortcut targets.
+  // Move them together so a narrow window never needs duplicate filter state
+  g_object_ref(fields);
+  gtk_container_remove(GTK_CONTAINER(viewport), fields);
+  gtk_orientable_set_orientation(GTK_ORIENTABLE(fields), GTK_ORIENTATION_VERTICAL);
+  gtk_container_add(GTK_CONTAINER(popover), fields);
+  g_object_unref(fields);
+  gtk_popover_popup(GTK_POPOVER(popover));
+}
+
 static void _toggle(GtkWidget *widget, dt_lib_module_t *self)
 {
   if(dt_view_get_current() != DT_VIEW_DARKROOM) return;
@@ -117,41 +160,48 @@ void gui_init(dt_lib_module_t *self)
   dt_lib_tool_filter_t *d = g_malloc0(sizeof(dt_lib_tool_filter_t));
   self->data = (void *)d;
 
-  self->widget = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
-  gtk_widget_set_valign(self->widget, GTK_ALIGN_CENTER);
-
   GtkWidget *bt = dtgtk_button_new_full(dtgtk_cairo_paint_filtering_menu, 0, NULL,
       &(dtgtk_button_config_t){
         .tooltip = _("filter preferences"),
         .clicked_cb = G_CALLBACK(_pref_show),
         .clicked_data = self,
       });
-  gtk_box_pack_start(GTK_BOX(self->widget), bt, FALSE, TRUE, 0);
-
   d->filter_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
   gtk_widget_set_name(d->filter_box, "header-rule-box");
-  gtk_box_pack_start(GTK_BOX(self->widget), d->filter_box, FALSE, FALSE, 0);
 
   /* sort combobox */
   d->sort_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
   gtk_widget_set_name(d->sort_box, "header-sort-box");
-  gtk_box_pack_start(GTK_BOX(self->widget), d->sort_box, FALSE, FALSE, 0);
-  GtkWidget *label = gtk_label_new(_("sort by"));
-  gtk_box_pack_start(GTK_BOX(d->sort_box), label, TRUE, TRUE, 0);
+  dt_gui_box_add(d->sort_box, gtk_label_new(_("sort by")));
+
+  GtkWidget *fields = dt_gui_hbox(d->filter_box, d->sort_box);
+  GtkWidget *compact = dt_action_button_new(self, N_("filters and sort"), _show_controls, fields,
+                                            _("show collection filters and sort order"), 0, 0);
+  gtk_widget_set_halign(compact, GTK_ALIGN_START);
+  // allow less than the combined minimum of all pinned rules. A homogeneous
+  // stack still requests their natural width while the compact page is visible
+  GtkWidget *row = dt_gui_scroll_wrap(fields);
+  gtk_widget_set_vexpand(row, FALSE);
+  gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(row), GTK_POLICY_EXTERNAL, GTK_POLICY_NEVER);
+  gtk_scrolled_window_set_propagate_natural_width(GTK_SCROLLED_WINDOW(row), TRUE);
+  GtkWidget *stack = gtk_stack_new();
+  gtk_stack_add_named(GTK_STACK(stack), row, "inline");
+  gtk_stack_add_named(GTK_STACK(stack), compact, "compact");
+  g_signal_connect_object(stack, "size-allocate", G_CALLBACK(_fit_controls), fields, 0);
 
   /* label to display selected count */
   d->count = gtk_label_new("");
   gtk_widget_set_margin_start(d->count, DT_PIXEL_APPLY_DPI(6));
   gtk_widget_set_margin_end(d->count, DT_PIXEL_APPLY_DPI(6));
-  gtk_box_pack_start(GTK_BOX(self->widget), d->count, TRUE, FALSE, 0);
 
   // the filmstrip shares the collection filters. Keep the proxy live while
   // the editor gives this space to the cursor tools
-  d->tools = self->widget;
+  d->tools = dt_gui_hbox(bt, stack, d->count);
   d->toggle = dt_action_button_new(self, N_("filmstrip filters"), _toggle, self,
                                     _("switch between cursor tools and filmstrip filters"), 0, 0);
   gtk_widget_set_hexpand(d->toggle, FALSE);
   self->widget = dt_gui_hbox(d->toggle, d->tools);
+  gtk_widget_set_valign(self->widget, GTK_ALIGN_CENTER);
 
   /* initialize proxy */
   darktable.view_manager->proxy.filter.module = self;

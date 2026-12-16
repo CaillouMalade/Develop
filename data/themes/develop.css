@@ -40,6 +40,21 @@
   color: @develop_accent;
 }
 
+#footer-toolbar .dt_module_btn {
+  min-width: 1.25em;
+  margin-left: 0;
+  margin-right: 0;
+  padding-left: 0.05em;
+  padding-right: 0.05em;
+}
+
+#footer-toolbar #lib-rating-stars { margin-right: 0.35em; }
+#footer-toolbar #lib-rating-stars .dt_rating_star {
+  min-width: 1.14em;
+  padding-left: 0.04em;
+  padding-right: 0.04em;
+}
+
 #modules-tabs, #header-toolbar, #footer-toolbar {
   background-color: @bg_color;
 }
