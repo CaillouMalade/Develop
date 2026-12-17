@@ -151,6 +151,19 @@ changes (where available).
 
 ## UI/UX Improvements
 
+- In Develop Studio, scroll over a slider to adjust it and undo the
+  gesture in one step. Hold Alt to scroll the tool panel.
+
+- Sample a color in the viewer and drag its range on the color wheel.
+  Edit channel levels and RGB or Luma curves in the same tool stack.
+
+- Click + to select a new adjustment layer. Paint a mask or fill it,
+  then adjust light, color and local contrast with one shared opacity.
+
+- Adjust perspective strength, flip the image and tune supported lens
+  corrections in Shape. Refine now includes halo suppression and
+  separate luminance, color and single-pixel noise controls.
+
 - Added back and forward navigation in collections, with user-assignable
   shortcuts. Navigation remembers collection rules and thumbnail scroll
   positions for up to 32 visits during the current session.
