@@ -46,7 +46,9 @@ typedef enum _iop_color_picker_flags_t
   // and only then request/apply a sample (see _color_picker_callback_button_press
   // in color_picker_proxy.c). Point mode is unaffected
   // (a point pick has nothing to "wait" for).
-  DT_COLOR_PICKER_DEFERRED_AREA = 1 << 4
+  DT_COLOR_PICKER_DEFERRED_AREA = 1 << 4,
+  // wait for a click before enabling or changing an adjustment
+  DT_COLOR_PICKER_WAIT_CLICK = 1 << 5
 } dt_iop_color_picker_flags_t;
 
 typedef struct dt_iop_color_picker_t
@@ -73,6 +75,7 @@ typedef struct dt_iop_color_picker_t
   dt_pickerbox_t pick_box;
   gboolean initialized;
   gboolean changed;
+  gboolean waiting;
   // the next arm samples pick_box at once, deferred or not (see
   // dt_iop_color_picker_reuse_area)
   gboolean sample_on_arm;

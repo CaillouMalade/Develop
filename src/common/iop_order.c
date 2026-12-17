@@ -113,6 +113,7 @@ const dt_iop_order_entry_t legacy_order[] = {
   { {25.0f }, "profile_gamma", 0},
   { {26.0f }, "hazeremoval", 0},
   { {27.0f }, "colorin", 0},
+  { {27.3f }, "developdetail", 0},
   { {27.5f }, "channelmixerrgb", 0},
   { {27.5f }, "contrastntexture", 0}, 
   { {27.5f }, "diffuse", 0},
@@ -129,7 +130,9 @@ const dt_iop_order_entry_t legacy_order[] = {
   { {32.5f }, "colorharmonizer", 0},
   { {33.0f }, "colorbalance", 0},
   { {33.2f }, "colorequal", 0},
+  { {33.3f }, "developcolor", 0},
   { {33.5f }, "colorbalancergb", 0},
+  { {33.64f }, "developlayer", 0},
   { {33.7f }, "satcurvergb", 0},
   { {34.0f }, "colorize", 0},
   { {35.0f }, "colortransfer", 0},
@@ -148,6 +151,8 @@ const dt_iop_order_entry_t legacy_order[] = {
   { {46.0f }, "filmic", 0},
   { {46.5f }, "filmicrgb", 0},
   { { 46.7f }, "spektrafilm", 0 },
+  { { 46.8f }, "developlevels", 0 },
+  { { 46.9f }, "developcurve", 0 },
   { {47.0f }, "colisa", 0},
   { {48.0f }, "zonesystem", 0},
   { {49.0f }, "tonecurve", 0},
@@ -221,6 +226,7 @@ const dt_iop_order_entry_t v30_order[] = {
   { {26.0f }, "profile_gamma", 0},
   { {27.0f }, "equalizer", 0},
   { {28.0f }, "colorin", 0},
+  { {28.3f }, "developdetail", 0},
   { {28.5f }, "channelmixerrgb", 0},
   { {28.5f }, "contrastntexture", 0},
   { {28.5f }, "diffuse", 0},
@@ -255,7 +261,9 @@ const dt_iop_order_entry_t v30_order[] = {
   { {40.5f }, "colorharmonizer", 0}, // nudges hues towards a set of target nodes
   { {41.0f }, "colorbalance", 0},    // scene-referred color manipulation
   { {41.2f }, "colorequal", 0},
+  { {41.3f }, "developcolor", 0},
   { {41.5f }, "colorbalancergb", 0},    // scene-referred color manipulation
+  { {41.64f }, "developlayer", 0},
   { {41.7f }, "satcurvergb", 0},     // scene-referred saturation adjustment
   { {42.0f }, "rgbcurve", 0},        // really versatile way to edit colour in scene-referred and display-referred workflow
   { {43.0f }, "rgblevels", 0},       // same
@@ -266,6 +274,8 @@ const dt_iop_order_entry_t v30_order[] = {
   { {45.5f }, "agx", 0},
   { {46.0f }, "filmicrgb", 0},       // same, upgraded
   { { 46.7f }, "spektrafilm", 0 },
+  { { 46.8f }, "developlevels", 0 },
+  { { 46.9f }, "developcurve", 0 },
   { {36.0f }, "lut3d", 0},           // apply a creative style or film emulation, possibly non-linear
   { {47.0f }, "colisa", 0},          // edit contrast while damaging colour
   { {48.0f }, "tonecurve", 0},       // same
@@ -344,6 +354,7 @@ const dt_iop_order_entry_t v50_order[] = {
   { {26.0f }, "profile_gamma", 0},
   { {27.0f }, "equalizer", 0},
   { {28.0f }, "colorin", 0},
+  { {28.3f }, "developdetail", 0},
   { {28.5f }, "channelmixerrgb", 0},
   { {28.5f }, "contrastntexture", 0},
   { {28.5f }, "diffuse", 0},
@@ -378,7 +389,9 @@ const dt_iop_order_entry_t v50_order[] = {
   { {40.5f }, "colorharmonizer", 0}, // nudges hues towards a set of target nodes
   { {41.0f }, "colorbalance", 0},    // scene-referred color manipulation
   { {41.2f }, "colorequal", 0},
+  { {41.3f }, "developcolor", 0},
   { {41.5f }, "colorbalancergb", 0},    // scene-referred color manipulation
+  { {41.64f }, "developlayer", 0},
   { {41.7f }, "satcurvergb", 0},     // scene-referred saturation adjustment
   { {42.0f }, "rgbcurve", 0},        // really versatile way to edit colour in scene-referred and display-referred workflow
   { {43.0f }, "rgblevels", 0},       // same
@@ -389,6 +402,8 @@ const dt_iop_order_entry_t v50_order[] = {
   { {45.5f }, "agx", 0},
   { {46.0f }, "filmicrgb", 0},       // same, upgraded
   { { 46.7f }, "spektrafilm", 0 },
+  { { 46.8f }, "developlevels", 0 },
+  { { 46.9f }, "developcurve", 0 },
   { {36.0f }, "lut3d", 0},           // apply a creative style or film emulation, possibly non-linear
   { {47.0f }, "colisa", 0},          // edit contrast while damaging colour
   { {48.0f }, "tonecurve", 0},       // same
@@ -468,6 +483,7 @@ const dt_iop_order_entry_t v30_jpg_order[] = {
   { { 28.0f }, "profile_gamma", 0},
   { { 28.0f }, "equalizer", 0},
   // from there, it's the same as the raw order
+  { { 28.3f }, "developdetail", 0 },
   { { 28.5f }, "channelmixerrgb", 0 },
   { { 28.5f }, "contrastntexture", 0 },
   { { 28.5f }, "diffuse", 0 },
@@ -501,7 +517,9 @@ const dt_iop_order_entry_t v30_jpg_order[] = {
   { { 40.5f }, "colorharmonizer", 0 }, // nudges hues towards a set of target nodes
   { { 41.0f }, "colorbalance", 0 },    // scene-referred color manipulation
   { { 41.2f }, "colorequal", 0 },
+  { { 41.3f }, "developcolor", 0 },
   { { 41.5f }, "colorbalancergb", 0 }, // scene-referred color manipulation
+  { { 41.64f }, "developlayer", 0 },
   { { 41.7f }, "satcurvergb", 0 },   // scene-referred saturation adjustment
   { { 42.0f }, "rgbcurve", 0 },      // really versatile way to edit colour in scene-referred and display-referred
                                      // workflow
@@ -513,6 +531,8 @@ const dt_iop_order_entry_t v30_jpg_order[] = {
   { { 45.3f }, "sigmoid", 0},
   { { 46.0f }, "filmicrgb", 0 },     // same, upgraded
   { { 46.7f }, "spektrafilm", 0 },
+  { { 46.8f }, "developlevels", 0 },
+  { { 46.9f }, "developcurve", 0 },
   { { 36.0f }, "lut3d", 0 },         // apply a creative style or film emulation, possibly non-linear
   { { 47.0f }, "colisa", 0 },        // edit contrast while damaging colour
   { { 48.0f }, "tonecurve", 0 },     // same
@@ -594,6 +614,7 @@ const dt_iop_order_entry_t v50_jpg_order[] = {
   { { 28.0f }, "profile_gamma", 0},
   { { 28.0f }, "equalizer", 0},
   // from there, it's the same as the raw order
+  { { 28.3f }, "developdetail", 0 },
   { { 28.5f }, "channelmixerrgb", 0 },
   { { 28.5f }, "contrastntexture", 0 },
   { { 28.5f }, "diffuse", 0 },
@@ -627,7 +648,9 @@ const dt_iop_order_entry_t v50_jpg_order[] = {
   { { 40.5f }, "colorharmonizer", 0 }, // nudges hues towards a set of target nodes
   { { 41.0f }, "colorbalance", 0 },    // scene-referred color manipulation
   { { 41.2f }, "colorequal", 0 },
+  { { 41.3f }, "developcolor", 0 },
   { { 41.5f }, "colorbalancergb", 0 }, // scene-referred color manipulation
+  { { 41.64f }, "developlayer", 0 },
   { { 41.7f }, "satcurvergb", 0 },   // scene-referred saturation adjustment
   { { 42.0f }, "rgbcurve", 0 },      // really versatile way to edit colour in scene-referred and display-referred
                                      // workflow
@@ -639,6 +662,8 @@ const dt_iop_order_entry_t v50_jpg_order[] = {
   { {45.5f }, "agx", 0},
   { { 46.0f }, "filmicrgb", 0 },     // same, upgraded
   { { 46.7f }, "spektrafilm", 0 },
+  { { 46.8f }, "developlevels", 0 },
+  { { 46.9f }, "developcurve", 0 },
   { { 36.0f }, "lut3d", 0 },         // apply a creative style or film emulation, possibly non-linear
   { { 47.0f }, "colisa", 0 },        // edit contrast while damaging colour
   { { 48.0f }, "tonecurve", 0 },     // same
@@ -767,6 +792,11 @@ void dt_ioppr_migrate_legacy_iop_order_list(GList *iop_order_list)
   _insert_before_after(iop_order_list, "highlights", "rasterfile", TRUE);
   _insert_before_after(iop_order_list, "demosaic", "demosaicscale", FALSE);
   _insert_before_after(iop_order_list, "colorbalance", "colorharmonizer", TRUE);
+  _insert_before_after(iop_order_list, "channelmixerrgb", "developdetail", TRUE);
+  _insert_before_after(iop_order_list, "satcurvergb", "developlayer", TRUE);
+  _insert_before_after(iop_order_list, "colorbalancergb", "developcolor", TRUE);
+  _insert_before_after(iop_order_list, "colisa", "developlevels", TRUE);
+  _insert_before_after(iop_order_list, "colisa", "developcurve", TRUE);
 }
 
 static dt_iop_order_t _ioppr_get_default_iop_order_version(const dt_imgid_t imgid)

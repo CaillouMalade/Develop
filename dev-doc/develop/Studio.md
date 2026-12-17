@@ -1,7 +1,7 @@
 # Develop continuous workspace
 
-**Revision 1.1, December 2026.** This is the working design for Windows and
-Apple Silicon. Visual acceptance is open. [Source provenance](Source.md)
+**Revision 1.2, December 2026.** See the [editor guide](Editor.md) for the
+changes since Studio 1.1 on Windows and Apple Silicon. [Source provenance](Source.md)
 records the build and upstream notices. [Full workspace](Workspace.md)
 covers the original panels, sidecars and delivery semantics.
 
@@ -88,7 +88,8 @@ some reset values appeared modified, and fitted Cull previews lost fine detail.
    to its current image. Ordinary browser marks target the indicated thumbnail
    even when its full render is pending.
 4. Edit a value directly. Enter accepts, Escape cancels and leaving the field
-   commits to the image that owned it. Up and Down step the value. Hold Shift
+   commits to the image that owned it. Up and Down step the value. Scroll
+   over a slider track to step it, or hold Alt to scroll the panel. Hold Shift
    while dragging for precision. Changing the modifier changes only subsequent
    movement. Double-click a track to reset it. Section reset affects its
    mapped controls. Toolbar Reset offers a reset of visible adjustments.
@@ -147,13 +148,13 @@ gestures without embedding a second copy of the processing module.
 | Highlight, shadow, white, black | `toneequal` bands -2, -4, -1 and -5 EV, respectively | Proxies in the tone equalizer. Band overlap and masking affect the result. |
 | Clarity, structure | `contrastntexture` medium details and fine details | Separate detail bands |
 | Color balance | `colorbalancergb` global vibrance and global chroma | Base instance |
-| Color editor, levels, curve | `colorequal`, `rgblevels`, `rgbcurve` | Full native editors |
+| Color editor, levels, curve | `developcolor`, `developlevels`, `developcurve` | Inline ranges, channel endpoints and curves. The original `colorequal`, `rgblevels` and `rgbcurve` tools remain separate. |
 | Calibration, local contrast, dehaze | `channelmixerrgb`, `bilat`, `hazeremoval` | Full native editors |
-| Shape | `crop`, `ashift/rotation`, `lens`, `cacorrectrgb`, `liquify` | In-place crop handles, pixel bounds, ratio and guides. Full perspective and optics controls remain available. |
+| Shape | `crop`, `flip`, `ashift`, `lens`, `cacorrectrgb`, `liquify` | In-place crop handles, pixel bounds, ratio and guides. Rotation, flip, perspective and lens settings expand inline. |
 | Style | `sigmoid`, `colorin`, `grain/strength`, `vignette`, `monochrome`, `lut3d` | These use the original profiles and tone mapping. |
 | Retouch | `retouch`, `diffuse`, `spots` | Heal or Clone with brush, circle, ellipse or path. Size, hardness and shape opacity use existing masks. Advanced opens the complete tool. |
-| Refine | `sharpen` amount, radius and threshold, `denoiseprofile/strength`, `defringe`, `hotpixels`, `demosaic`, `colorout` | Availability depends on input and build. |
-| Local adjustments | [Cursor actions](../../src/libs/tools/cursors.c) and darktable masks | Brush, gradient, radial and object controls use the existing instance and mask model. Object selection still requires the backend and a compatible model. |
+| Refine | `developdetail`, `sharpen`, `denoiseprofile`, `defringe`, `hotpixels`, `demosaic`, `colorout` | Manual sharpening and noise controls share a processing operation. The original unsharp mask and profiled denoise remain available. |
+| Local adjustments | `developlayer`, [cursor actions](../../src/libs/tools/cursors.c) and darktable masks | Click + to select a new empty layer. Paint or choose Fill to apply the adjustments. Object selection requires the backend and a compatible model. |
 | View and navigation | [Darkroom](../../src/views/darkroom.c), [navigation](../../src/libs/navigation.c), [thumbnail actions](../../src/dtgtk/thumbtable.c) | The active editor handles zoom and pan. A pending switch blocks writes to the outgoing editor. The durable edit history survives navigation. The transient undo stack remains image-local. |
 
 These mappings represent photographic intent. The reference products use
@@ -168,8 +169,9 @@ The keys in [the defaults file](../../data/darktableconfig.xml.in) live
 alongside existing preferences. The layout format `ui_last/develop_sections_v1`
 stores stable section IDs, expansion, pin state and order. The scope, browser
 position and before mode are separate. The old panel preferences remain
-available to the full workspace. No schema, history operation ID, processing
-order or sidecar format changes are required.
+available to the full workspace. Revision 1.2 adds five new operation IDs to
+the processing order and upgrades perspective parameters. Existing IDs,
+database schema and sidecar format are unchanged. [Check downgrade limits](Editor.md#compatibility).
 
 The preview saved all default hotkeys, which could replace the new defaults
 on the next launch. Version 1 in the [shortcut loader](../../src/gui/accelerators.c)

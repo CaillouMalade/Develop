@@ -2605,6 +2605,13 @@
     <longdescription>when this option is enabled then darktable will try to scroll the module to the top of the visible list</longdescription>
   </dtconfig>
   <dtconfig prefs="misc" section="interface">
+    <name>darkroom/ui/develop_scroll_adjust</name>
+    <type>bool</type>
+    <default>true</default>
+    <shortdescription>scroll over Studio slider tracks to adjust values</shortdescription>
+    <longdescription>use the wheel or two fingers over a slider track to change its value. Hold Alt to scroll the tool panel instead. Turning this off reverses the two behaviors</longdescription>
+  </dtconfig>
+  <dtconfig prefs="misc" section="interface">
     <name>darkroom/ui/sidebar_scroll_default</name>
     <type>bool</type>
     <default>true</default>

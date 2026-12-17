@@ -24,6 +24,7 @@
 #include "common/file_location.h"
 #include "common/utility.h"
 #include "control/control.h"
+#include "gui/color_picker_proxy.h"
 #include "gui/gtk.h"
 #include "gui/presets.h"
 #include "gui/studio.h"
@@ -5220,9 +5221,7 @@ gboolean dt_shortcut_dispatcher(GtkWidget *w,
        || dt_gdk_event_get_keyval(event) == GDK_KEY_ISO_Level3_Shift)
       return FALSE;
 
-    // Escape cancels the shape being drawn ahead of the lookup below, so it
-    // wins over any user binding of Escape while a shape is being added, and
-    // reaches that binding as usual the rest of the time
+    // dismiss a modal drawing or sampling gesture before running an Escape shortcut
     if(!_sc.action && !dt_action_widget(darktable.control->mapping_widget)
        && (dt_view_get_current() & DT_VIEW_DARKROOM)
        && dt_gdk_event_get_keyval(event) == GDK_KEY_Escape
@@ -5230,6 +5229,14 @@ gboolean dt_shortcut_dispatcher(GtkWidget *w,
     {
       if(dt_masks_cancel_creation())
         return TRUE;
+      dt_iop_color_picker_t *picker = darktable.lib->proxy.colorpicker.picker_proxy;
+      if(picker && (picker->flags & DT_COLOR_PICKER_WAIT_CLICK)
+         && dt_iop_color_picker_is_visible(darktable.develop))
+      {
+        dt_iop_color_picker_reset(picker->module, FALSE);
+        dt_control_queue_redraw_center();
+        return TRUE;
+      }
     }
 
     dt_shortcut_t ko = { .key = _fix_keyval(event) - 1, .press = 0x7,
@@ -5764,10 +5771,16 @@ void dt_action_widget_toast(dt_action_t *action,
   if(!DT_IN_GUI_UPDATE())
   {
     if(!action) action = dt_action_widget(widget);
-    // the viewer bar already shows the live zoom, keep the image unobstructed
-    if(dt_studio_active() && action && action->owner && action->owner->type == DT_ACTION_TYPE_VIEW
-       && !g_strcmp0(action->id, "zoom"))
-      return;
+    // the viewer already indicates zoom and the active drawing tool
+    if(dt_studio_active() && action && action->owner)
+    {
+      if(action->owner->type == DT_ACTION_TYPE_VIEW && !g_strcmp0(action->id, "zoom"))
+        return;
+      if(action->owner->owner == &darktable.control->actions_blend
+         && !g_strcmp0(action->owner->id, "shapes") && dt_dev_gui_module()
+         && !strcmp(dt_dev_gui_module()->op, "developlayer"))
+        return;
+    }
 
     va_list ap;
     va_start(ap, msg);

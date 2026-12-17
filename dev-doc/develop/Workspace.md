@@ -2,7 +2,8 @@
 
 The [continuous workspace](Studio.md) is now the default. This page documents
 the shipped preview and the panels available through **Settings > Show full
-workspace**. The processing, import and delivery notes still apply.
+workspace**. See the [Studio editor](Editor.md) for the new adjustment
+controls, layer masks and upgrade limits. The import and delivery notes still apply.
 
 This is a preview for test images. Work with disposable copies and a fresh Develop profile.
 Keep a separate backup of source files and the profile. A ZIP contains the application,
@@ -177,8 +178,9 @@ renders separately.
   fails. Arbitrary single-slider transfers and automatic subject rematching
   across frames are outside this implementation.
 - **Masks.** The [mask controls](../../src/develop/blend_gui.c) retain module
-  ownership and the existing undo model. There is no universal adjustment-layer
-  stack. The point-prompt model provides object selection. Dedicated semantic
+  ownership and the existing undo model. Each Studio adjustment layer is one
+  `developlayer` instance with its own shared mask and opacity. Existing local
+  instances remain separate. The point-prompt model provides object selection. Dedicated semantic
   sky, subject, background and people controls have not been verified.
 - **Albums.** [Library](../../src/libs/library.c) reuses version 3 [Collections
   presets](../../src/libs/collect.c). Rules are dynamic and can match images

@@ -65,7 +65,7 @@ gboolean dt_iop_color_picker_is_visible(const dt_develop_t *dev)
   dt_iop_color_picker_t *proxy = darktable.lib->proxy.colorpicker.picker_proxy;
 
   const gboolean module_picker = dev->gui_module
-    && dev->gui_module->enabled
+    && (dev->gui_module->enabled || (proxy && proxy->waiting))
     && dev->gui_module->request_color_pick != DT_REQUEST_COLORPICK_OFF
     && proxy && proxy->module == dev->gui_module;
 
@@ -76,6 +76,7 @@ gboolean dt_iop_color_picker_is_visible(const dt_develop_t *dev)
 
 static gboolean _record_point_area(dt_iop_color_picker_t *self)
 {
+  if(self->waiting) return FALSE;
   const dt_colorpicker_sample_t *const sample =
     darktable.lib->proxy.colorpicker.primary_sample;
   gboolean changed = self->changed;
@@ -180,6 +181,7 @@ static void _init_picker(dt_iop_color_picker_t *picker,
   picker->fixed_cst   = FALSE;
   picker->initialized = FALSE;
   picker->sample_on_arm = FALSE;
+  picker->waiting = FALSE;
 
   _color_picker_reset(picker);
 }
@@ -202,7 +204,8 @@ static gboolean _color_picker_callback_button_press(GtkWidget *button,
       prior_picker->module->request_color_pick = DT_REQUEST_COLORPICK_OFF;
   }
 
-  if(module && module->off)
+  self->waiting = (self->flags & DT_COLOR_PICKER_WAIT_CLICK) != 0;
+  if(module && module->off && !self->waiting)
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(module->off), TRUE);
 
   const gboolean to_area_mode = ctrl || right;
@@ -266,11 +269,9 @@ static gboolean _color_picker_callback_button_press(GtkWidget *button,
       dt_bauhaus_widget_set_quad_active(self->colorpick, TRUE);
     DT_LEAVE_GUI_UPDATE();
 
-    if(deferred_area)
+    if(deferred_area || self->waiting)
     {
-      // focus the module without sampling the box there is: a deferred
-      // picker samples when a drag on the canvas defines its box
-      // (darkroom.c's button_pressed)
+      // darkroom's button_pressed requests the first explicit sample
       if(module) dt_iop_request_focus(module);
     }
     else if(module)

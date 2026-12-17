@@ -283,7 +283,6 @@
   margin-left: -3px;
 }
 #studio-toolbar.ds-compact { min-height: 34px; }
-#studio-toolbar.ds-compact .ds-divider { margin: 4px; }
 #studio-toolbar.ds-compact button#studio-button { min-width: 26px; padding: 1px 2px; }
 #studio-toolbar.ds-compact #studio-cursors button#studio-button { min-width: 26px; }
 #studio button#studio-layer label.ds-layer-name { padding-right: 6px; font-weight: 600; }
@@ -554,6 +553,32 @@
 #studio-clipboard button label, #studio-recipe-dialog button label { color: inherit; }
 
 #studio .ds-context { margin: 4px 9px; }
+#studio #studio-optics-ashift, #studio #studio-optics-lens { margin: 2px 0 6px; }
+#studio .ds-graph { margin-bottom: 6px; }
+#studio .ds-graph notebook tab { min-height: 23px; padding: 1px 5px; }
+#studio .ds-graph button { min-width: 22px; min-height: 23px; margin: 0; }
+#studio .ds-graph button:checked { background: #191919; color: @ds_accent; }
+#studio .ds-layer-row, #studio-popover .ds-layer-row {
+  background: #262626; padding: 1px 3px; border-bottom: 1px solid #1b1b1b;
+}
+#studio .ds-layer-row.ds-current, #studio-popover .ds-layer-row.ds-current { background: #464646; }
+#studio .ds-layer-row button.ds-layer-select, #studio-popover .ds-layer-row button.ds-layer-select {
+  min-height: 25px; padding: 1px 3px; margin: 0;
+}
+#studio .ds-layer-row .ds-layer-title, #studio-popover .ds-layer-row .ds-layer-title {
+  margin-left: 7px; font-size: 9.5pt; color: #d2d2d2;
+}
+#studio .ds-current .ds-layer-title, #studio-popover .ds-current .ds-layer-title { color: white; }
+#studio .ds-layer-row button#studio-layer-visibility { min-width: 22px; color: #696969; }
+#studio .ds-layer-row button#studio-layer-visibility.ds-on { color: #ddd; }
+#studio-section-layers .ds-context { margin: 4px 0 0; }
+#studio .ds-mask-actions button, #studio .ds-mask-actions button#studio-button {
+  background: transparent; box-shadow: none; border: none; padding: 0 4px; min-height: 24px;
+  min-width: 25px; color: #ccc;
+}
+#studio .ds-mask-actions button:hover, #studio .ds-mask-actions button#studio-button:hover { background: #454545; }
+#studio .ds-mask-actions button.ds-on, #studio .ds-mask-actions button#studio-button.ds-on { color: @ds_accent; }
+#studio-section-layers .ds-muted { font-size: 9pt; }
 #studio .ds-context button.ds-text {
   min-height: 23px; padding: 0 4px; margin: 2px 0;
   background: @ds_field; color: #ddd;

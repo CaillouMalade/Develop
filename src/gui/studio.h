@@ -29,6 +29,7 @@ struct dt_iop_module_t;
 gboolean dt_studio_tool_active(const struct dt_iop_module_t *module);
 void dt_studio_toggle_tool(struct dt_iop_module_t *module);
 gboolean dt_studio_navigate(int delta, gboolean vertical, gboolean force, gboolean selected);
+void dt_studio_history_replayed(void);
 void dt_studio_refresh(void);
 cairo_surface_t *dt_studio_cached_preview(dt_imgid_t id, int width, int height);
 

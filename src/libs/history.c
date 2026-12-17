@@ -715,6 +715,7 @@ static void _pop_undo(gpointer user_data,
     dt_lib_history_t *d = self->data;
     dt_undo_history_t *hist = (dt_undo_history_t *)data;
     dt_develop_t *dev = darktable.develop;
+    dev->gui_previous_target = NULL;
 
     // we swap current and undo history;
     // it will move between undo and redo queue
@@ -845,8 +846,12 @@ static void _lib_history_will_change_callback(gpointer instance,
       hist->request_mask_display = DT_DEV_PIXELPIPE_DISPLAY_NONE;
     }
 
+    // isolate the snapshot from the undo queue's half-second coalescing window
+    const gboolean gesture = darktable.develop->gui_gesture != NULL;
+    if(gesture) dt_undo_start_group(darktable.undo, DT_UNDO_HISTORY);
     dt_undo_record(darktable.undo, self, DT_UNDO_HISTORY, (dt_undo_data_t)hist,
                    _pop_undo, _history_undo_data_free);
+    if(gesture) dt_undo_end_group(darktable.undo);
   }
 }
 

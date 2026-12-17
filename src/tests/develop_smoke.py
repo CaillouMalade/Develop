@@ -12,12 +12,12 @@ from xml.etree import ElementTree
 import zlib
 
 
-def write_dng(path, width=512, height=384):
+def write_dng(path, width=512, height=384, *, optics=False):
     entries = {}
 
     def tag(key, fmt, values):
-        sizes = {1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 10: 8}
-        if fmt in (1, 2):
+        sizes = {1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 7: 1, 10: 8}
+        if fmt in (1, 2, 7):
             data = bytes(values)
         else:
             code = {3: "H", 4: "I", 5: "I", 10: "i"}[fmt]
@@ -50,6 +50,14 @@ def write_dng(path, width=512, height=384):
     tag(50721, 10, [1, 1, 0, 1, 0, 1, 0, 1, 1, 1, 0, 1, 0, 1, 0, 1, 1, 1])
     tag(50728, 5, [1, 2, 1, 1, 2, 3])
     tag(50778, 3, [21])
+    if optics:
+        # DNG OpcodeList3 is big-endian, including in a little-endian TIFF.
+        warp = struct.pack(">I8d", 1, 1., -.12, .015, 0., 0., 0., .5, .5)
+        falloff = struct.pack(">7d", .45, .1, 0., 0., 0., .5, .5)
+        payload = struct.pack(">I", 2)
+        for op, data in ((1, warp), (3, falloff)):
+            payload += struct.pack(">4I", op, 0x01030000, 1, len(data)) + data
+        tag(51022, 7, payload)
     start = 8 + 2 + 12 * len(entries) + 4
     extra = bytearray()
     records = bytearray()
@@ -145,6 +153,7 @@ def check_workspace(data):
             raise RuntimeError(f"installed workspace differs from the build source in {name}")
     defaults = (data / "darktablerc").read_text(encoding="utf-8").splitlines()
     for setting in ("ui_last/develop_workspace=true", "ui_last/theme=develop",
+                    "darkroom/ui/develop_scroll_adjust=true",
                     "ui_last/develop_browser_layout=auto", "ui_last/develop_before_full=false",
                     "plugins/darkroom/modulegroups_preset=develop", "write_sidecar_files=never"):
         if [line for line in defaults if line.startswith(setting.partition("=")[0] + "=")] != [setting]:
@@ -233,7 +242,129 @@ def desktop_thumbnail(executable, root, source):
     return output
 
 
-def studio_test(executable, root):
+def _rgb(path):
+    # Compare decoded samples only. History and export timestamps vary between files.
+    png = path.read_bytes()
+    if png[:8] != b"\x89PNG\r\n\x1a\n" or png[24:29] != bytes((8, 2, 0, 0, 0)):
+        raise RuntimeError(f"expected non-interlaced RGB8 output in {path.name}")
+    width, height = struct.unpack_from(">II", png, 16)
+    chunks = bytearray()
+    offset = 8
+    while offset + 12 <= len(png):
+        size, kind = struct.unpack_from(">I4s", png, offset)
+        if kind == b"IDAT":
+            chunks.extend(png[offset + 8:offset + 8 + size])
+        offset += size + 12
+    rows = zlib.decompress(chunks)
+    stride = width * 3
+    if len(rows) != height * (stride + 1):
+        raise RuntimeError(f"unexpected PNG dimensions in {path.name}")
+    output = bytearray()
+    prior = bytes(stride)
+    for start in range(0, len(rows), stride + 1):
+        mode = rows[start]
+        row = bytearray(rows[start + 1:start + 1 + stride])
+        if mode > 4:
+            raise RuntimeError(f"invalid PNG filter in {path.name}")
+        if mode:
+            for i, value in enumerate(row):
+                left = row[i - 3] if i >= 3 else 0
+                above = prior[i]
+                if mode == 4:
+                    corner = prior[i - 3] if i >= 3 else 0
+                    estimate = left + above - corner
+                    a, b, c = abs(estimate - left), abs(estimate - above), abs(estimate - corner)
+                    predict = left if a <= b and a <= c else above if b <= c else corner
+                else:
+                    predict = left if mode == 1 else above if mode == 2 else (left + above) // 2
+                row[i] = (value + predict) & 255
+        output.extend(row)
+        prior = row
+    return width, height, bytes(output)
+
+
+def _check_packaged_edits(root, run):
+    # Known v1 history bytes test discovery and replay without an installed editor profile.
+    # Each channel has room for 20 pairs of floats. The first curve raises the midpoint.
+    identity = struct.pack("<4f144x", 0, 0, 1, 1)
+    master = struct.pack("<6f136x", 0, 0, .5, .72, 1, 1)
+    zeros = [0.] * 4
+    ones = [1.] * 4
+    recipes = {
+        "developlayer": struct.pack("<ii f 48x", 1, 1, .75),
+        "developcolor": struct.pack("<i11f308x", 1, 0, 360, 0, 1, .5, 45, .2, 0, 0, 0, 0),
+        "developdetail": struct.pack("<8f", 1.5, 2, 0, .4, .25, .5, .5, 0),
+        "developlevels": struct.pack("<20f", *zeros, 1.4, 1, 1, 1, *ones, *zeros, *ones),
+        "developcurve": master + identity * 4 + struct.pack("<6i", 3, 2, 2, 2, 2, 2),
+    }
+    before = _rgb(root / "render-raw.png")
+    exports = {before}
+    for op, params in recipes.items():
+        history = root / f"{op}.xmp"
+        history.write_text(f'''<x:xmpmeta xmlns:x="adobe:ns:meta/">
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+ <rdf:Description rdf:about="" xmlns:darktable="http://darktable.sf.net/"
+  darktable:xmp_version="5" darktable:iop_order_version="4" darktable:history_end="1">
+  <darktable:history><rdf:Seq>
+   <rdf:li darktable:num="0" darktable:operation="{op}" darktable:modversion="1"
+    darktable:enabled="1" darktable:params="{params.hex()}" darktable:multi_priority="0"/>
+  </rdf:Seq></darktable:history>
+ </rdf:Description>
+</rdf:RDF></x:xmpmeta>''', encoding="utf-8")
+        out = root / f"{op}.png"
+        run(str(root / "card/raw.dng"), str(history), str(out), "--apply-custom-presets", "false")
+        image = _rgb(out)
+        diff = sum(abs(a - b) for a, b in zip(before[2], image[2]))
+        print(op, "synthetic DNG, absolute RGB8 difference", diff)
+        if image[:2] != before[:2] or image in exports or diff < 1000:
+            raise RuntimeError(f"unexpected render for {op}")
+        exports.add(image)
+
+
+def _check_editor_exports(root, run):
+    directory = root / "renders"
+    directory.mkdir()
+
+    def export(index, name):
+        photo = root / "card" / ("frame-05.dng" if index == 5 else f"frame-{index:02}.png")
+        out = directory / (name + ".png")
+        run(str(photo), str(root / (name + ".xmp")), str(out), "--apply-custom-presets", "false")
+        return _rgb(out)
+
+    before = export(1, "original")
+    if before != export(1, "empty") or before != export(1, "undone"):
+        raise RuntimeError("an empty or undone layer changed the export")
+    filled, half, painted = (export(1, tag) for tag in ("filled", "half", "painted"))
+    if len({before, filled, half, painted}) != 4:
+        raise RuntimeError("mask or opacity changes had no effect")
+    if any(painted != export(1, tag) for tag in ("redone", "returned", "reopened-layer")):
+        raise RuntimeError("the painted adjustments changed across redo, navigation or reopen")
+    if painted[:2] != before[:2] or painted[2][:3] != before[2][:3] or painted[2][-3:] != before[2][-3:]:
+        raise RuntimeError("the stroke affected the corners outside the mask")
+    tools = {tag: export(2, tag) for tag in ("sampled", "ranges", "levels", "luma", "curve",
+                                           "detail", "rotated", "flipped", "perspective-full", "perspective")}
+    if len(set(tools.values())) != len(tools):
+        raise RuntimeError("some inline edits did not affect the rendered pixels")
+    if tools["sampled"] != export(2, "selection"):
+        raise RuntimeError("color selection preview leaked into export")
+    if tools["rotated"][:2] != (256, 384) or tools["detail"] != export(2, "unflipped"):
+        raise RuntimeError("incorrect rotation or flip undo")
+    if tools["perspective"] != export(2, "reopened-tools"):
+        raise RuntimeError("tool changes did not survive reopen")
+    tones = [sum(export(3, "tone-" + level)[2]) for level in ("low", "zero", "high")]
+    if not tones[0] < tones[1] < tones[2]:
+        raise RuntimeError("negative, zero and positive tone adjustments are out of order")
+    lens = {tag: export(5, "lens-" + tag) for tag in ("off", "both", "falloff", "distortion", "mix")}
+    if len(set(lens.values())) != len(lens):
+        raise RuntimeError("embedded lens adjustments did not change the rendered pixels independently")
+    if any(lens["off"] != export(5, "lens-" + tag) for tag in ("zero", "undo")):
+        raise RuntimeError("the lens correction at zero strength changed the export")
+    if lens["distortion"] != export(5, "lens-redo") or lens["mix"] != export(5, "lens-returned"):
+        raise RuntimeError("lens correction changed across redo or navigation")
+    print("editor export checks passed for layers, color, levels, curves, detail, geometry, optics and HDR")
+
+
+def studio_test(executable, root, *, render=None):
     root.mkdir(parents=True, exist_ok=False)
     env = isolated(root)
     env.update(DEVELOP_TEST_ROOT=str(root), GTK_CSD="0", GTK_IM_MODULE="gtk-im-context-simple")
@@ -243,13 +374,14 @@ def studio_test(executable, root):
     write_png(card / "frame-02.png", shift=3)
     write_png(card / "frame-03.png", scene=1)
     write_png(card / "frame-04.png", scene=6, burst=True)
-    write_dng(card / "frame-05.dng")
+    write_dng(card / "frame-05.dng", optics=bool(render))
 
     def fingerprints(folder):
         return {p.name: hashlib.sha256(p.read_bytes()).digest() for p in folder.iterdir()}
 
     original = fingerprints(card)
-    for phase in ("first", "reopen", "preview"):
+    phases = ("editor", "editor-reopen") if render else ("first", "reopen", "preview")
+    for phase in phases:
         if phase == "preview":
             # Use a copy so the unmodified profile also gets a normal second launch.
             profile = root / "preview"
@@ -271,10 +403,16 @@ def studio_test(executable, root):
                 raise RuntimeError("the preview upgrade lost a custom shortcut")
         if fingerprints(card) != original or fingerprints(root / "Session") != original:
             raise RuntimeError("studio changed a source, import copy or sidecar")
+        if render:
+            continue
         outputs = sorted((root / "Web").iterdir())
         if [p.name for p in outputs] != ["frame-01.jpg", "frame-02.jpg"] or any(
                 not p.read_bytes().startswith(b"\xff\xd8") for p in outputs):
             raise RuntimeError("studio export did not produce both selected JPEGs")
+    if render:
+        _check_editor_exports(root, render)
+        if fingerprints(card) != original or fingerprints(root / "Session") != original:
+            raise RuntimeError("rendering changed the source or imported copy")
 
 
 def smoke(cli, root, workflow=None, burst=False, studio=None):
@@ -328,6 +466,7 @@ def smoke(cli, root, workflow=None, burst=False, studio=None):
                 or struct.unpack(">II", data[16:24]) != size):
             raise RuntimeError(f"invalid render of {filename}")
         print(filename, size, len(data), hashlib.sha256(data).hexdigest())
+    _check_packaged_edits(root, run)
     # Point overwrite at a generated input and at an ordinary old export.
     # Exercise both branches to catch an unconditional rejection.
     one = card / "one.png"
@@ -370,6 +509,7 @@ def smoke(cli, root, workflow=None, burst=False, studio=None):
         subprocess.run([workflow], cwd=root, env=env, timeout=240, check=True)
     if studio:
         studio_test(studio, root / "workspace")
+        studio_test(studio, root / "editor", render=run)
     if fingerprints() != before:
         raise RuntimeError("input files changed or sidecars appeared")
     print("synthetic RAW and RGB renders passed")

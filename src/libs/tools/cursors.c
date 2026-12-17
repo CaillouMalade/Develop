@@ -10,7 +10,7 @@
 #include "dtgtk/button.h"
 #include "gui/accelerators.h"
 #include "gui/gtk.h"
-#include "gui/studio.h"
+#include "gui/studio_private.h"
 #include "libs/lib.h"
 #include "libs/lib_api.h"
 
@@ -105,6 +105,13 @@ static void _shape(GtkWidget *widget, const char *path)
     return;
   }
 #endif
+  if(dt_studio_active())
+  {
+    if(!dt_studio_can_edit()) return;
+    dt_studio_t *s = dt_studio_instance();
+    dt_iop_module_t *layer = dt_studio_layer_current(s);
+    if(layer && !s->drawer_tool) dt_iop_request_focus(layer);
+  }
   dt_iop_module_t *module = dt_dev_gui_module();
   const dt_iop_gui_blend_data_t *blend = module ? module->blend_data : NULL;
   if(!blend || !blend->shapes_support)

@@ -106,7 +106,7 @@
 #include "ashift_nmsimplex.c"
 
 
-DT_MODULE_INTROSPECTION(5, dt_iop_ashift_params_t)
+DT_MODULE_INTROSPECTION(6, dt_iop_ashift_params_t)
 
 
 const char *name()
@@ -288,6 +288,7 @@ typedef struct dt_iop_ashift_params_t
   float last_drawn_lines[MAX_SAVED_LINES * 4];
   int last_drawn_lines_count;
   float last_quad_lines[8];
+  float amount;      // $DEFAULT: 100.0 $MIN: 10.0 $MAX: 120.0 $DESCRIPTION: "keystone amount"
 } dt_iop_ashift_params_t;
 
 typedef struct dt_iop_ashift_line_t
@@ -478,6 +479,19 @@ int legacy_params(dt_iop_module_t *self,
     int last_drawn_lines_count;
     float last_quad_lines[8];
   } dt_iop_ashift_params_v5_t;
+
+  if(old_version == 5)
+  {
+    G_STATIC_ASSERT(sizeof(dt_iop_ashift_params_v5_t) == offsetof(dt_iop_ashift_params_t, amount));
+    dt_iop_ashift_params_t *n = calloc(1, sizeof(*n));
+    if(!n) return 1;
+    memcpy(n, old_params, sizeof(dt_iop_ashift_params_v5_t));
+    n->amount = 100.f;
+    *new_params = n;
+    *new_params_size = sizeof(*n);
+    *new_version = 6;
+    return 0;
+  }
 
   if(old_version == 1)
   {
@@ -2693,6 +2707,22 @@ static double crop_fitness(double *params, void *data)
   return -A;
 }
 
+// preserve the full fit for later adjustments and leave horizon rotation independent
+static void _keystone(const dt_iop_ashift_params_t *p, float *vertical, float *horizontal, float *shear)
+{
+  if(p->amount == 100.f)
+  {
+    *vertical = p->lensshift_v;
+    *horizontal = p->lensshift_h;
+    *shear = p->shear;
+    return;
+  }
+  const float scale = CLAMP(p->amount, 10.f, 120.f) / 100.f;
+  *vertical = CLAMP(p->lensshift_v * scale, -LENSSHIFT_RANGE_SOFT, LENSSHIFT_RANGE_SOFT);
+  *horizontal = CLAMP(p->lensshift_h * scale, -LENSSHIFT_RANGE_SOFT, LENSSHIFT_RANGE_SOFT);
+  *shear = CLAMP(p->shear * scale, -SHEAR_RANGE_SOFT, SHEAR_RANGE_SOFT);
+}
+
 // strategy: for a given center of the crop area and a specific aspect
 // angle we calculate the largest crop area that still lies within the
 // output image; now we allow a Nelder-Mead simplex to search for the
@@ -2732,9 +2762,8 @@ static void do_crop(dt_iop_module_t *self, dt_iop_ashift_params_t *p)
   const float orthocorr = (p->mode == ASHIFT_MODE_GENERIC) ? 0.0f : p->orthocorr;
   const float aspect = (p->mode == ASHIFT_MODE_GENERIC) ? 1.0f : p->aspect;
   const float rotation = p->rotation;
-  const float lensshift_v = p->lensshift_v;
-  const float lensshift_h = p->lensshift_h;
-  const float shear = p->shear;
+  float lensshift_v, lensshift_h, shear;
+  _keystone(p, &lensshift_v, &lensshift_h, &shear);
 
   // prepare structure of constant parameters
   dt_iop_ashift_cropfit_params_t DT_ALIGNED_ARRAY cropfit;
@@ -2884,9 +2913,8 @@ static void crop_adjust(dt_iop_module_t *self,
   const float orthocorr = (p->mode == ASHIFT_MODE_GENERIC) ? 0.0f : p->orthocorr;
   const float aspect = (p->mode == ASHIFT_MODE_GENERIC) ? 1.0f : p->aspect;
   const float rotation = p->rotation;
-  const float lensshift_v = p->lensshift_v;
-  const float lensshift_h = p->lensshift_h;
-  const float shear = p->shear;
+  float lensshift_v, lensshift_h, shear;
+  _keystone(p, &lensshift_v, &lensshift_h, &shear);
   const dt_iop_ashift_bufgeom_t b = _get_buf_geometry(self);
   const float wd = b.width;
   const float ht = b.height;
@@ -5623,9 +5651,7 @@ void commit_params(dt_iop_module_t *self,
   dt_iop_ashift_data_t *d = piece->data;
 
   d->rotation = p->rotation;
-  d->lensshift_v = p->lensshift_v;
-  d->lensshift_h = p->lensshift_h;
-  d->shear = p->shear;
+  _keystone(p, &d->lensshift_v, &d->lensshift_h, &d->shear);
   d->f_length_kb = (p->mode == ASHIFT_MODE_GENERIC)
     ? DEFAULT_F_LENGTH
     : p->f_length * p->crop_factor;
@@ -6034,6 +6060,11 @@ void gui_init(dt_iop_module_t *self)
   g->lensshift_h = dt_bauhaus_slider_from_params(self, "lensshift_h");
   dt_bauhaus_slider_set_soft_range(g->lensshift_h, -LENSSHIFT_RANGE, LENSSHIFT_RANGE);
   dt_bauhaus_slider_set_digits(g->lensshift_h, 3);
+
+  GtkWidget *amount = dt_bauhaus_slider_from_params(self, "amount");
+  dt_bauhaus_slider_set_format(amount, "%");
+  dt_bauhaus_slider_set_digits(amount, 0);
+  gtk_widget_set_tooltip_text(amount, _("scale both perspective axes and shear while keeping the rotation"));
 
   g->shear = dt_bauhaus_slider_from_params(self, "shear");
   dt_bauhaus_slider_set_soft_range(g->shear, -SHEAR_RANGE, SHEAR_RANGE);

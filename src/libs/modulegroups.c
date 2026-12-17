@@ -32,6 +32,7 @@
 #include "gui/accelerators.h"
 #include "gui/gtk.h"
 #include "gui/presets.h"
+#include "gui/studio.h"
 #include "libs/lib.h"
 #include "libs/lib_api.h"
 #include <glib-2.0/gio/gio.h>
@@ -1064,16 +1065,12 @@ static void _lib_modulegroups_update_iop_visibility(dt_lib_module_t *self)
         }
       }
 
-      if(show_module)
-      {
-        if(dt_dev_gui_module() == module && !module->expanded) dt_iop_request_focus(NULL);
-        if(w) gtk_widget_show(w);
-      }
-      else
-      {
-        if(dt_dev_gui_module() == module) dt_iop_request_focus(NULL);
-        if(w) gtk_widget_hide(w);
-      }
+      // activating an inline tool refreshes the active group. Its hidden
+      // expander does not own focus while Studio is using the picker or mask
+      if(dt_studio_tool_active(module)) continue;
+      if(dt_dev_gui_module() == module && (!show_module || !module->expanded) && !dt_studio_active())
+        dt_iop_request_focus(NULL);
+      if(w) gtk_widget_set_visible(w, show_module);
 
   }
 

@@ -197,26 +197,6 @@ static void _settings(GtkWidget *anchor)
   dt_studio_popover(anchor, body);
 }
 
-static void _new_local(GtkButton *button, gpointer data)
-{
-  _dismiss(button);
-  const gchar *op = data;
-  gchar *effect = g_strconcat("item:", op, NULL);
-  dt_action_process("lib/cursors/new local adjustment", 0, NULL, effect, 1.f);
-  g_free(effect);
-  dt_studio_refresh();
-}
-
-static void _locals(GtkWidget *anchor)
-{
-  GtkWidget *body = dt_gui_vbox();
-  const char *ops[] = { N_("exposure"), N_("color balance"), N_("tone equalizer"), N_("color editor") };
-  for(int i = 0; i < G_N_ELEMENTS(ops); i++)
-    dt_gui_box_add(body, dt_studio_text_button(_(ops[i]), _("create a separate masked adjustment"),
-                                                G_CALLBACK(_new_local), (gpointer)ops[i]));
-  dt_studio_popover(anchor, body);
-}
-
 static dt_iop_module_t *_drawer_module(dt_studio_t *s)
 {
   if(!s->drawer_tool || !s->tool_widget || !darktable.develop) return NULL;
@@ -303,7 +283,7 @@ static void _focus_tool(dt_iop_module_t *module)
 void dt_studio_open_tool(const char *op)
 {
   if(!studio || !studio->ready) return;
-  dt_iop_module_t *module = dt_studio_base_module(op);
+  dt_iop_module_t *module = !strcmp(op, "developlayer") ? dt_studio_layer_current(studio) : dt_studio_base_module(op);
   if(!module || dt_iop_is_hidden(module))
   {
     dt_control_log(_("this tool is not available for the current image"));
@@ -346,7 +326,11 @@ static void _cursor(dt_studio_t *s, dt_studio_icon_t icon)
   const char *shapes[] = { "lib/cursors/brush", "lib/cursors/linear gradient",
                            "lib/cursors/radial mask", "lib/cursors/AI object" };
   if(icon >= DS_BRUSH && icon <= DS_OBJECT)
+  {
+    dt_iop_module_t *layer = dt_studio_layer_current(s);
+    if(layer && !s->drawer_tool) dt_iop_request_focus(layer);
     dt_studio_activate(shapes[icon - DS_BRUSH]);
+  }
 }
 
 void dt_studio_toggle_panel(const char *panel)
@@ -441,7 +425,7 @@ static void _toolbar_action(GtkButton *widget, gpointer data)
       s->no_browser = FALSE;
       dt_studio_browser_strip(s);
       break;
-    case DS_PLUS: _locals(GTK_WIDGET(widget)); break;
+    case DS_PLUS: dt_studio_layer_new(s, FALSE); break;
     case DS_ZOOM_OUT: dt_studio_activate("views/darkroom/zoom out"); break;
     case DS_ZOOM_IN: dt_studio_activate("views/darkroom/zoom in"); break;
     case DS_MOVE: _comparison_menu(GTK_WIDGET(widget)); break;
@@ -477,7 +461,7 @@ static void _cursor_pick(GtkButton *widget, gpointer data)
   if(!s->ready) return;
   const dt_studio_icon_t icon = GPOINTER_TO_INT(data);
   if(icon == DS_TOOLS) dt_studio_open_tool("lens");
-  else if(icon == DS_PLUS) _locals(s->actions[DS_PLUS]);
+  else if(icon == DS_PLUS) dt_studio_layer_new(s, FALSE);
   else if(icon == DS_ALL) dt_studio_retouch(TRUE);
   else if(icon == DS_ZOOM_OUT || icon == DS_ZOOM_IN)
   {
@@ -516,7 +500,7 @@ static void _cursor_options(GtkButton *widget, gpointer data)
       _choice(box, DS_ALL, _("clone"));
       break;
     case DS_BRUSH:
-      _choice(box, DS_PLUS, _("new local adjustment..."));
+      _choice(box, DS_PLUS, _("new adjustment layer"));
       _choice(box, DS_BRUSH, _("brush"));
       _choice(box, DS_GRADIENT, _("linear gradient"));
       _choice(box, DS_ELLIPSE, _("radial mask"));
@@ -567,7 +551,11 @@ static GtkWidget *_toolbar(dt_studio_t *s)
   GtkWidget *tools = dt_gui_hbox();
   const char *tips[] = { N_("select"), N_("pan the image"), N_("toggle fit and actual size"),
                          N_("crop"), N_("rotate and correct perspective"), N_("heal and clone"),
-                         N_("brush mask"), N_("linear gradient"), N_("radial mask"), N_("AI object mask") };
+                         N_("brush mask"), N_("linear gradient"), N_("radial mask"),
+#ifdef HAVE_AI
+                         N_("AI object mask"),
+#endif
+                       };
   for(int j = 0; j < G_N_ELEMENTS(tips); j++)
   {
     const dt_studio_icon_t icon = DS_SELECT + j;
@@ -628,27 +616,19 @@ static void _choose_layer(GtkButton *widget, gpointer data)
 static void _show_locals(GtkButton *widget, dt_studio_t *s)
 {
   GtkWidget *body = dt_gui_vbox();
-  GtkWidget *base = dt_studio_text_button(_("image layer"), _("edit the base image"),
-                                          G_CALLBACK(_choose_layer), NULL);
-  dt_gui_box_add(body, base);
-  gboolean selected = FALSE;
+  dt_studio_layer_menu(s, body);
   for(GList *it = darktable.develop->iop; it; it = it->next)
   {
     const dt_iop_module_t *module = it->data;
-    if(!module->multi_priority || !module->expander || dt_iop_is_hidden(module)
+    if(!module->multi_priority || !strcmp(module->op, "developlayer") || !module->expander || dt_iop_is_hidden(module)
        || module->iop_order == INT_MAX) continue;
     gchar *label = g_strdup_printf("%s  %s", module->name(), module->multi_name);
     GtkWidget *item = dt_studio_text_button(label, _("edit this adjustment instance"),
                                             G_CALLBACK(_choose_layer), it->data);
-    if(s->tool_widget == module->expander)
-    {
-      dt_studio_mark(item, "ds-on", TRUE);
-      selected = TRUE;
-    }
+    dt_studio_mark(item, "ds-on", s->tool_widget == module->expander);
     dt_gui_box_add(body, item);
     g_free(label);
   }
-  dt_studio_mark(base, "ds-on", !selected);
   dt_studio_popover(GTK_WIDGET(widget), body);
 }
 
@@ -698,10 +678,11 @@ static GtkWidget *_viewer_bar(dt_studio_t *s)
     _button(s, DS_GRID, NULL, _("show browser grid"), 17),
     _button(s, DS_BROWSER, NULL, _("show or hide the browser"), 17),
     _button(s, DS_STRIP, NULL, _("move the browser between the right side and the bottom"), 17),
-    s->adjustment, _button(s, DS_PLUS, NULL, _("new masked adjustment"), 16), s->status,
+    s->adjustment, _button(s, DS_PLUS, NULL, _("new adjustment layer\nright-click for a filled layer"), 16), s->status,
     _button(s, DS_MOVE, NULL, _("comparison options"), 16),
     s->zoom, _button(s, DS_ZOOM_OUT, NULL, _("zoom out"), 15), s->magnify,
     _button(s, DS_ZOOM_IN, NULL, _("zoom in"), 15));
+  dt_gui_connect_click_secondary(s->actions[DS_PLUS], dt_studio_layer_options, NULL, s);
   dt_gui_connect_click_secondary(s->actions[DS_STRIP], dt_studio_browser_options, NULL, s);
   gtk_widget_set_name(bar, "studio-viewer-bar");
   g_signal_connect(bar, "size-allocate", G_CALLBACK(_resize_viewer), s);

@@ -189,6 +189,8 @@ FILE(GLOB SOURCE_FILES
   "gui/studio_browser.c"
   "gui/studio_context.c"
   "gui/studio_import.c"
+  "gui/studio_layers.c"
+  "gui/studio_optics.c"
   "gui/studio_tools.c"
   "gui/studio_icons.c"
   "gui/gtk.c"

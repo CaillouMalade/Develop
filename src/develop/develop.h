@@ -194,6 +194,7 @@ typedef struct dt_develop_t
   gboolean gui_synch;    // set to TRUE by the render threads if gui_update should be called in the modules.
 
   gpointer gui_previous_target; // widget that was changed last time. If same again, don't save undo.
+  gpointer gui_gesture; // set only during a synchronous write belonging to a continuous adjustment
   double   gui_previous_time;   // last time that widget was changed. If too recent, don't save undo.
   double   gui_previous_pipe_time; // time pipe finished after last widget was changed.
 

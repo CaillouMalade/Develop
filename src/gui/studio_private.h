@@ -25,6 +25,7 @@ typedef enum dt_studio_tab_t
 
 typedef struct dt_studio_browser_t dt_studio_browser_t;
 typedef struct dt_studio_tools_t dt_studio_tools_t;
+typedef struct dt_studio_layers_t dt_studio_layers_t;
 typedef struct dt_studio_context_t dt_studio_context_t;
 
 typedef struct dt_studio_t
@@ -38,6 +39,7 @@ typedef struct dt_studio_t
   GtkCssProvider *style;
   dt_studio_browser_t *browser;
   dt_studio_tools_t *tools;
+  dt_studio_layers_t *layers;
   dt_studio_context_t *context;
   dt_studio_tab_t tab;
   dt_imgid_t primary, target, pending, loaded, opening, unavailable;
@@ -104,6 +106,13 @@ dt_studio_tools_t *dt_studio_tools_new(dt_studio_t *s);
 void dt_studio_tools_free(dt_studio_tools_t *tools);
 void dt_studio_tools_update(dt_studio_t *s, gboolean changed);
 void dt_studio_tools_reset(dt_studio_t *s);
+void dt_studio_tools_layer_selected(dt_studio_t *s);
+struct dt_iop_module_t *dt_studio_layer_current(dt_studio_t *s);
+void dt_studio_layer_new(dt_studio_t *s, gboolean filled);
+void dt_studio_layer_menu(dt_studio_t *s, GtkWidget *body);
+void dt_studio_layer_options(GtkGestureSingle *gesture, int n, double x, double y, dt_studio_t *s);
+void dt_studio_layers_build(dt_studio_t *s, GtkWidget *header, GtkWidget *body);
+void dt_studio_layers_update(dt_studio_t *s);
 void dt_studio_library_changed(dt_studio_t *s);
 void dt_studio_tools_commit(dt_studio_t *s);
 void dt_studio_tools_sensitivity(dt_studio_t *s);

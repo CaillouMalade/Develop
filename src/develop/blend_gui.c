@@ -17777,12 +17777,12 @@ void dt_masks_gui_build_list(dt_iop_module_t *module)
     darktable.develop->form_gui->canvas_hover_formid = INVALID_MASKID;
   }
 
-  // the wipe destroys the parametric rows' pickers, while
-  // darktable.lib->proxy.colorpicker.picker_proxy may still point at one: the
-  // next click on any picker would reset the destroyed one and crash. Other
-  // pickers live as long as their module, so only this panel needs it. Before
-  // the wipe: dt_iop_color_picker_reset unsets the picker's toggle
-  dt_iop_color_picker_reset(module, FALSE);
+  // the wipe destroys the parametric rows' pickers. Focusing a module can
+  // build this list while arming its own picker, which survives the wipe
+  const dt_iop_color_picker_t *active_picker = darktable.lib->proxy.colorpicker.picker_proxy;
+  if(active_picker && active_picker->module == module
+     && g_object_get_data(G_OBJECT(active_picker->colorpick), "param-row-formid"))
+    dt_iop_color_picker_reset(module, FALSE);
 
   dt_gui_container_remove_children(GTK_CONTAINER(bd->masks_list_box));
 

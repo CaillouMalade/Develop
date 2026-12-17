@@ -32,6 +32,7 @@
 #include "common/history.h"
 #include "common/image.h"
 #include "common/image_cache.h"
+#include "common/math.h"
 #include "common/metadata.h"
 #include "common/overlay.h"
 #include "common/selection.h"
@@ -877,6 +878,14 @@ void expose(dt_view_t *self,
     dt_dev_get_viewport_params(port, NULL, NULL, &zoom_x, &zoom_y);
     boxw = boxh = 1.0f;
   }
+  // switching away from a perspective edit can leave the old transform
+  // paired with the next image's dimensions until its preview is ready
+  const gboolean valid_center = dt_isfinite(zoom_x) && dt_isfinite(zoom_y);
+  if(!valid_center)
+  {
+    zoom_x = zoom_y = 0.f;
+    boxw = boxh = 1.f;
+  }
   /* If boxw and boxh very closely match the zoomed size in the
       darktable window we might have resizing with every expose
       because adding a slider will change the image area and might
@@ -1073,7 +1082,7 @@ void expose(dt_view_t *self,
   if(_preview2_request(dev)) dt_dev_process_preview2(dev);
 
   /* if we are in full preview mode, we don"t want anything else than the image */
-  if(dev->full_preview || !darktable.develop->preview_pipe->processed_width)
+  if(dev->full_preview || !valid_center || dev->preview_pipe->output_imgid != dev->image_storage.id)
     return;
 
   float wd, ht;
@@ -1082,10 +1091,9 @@ void expose(dt_view_t *self,
   const double tb = port->border_size;
   // account for border, make it transparent for other modules called below:
 
-  cairo_save(cri);
-
   float pzx = 0.0f, pzy = 0.0f;
   float zoom_scale = dt_dev_get_zoom_scale(&dev->full, port->zoom, 1 << port->closeup, TRUE);
+  if(!dt_isfinite(zoom_scale) || zoom_scale <= 0.f) return;
 
   // Compute viewport center through the preview pipe. port->zoom_x is in full-pipe input
   // space; scale to preview-pipe input space before forward-transforming. Mask overlay
@@ -1096,6 +1104,7 @@ void expose(dt_view_t *self,
   const float full_ih = dev->full.pipe ? (float)dev->full.pipe->iheight : 1.f;
   const float prev_iw = dev->preview_pipe ? (float)dev->preview_pipe->iwidth  : 1.f;
   const float prev_ih = dev->preview_pipe ? (float)dev->preview_pipe->iheight : 1.f;
+  if(full_iw <= 0.f || full_ih <= 0.f || prev_iw <= 0.f || prev_ih <= 0.f) return;
   float prev_pts[2] = {
     port->zoom_x * prev_iw / full_iw,
     port->zoom_y * prev_ih / full_ih
@@ -1111,6 +1120,8 @@ void expose(dt_view_t *self,
   const float zoom_x_vp = pp_wd > 0 ? prev_pts[0] / pp_wd - 0.5f : 0.f;
   const float zoom_y_vp = pp_ht > 0 ? prev_pts[1] / pp_ht - 0.5f : 0.f;
 
+  if(!dt_isfinite(zoom_x_vp) || !dt_isfinite(zoom_y_vp)) return;
+  cairo_save(cri);
   // don't draw guides and color pickers on image margins
   cairo_rectangle(cri, tb, tb, width - 2.0 * tb, height - 2.0 * tb);
 
@@ -1140,7 +1151,7 @@ void expose(dt_view_t *self,
   // libs/colorpicker.c -- catch would be that live samples would
   // appear over guides, softproof/gamut text overlay would be hidden
   // by picker
-  if(dt_iop_color_picker_is_visible(dev))
+  if(dt_iop_color_picker_is_visible(dev) && !darktable.lib->proxy.colorpicker.picker_proxy->waiting)
   {
     dt_print_pipe(DT_DEBUG_EXPOSE,
         "expose picker",
@@ -2755,12 +2766,14 @@ static void _darkroom_undo_callback(dt_action_t *action)
 {
   if(dt_studio_active() && !dt_studio_can_edit()) return;
   dt_undo_do_undo(darktable.undo, DT_UNDO_DEVELOP);
+  dt_studio_history_replayed();
 }
 
 static void _darkroom_redo_callback(dt_action_t *action)
 {
   if(dt_studio_active() && !dt_studio_can_edit()) return;
   dt_undo_do_redo(darktable.undo, DT_UNDO_DEVELOP);
+  dt_studio_history_replayed();
 }
 
 static void _darkroom_do_synchronize_selection_callback(dt_action_t *action)
@@ -4699,6 +4712,16 @@ int button_pressed(dt_view_t *self,
     if(which == GDK_BUTTON_PRIMARY)
     {
       _get_zoom_pos(&dev->full, x, y, &zoom_x, &zoom_y, &zoom_scale);
+      dt_iop_color_picker_t *picker = darktable.lib->proxy.colorpicker.picker_proxy;
+      if(picker && picker->waiting)
+      {
+        picker->waiting = FALSE;
+        picker->changed = TRUE;
+        // toggling the hidden expander would rebuild the module list and
+        // drop picker focus before the preview pipe samples the image
+        if(picker->module && !picker->module->enabled)
+          dt_dev_add_history_item(dev, picker->module, TRUE);
+      }
       sample->point[0] = zoom_x;
       sample->point[1] = zoom_y;
 

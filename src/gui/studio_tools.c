@@ -5,6 +5,7 @@
 #include "common/collection.h"
 #include "common/delivery.h"
 #include "common/film.h"
+#include "common/gdk_event_utils.h"
 #include "common/presets.h"
 #include "common/workflow.h"
 #include "control/conf.h"
@@ -13,6 +14,7 @@
 #include "develop/imageop.h"
 #include "dtgtk/drawingarea.h"
 #include "gui/accelerators.h"
+#include "gui/studio_optics.h"
 #include "libs/lib.h"
 
 typedef struct dt_studio_parameter_t
@@ -27,7 +29,7 @@ typedef struct dt_studio_section_def_t
   dt_studio_tab_t tab;
   const char *id, *label, *op;
   gboolean open, pinned;
-  dt_studio_parameter_t params[5];
+  dt_studio_parameter_t params[10];
 } dt_studio_section_def_t;
 
 static const dt_studio_section_def_t _sections[] = {
@@ -38,8 +40,24 @@ static const dt_studio_section_def_t _sections[] = {
   { DS_TAB_LIBRARY, "ratings", N_("filters"), NULL, TRUE },
   { DS_TAB_SHAPE, "crop", N_("crop"), "crop" },
   { DS_TAB_SHAPE, "orientation", N_("rotation and keystone"), "ashift", TRUE, FALSE,
-    { { N_("rotation"), "ashift", "rotation", -15., 15., .1, 2 } } },
-  { DS_TAB_SHAPE, "lens", N_("lens correction"), "lens" },
+    { { N_("rotation"), "ashift", "rotation", -15., 15., .1, 2 },
+      { N_("amount"), "ashift", "keystone amount", 10., 120., 1., 0 },
+      { N_("vertical"), "ashift", "lens shift (vertical)", -1., 1., .01, 3 },
+      { N_("horizontal"), "ashift", "lens shift (horizontal)", -1., 1., .01, 3 },
+      { N_("shear"), "ashift", "shear", -.2, .2, .005, 3 },
+      { N_("focal length"), "ashift", "focal length", 10., 400., 1., 0 },
+      { N_("crop factor"), "ashift", "crop factor", 1., 2., .01, 2 },
+      { N_("aspect"), "ashift", "aspect adjust", .5, 2., .01, 2 } } },
+  { DS_TAB_SHAPE, "lens", N_("lens correction"), "lens", FALSE, FALSE,
+    { { N_("scale"), "lens", "scale", .5, 1.5, .001, 3 },
+      { N_("scale"), "lens", "image scale", .5, 1.5, .001, 3 },
+      { N_("distortion"), "lens", "distortion", 0., 2., .01, 2 },
+      { N_("light falloff"), "lens", "vignetting", 0., 2., .01, 2 },
+      { N_("TCA red"), "lens", "TCA red", .99, 1.01, .0001, 4 },
+      { N_("TCA blue"), "lens", "TCA blue", .99, 1.01, .0001, 4 },
+      { N_("vignette"), "lens", "strength", 0., 1., 1., 1 },
+      { N_("radius"), "lens", "radius", 0., 1., 1., 1 },
+      { N_("steepness"), "lens", "steepness", 0., 1., 1., 1 } } },
   { DS_TAB_SHAPE, "ca", N_("chromatic aberration"), "cacorrectrgb" },
   { DS_TAB_SHAPE, "liquify", N_("liquify"), "liquify" },
   { DS_TAB_STYLE, "base", N_("base characteristics"), "sigmoid" },
@@ -50,6 +68,25 @@ static const dt_studio_section_def_t _sections[] = {
   { DS_TAB_STYLE, "mono", N_("black and white"), "monochrome" },
   { DS_TAB_STYLE, "lut", N_("look-up table"), "lut3d" },
   { DS_TAB_ADJUST, "scope", N_("histogram"), NULL, TRUE, TRUE },
+  { DS_TAB_ADJUST, "layers", N_("layers and masks"), "developlayer", FALSE, FALSE,
+    { { N_("opacity"), "developlayer", "opacity", 0., 100., 1., 0 } } },
+  { DS_TAB_ADJUST, "layer-light", N_("exposure"), "developlayer", TRUE, FALSE,
+    { { N_("exposure"), "developlayer", "exposure", -4., 4., .1, 2 },
+      { N_("contrast"), "developlayer", "contrast", -100., 100., 1., 0 },
+      { N_("brightness"), "developlayer", "brightness", -100., 100., 1., 0 },
+      { N_("saturation"), "developlayer", "saturation", -100., 100., 1., 0 } } },
+  { DS_TAB_ADJUST, "layer-range", N_("high dynamic range"), "developlayer", TRUE, FALSE,
+    { { N_("highlight"), "developlayer", "highlight", -100., 100., 1., 0 },
+      { N_("shadow"), "developlayer", "shadow", -100., 100., 1., 0 },
+      { N_("white"), "developlayer", "white", -100., 100., 1., 0 },
+      { N_("black"), "developlayer", "black", -100., 100., 1., 0 } } },
+  { DS_TAB_ADJUST, "layer-color", N_("color balance"), "developlayer", TRUE, FALSE,
+    { { N_("warmth"), "developlayer", "warmth", -100., 100., 1., 0 },
+      { N_("tint"), "developlayer", "green-magenta", -100., 100., 1., 0 },
+      { N_("vibrance"), "developlayer", "vibrance", -100., 100., 1., 0 } } },
+  { DS_TAB_ADJUST, "layer-detail", N_("clarity"), "developlayer", TRUE, FALSE,
+    { { N_("clarity"), "developlayer", "clarity", -100., 100., 1., 0 },
+      { N_("structure"), "developlayer", "structure", -100., 100., 1., 0 } } },
   { DS_TAB_ADJUST, "balance", N_("white balance"), "temperature", TRUE, FALSE,
     { { N_("kelvin"), "temperature", "temperature", 2000., 12000., 50., 0 },
       { N_("tint"), "temperature", "tint", .5, 1.5, 1., 1 } } },
@@ -59,31 +96,49 @@ static const dt_studio_section_def_t _sections[] = {
       { N_("brightness"), "colorbalancergb", "global brilliance", 0., 0., 1., 1 },
       { N_("saturation"), "colorbalancergb", "global saturation", 0., 0., 1., 1 } } },
   { DS_TAB_ADJUST, "range", N_("high dynamic range"), "toneequal", TRUE, FALSE,
-    { { N_("highlight"), "toneequal", "-2 EV", -2., 2., .05, 2 },
-      { N_("shadow"), "toneequal", "-4 EV", -2., 2., .05, 2 },
-      { N_("white"), "toneequal", "-1 EV", -2., 2., .05, 2 },
-      { N_("black"), "toneequal", "-5 EV", -2., 2., .05, 2 } } },
+    { { N_("highlight"), "toneequal", "-2 EV", -2., 2., 1., 0 },
+      { N_("shadow"), "toneequal", "-4 EV", -2., 2., 1., 0 },
+      { N_("white"), "toneequal", "-1 EV", -2., 2., 1., 0 },
+      { N_("black"), "toneequal", "-5 EV", -2., 2., 1., 0 } } },
   { DS_TAB_ADJUST, "clarity", N_("clarity"), "contrastntexture", TRUE, FALSE,
     { { N_("clarity"), "contrastntexture", "medium details", -1., 1., 1., 1 },
       { N_("structure"), "contrastntexture", "fine details", -1., 1., 1., 1 } } },
   { DS_TAB_ADJUST, "color", N_("color balance"), "colorbalancergb", FALSE, FALSE,
     { { N_("vibrance"), "colorbalancergb", "global vibrance", 0., 0., 1., 1 },
       { N_("chroma"), "colorbalancergb", "global chroma", 0., 0., 1., 1 } } },
-  { DS_TAB_ADJUST, "editor", N_("color editor"), "colorequal" },
-  { DS_TAB_ADJUST, "levels", N_("levels"), "rgblevels" },
-  { DS_TAB_ADJUST, "curve", N_("curve"), "rgbcurve" },
+  { DS_TAB_ADJUST, "editor", N_("color editor"), "developcolor", FALSE, FALSE,
+    { { N_("smoothness"), "developcolor", "smoothness", 0., 1., 1., 0 },
+      { N_("hue"), "developcolor", "hue", -60., 60., 1., 1 },
+      { N_("saturation"), "developcolor", "saturation", -1., 1., 1., 0 },
+      { N_("lightness"), "developcolor", "lightness", -1., 1., 1., 0 } } },
+  { DS_TAB_ADJUST, "levels", N_("levels"), "developlevels", FALSE, FALSE,
+    { { N_("input black"), "developlevels", "input black", 0., 1., 1., 0 },
+      { N_("midtones"), "developlevels", "gamma", .25, 4., .01, 2 },
+      { N_("input white"), "developlevels", "input white", 0., 1., 1., 0 },
+      { N_("output black"), "developlevels", "output black", 0., 1., 1., 0 },
+      { N_("output white"), "developlevels", "output white", 0., 1., 1., 0 } } },
+  { DS_TAB_ADJUST, "curve", N_("curve"), "developcurve" },
+  { DS_TAB_ADJUST, "equalizer", N_("color equalizer"), "colorequal" },
+  { DS_TAB_ADJUST, "rgb-levels", N_("RGB levels"), "rgblevels" },
+  { DS_TAB_ADJUST, "rgb-curve", N_("RGB curve"), "rgbcurve" },
   { DS_TAB_ADJUST, "calibration", N_("color calibration"), "channelmixerrgb" },
   { DS_TAB_ADJUST, "local", N_("local contrast"), "bilat" },
   { DS_TAB_ADJUST, "dehaze", N_("dehaze"), "hazeremoval" },
   { DS_TAB_RETOUCH, "retouch", N_("heal and clone"), "retouch" },
   { DS_TAB_RETOUCH, "diffuse", N_("diffusion"), "diffuse" },
   { DS_TAB_RETOUCH, "spots", N_("spot removal"), "spots" },
-  { DS_TAB_REFINE, "sharp", N_("sharpening"), "sharpen", TRUE, FALSE,
-    { { N_("amount"), "sharpen", "amount", 0., 0., .1, 2 },
-      { N_("radius"), "sharpen", "radius", 0., 0., .1, 2 },
-      { N_("threshold"), "sharpen", "threshold", 0., 0., .1, 2 } } },
-  { DS_TAB_REFINE, "denoise", N_("noise reduction"), "denoiseprofile", TRUE, FALSE,
-    { { N_("strength"), "denoiseprofile", "strength", 0., 0., .1, 2 } } },
+  { DS_TAB_REFINE, "sharp", N_("sharpening"), "developdetail", TRUE, FALSE,
+    { { N_("amount"), "developdetail", "amount", 0., 3., 1., 0 },
+      { N_("radius"), "developdetail", "radius", .25, 3., .05, 2 },
+      { N_("threshold"), "developdetail", "threshold", 0., .2, .005, 3 },
+      { N_("halo control"), "developdetail", "halo suppression", 0., 1., 1., 0 } } },
+  { DS_TAB_REFINE, "denoise", N_("noise reduction"), "developdetail", TRUE, FALSE,
+    { { N_("luminance"), "developdetail", "luminance", 0., 1., 1., 0 },
+      { N_("details"), "developdetail", "details", 0., 1., 1., 0 },
+      { N_("color"), "developdetail", "color", 0., 1., 1., 0 },
+      { N_("single pixel"), "developdetail", "single pixel", 0., 1., 1., 0 } } },
+  { DS_TAB_REFINE, "unsharp", N_("unsharp mask"), "sharpen" },
+  { DS_TAB_REFINE, "profiled", N_("profiled denoise"), "denoiseprofile" },
   { DS_TAB_REFINE, "defringe", N_("defringe"), "defringe" },
   { DS_TAB_REFINE, "hotpixels", N_("hot pixels"), "hotpixels" },
   { DS_TAB_REFINE, "demosaic", N_("demosaic"), "demosaic" },
@@ -95,7 +150,7 @@ typedef struct dt_studio_row_t
 {
   dt_studio_section_t *section;
   const dt_studio_parameter_t *spec;
-  GtkWidget *row, *track, *entry, *source;
+  GtkWidget *row, *track, *entry, *source, *label;
   gboolean editing, dirty, dragging, updating;
   dt_imgid_t editing_id;
   double value, position, low, high, origin, drag_x;
@@ -109,8 +164,11 @@ struct dt_studio_section_t
   dt_studio_t *s;
   const dt_studio_section_def_t *def;
   GtkWidget *box, *header, *toggle, *right, *down, *body, *pin, *reset, *menu;
+  GtkWidget *optics;
+  GtkWidget *host, *home, *editor;
+  double editor_aspect;
   gboolean open, pinned;
-  dt_studio_row_t rows[5];
+  dt_studio_row_t rows[G_N_ELEMENTS(_sections[0].params)];
   int n;
 };
 
@@ -121,13 +179,24 @@ struct dt_studio_tools_t
   GtkWidget *histogram, *original, *graph, *scope, *imports, *albums, *folders, *all;
   int height, pos, scope_width, scope_height;
   gboolean library_dirty;
+  dt_studio_row_t *wheel;
+  gint64 wheel_time;
+  double ticks, wheel_step;
   dt_studio_section_t *inline_tool;
   dt_studio_section_t sections[G_N_ELEMENTS(_sections)];
 };
 
 static GtkWidget *_source(const dt_studio_parameter_t *spec)
 {
-  GtkWidget *target = dt_studio_control(dt_studio_base_module(spec->op), spec->field);
+  const gboolean local = !strcmp(spec->op, "developlayer");
+  dt_iop_module_t *module = local ? dt_studio_layer_current(dt_studio_instance())
+                                   : dt_studio_base_module(spec->op);
+  if(local && module && !strcmp(spec->field, "opacity")) return module->fusion_slider;
+  GtkWidget *channels = module && module->widget
+    ? g_object_get_data(G_OBJECT(module->widget), "studio-channels") : NULL;
+  GtkWidget *page = channels ? gtk_stack_get_visible_child(GTK_STACK(channels)) : NULL;
+  GtkWidget *target = page ? g_object_get_data(G_OBJECT(page), spec->field)
+                           : dt_studio_control(module, spec->field);
   return DT_IS_BAUHAUS_WIDGET(target) && dt_bauhaus_widget_get_type(target) == DT_BAUHAUS_SLIDER
     ? target : NULL;
 }
@@ -135,6 +204,7 @@ static GtkWidget *_source(const dt_studio_parameter_t *spec)
 static gboolean _can_write(dt_studio_row_t *row)
 {
   return dt_studio_can_edit() && row->source && row->source == _source(row->spec)
+         && (!row->section->optics || dt_studio_optics_applies(row->spec->op, row->spec->field))
          && gtk_widget_is_sensitive(row->source);
 }
 
@@ -152,6 +222,11 @@ static gboolean _adjusted(const dt_studio_row_t *row)
   return fabsf(value - reset) > 1.e-6f;
 }
 
+static gboolean _reversed(const dt_studio_parameter_t *p)
+{
+  return !strcmp(p->field, "tint") || (!strcmp(p->op, "ashift") && !strcmp(p->field, "rotation"));
+}
+
 static void _row_read(dt_studio_row_t *row, const gboolean overwrite)
 {
   GtkWidget *source = row->source;
@@ -165,9 +240,11 @@ static void _row_read(dt_studio_row_t *row, const gboolean overwrite)
   const double displayed = dt_bauhaus_slider_get_val(source);
   // native tint increases green. The right end of the track corrects a green cast
   const gboolean tint = !strcmp(p->field, "tint");
-  const double value = tint ? (1. - displayed) * 100. : displayed;
+  // the four ranges map -100..100 to -2..2 EV in the tone equalizer
+  const double value = tint ? (1. - displayed) * 100.
+                       : !strcmp(p->op, "toneequal") ? displayed * 50. : displayed;
   const double fraction = row->high > row->low ? CLAMP((raw - row->low) / (row->high - row->low), 0., 1.) : 0.;
-  const double position = tint ? 1. - fraction : fraction;
+  const double position = _reversed(p) ? 1. - fraction : fraction;
   if(overwrite || fabs(row->position - position) > .00001)
   {
     row->position = position;
@@ -189,12 +266,25 @@ static void _row_read(dt_studio_row_t *row, const gboolean overwrite)
   }
 }
 
+static void _new_gesture(dt_studio_row_t *row)
+{
+  dt_studio_tools_t *t = row->section->s->tools;
+  t->wheel = NULL;
+  t->ticks = 0.;
+  darktable.develop->gui_previous_target = NULL;
+}
+
 static void _row_write(dt_studio_row_t *row, const double value, const gboolean display)
 {
   if(!_can_write(row) || !isfinite(value)) return;
+  const dt_studio_parameter_t *p = row->spec;
+  gpointer previous = darktable.develop->gui_gesture;
+  darktable.develop->gui_gesture = row;
   if(display)
-    dt_bauhaus_slider_set_val(row->source, !strcmp(row->spec->field, "tint") ? 1. - value / 100. : value);
+    dt_bauhaus_slider_set_val(row->source, !strcmp(p->field, "tint") ? 1. - value / 100.
+                                           : !strcmp(p->op, "toneequal") ? value / 50. : value);
   else dt_bauhaus_slider_set(row->source, value);
+  darktable.develop->gui_gesture = previous;
   row->last_write = g_get_monotonic_time();
   _row_read(row, TRUE);
 }
@@ -229,7 +319,11 @@ static void _row_commit(dt_studio_row_t *row, gboolean apply)
       while(g_ascii_isspace(*end)) ++end;
       valid = *end == '\0';
     }
-    if(valid) _row_write(row, value, TRUE);
+    if(valid)
+    {
+      _new_gesture(row);
+      _row_write(row, value, TRUE);
+    }
     else dt_control_log(_("enter a numeric value"));
   }
   row->dirty = FALSE;
@@ -266,6 +360,94 @@ static double _step(dt_studio_row_t *row, GdkModifierType state)
   return MAX(row->spec->step * scale, pow(10., -row->spec->decimals));
 }
 
+static void _nudge(dt_studio_row_t *row, double amount)
+{
+  if(!_can_write(row)) return;
+  const gboolean editing = row->editing;
+  if(row->dirty) _row_commit(row, TRUE);
+  row->editing = editing;
+  _row_read(row, FALSE);
+  double value = row->value + amount;
+  // keep older edits outside the visible range accessible one step at a time
+  if(!strcmp(row->spec->field, "exposure"))
+    value = CLAMP(value, MIN(row->low, row->value), MAX(row->high, row->value));
+  if(fabs(value - row->value) > 1.e-6) _row_write(row, value, TRUE);
+  if(editing) gtk_editable_select_region(GTK_EDITABLE(row->entry), 0, -1);
+}
+
+// a smooth scroll can move a slider under the pointer. Keep the rest of
+// that motion in the scroller, including when the slider is at its limit
+static void _panel_moved(GtkAdjustment *adjustment, gpointer data)
+{
+#if !GTK_CHECK_VERSION(4, 0, 0)
+  GdkEvent *event = dt_gui_get_current_event(NULL);
+  if(!event) return;
+  if(gdk_event_get_event_type(event) == GDK_SCROLL
+     && dt_gdk_event_get_scroll_direction(event) == GDK_SCROLL_SMOOTH)
+    g_object_set_data(G_OBJECT(adjustment), "studio-panel-wheel",
+                      GUINT_TO_POINTER(gdk_event_get_time(event)));
+  gdk_event_free(event);
+#endif
+}
+
+static void _scroll_end(GtkEventControllerScroll *controller, dt_studio_row_t *row)
+{
+  dt_studio_tools_t *t = row->section->s->tools;
+  if(t && t->wheel == row) t->wheel = NULL;
+  GtkWidget *parent = gtk_widget_get_ancestor(row->track, GTK_TYPE_SCROLLED_WINDOW);
+  if(parent)
+  {
+    GtkAdjustment *adj = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(parent));
+    g_object_set_data(G_OBJECT(adj), "studio-panel-wheel", NULL);
+  }
+}
+
+static void _scroll(GtkEventControllerScroll *controller, double dx, double dy, dt_studio_row_t *row)
+{
+  GtkEventController *input = GTK_EVENT_CONTROLLER(controller);
+  GdkEvent *event = dt_gui_get_current_event(input);
+  if(!event) return;
+  // use wheel units, before the smooth pan controller's nonlinear attenuation
+  const gboolean moved = dt_gui_get_scroll_deltas(event, &dx, &dy);
+  const gboolean smooth = dt_gdk_event_get_scroll_direction(event) == GDK_SCROLL_SMOOTH;
+  const guint32 time = gdk_event_get_time(event);
+#if !GTK_CHECK_VERSION(4, 0, 0)
+  gdk_event_free(event);
+#endif
+  if(!moved || !isfinite(dy) || fabs(dx) > fabs(dy) || !dy || row->dragging) return;
+  const GdkModifierType state = dt_gui_get_current_event_state(input);
+  const gboolean alt = (state & GDK_MOD1_MASK) != 0;
+  dt_studio_tools_t *t = row->section->s->tools;
+  GtkWidget *parent = gtk_widget_get_ancestor(row->track, GTK_TYPE_SCROLLED_WINDOW);
+  GtkAdjustment *adj = parent ? gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(parent)) : NULL;
+  const guint32 last = adj ? GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(adj), "studio-panel-wheel")) : 0;
+  if((smooth && last && time - last < 180)
+     || alt == dt_conf_get_bool("darkroom/ui/develop_scroll_adjust"))
+  {
+    t->wheel = NULL;
+    if(adj)
+    {
+      if(smooth) g_object_set_data(G_OBJECT(adj), "studio-panel-wheel", GUINT_TO_POINTER(time));
+      gtk_adjustment_set_value(adj, gtk_adjustment_get_value(adj) + dy * gtk_adjustment_get_step_increment(adj));
+    }
+    return;
+  }
+  if(!_can_write(row)) return;
+  const gint64 now = g_get_monotonic_time();
+  const double step = _step(row, state);
+  if(t->wheel != row || now - t->wheel_time > 350000)
+    _new_gesture(row);
+  if(step != t->wheel_step || t->ticks * dy < 0.) t->ticks = 0.;
+  t->wheel = row;
+  t->wheel_time = now;
+  t->wheel_step = step;
+  t->ticks += dy;
+  const double whole = trunc(t->ticks + copysign(1.e-7, t->ticks));
+  if(!whole) return;
+  t->ticks -= whole;
+  _nudge(row, -whole * step);
+}
+
 static gboolean _key(GtkEventControllerKey *controller, guint key, guint code,
                      GdkModifierType state, dt_studio_row_t *row)
 {
@@ -275,11 +457,12 @@ static gboolean _key(GtkEventControllerKey *controller, guint key, guint code,
     dt_studio_focus();
     return TRUE;
   }
-  if(key != GDK_KEY_Up && key != GDK_KEY_Down) return FALSE;
-  if(row->dirty) _row_commit(row, TRUE);
-  row->editing = TRUE;
-  _row_write(row, row->value + (key == GDK_KEY_Up ? 1 : -1) * _step(row, state), TRUE);
-  gtk_editable_select_region(GTK_EDITABLE(row->entry), 0, -1);
+  if(key != GDK_KEY_Up && key != GDK_KEY_Down && key != GDK_KEY_Page_Up && key != GDK_KEY_Page_Down)
+    return FALSE;
+  const gboolean up = key == GDK_KEY_Up || key == GDK_KEY_Page_Up;
+  if(key == GDK_KEY_Page_Up || key == GDK_KEY_Page_Down) state = GDK_SHIFT_MASK;
+  _new_gesture(row);
+  _nudge(row, (up ? 1. : -1.) * _step(row, state));
   return TRUE;
 }
 
@@ -341,7 +524,7 @@ static void _scrub(dt_studio_row_t *row, double x, GdkModifierType state, gboole
   // changing precision mid-drag should affect only the next movement
   row->origin = pos;
   row->drag_x = x;
-  const double fraction = !strcmp(row->spec->field, "tint") ? 1. - pos : pos;
+  const double fraction = _reversed(row->spec) ? 1. - pos : pos;
   const double value = row->low + fraction * (row->high - row->low);
   row->position = pos;
   gtk_widget_queue_draw(row->track);
@@ -366,11 +549,14 @@ static void _press(GtkGestureSingle *gesture, int n, double x, double y, dt_stud
   {
     row->dragging = FALSE;
     _cancel_pending(row);
+    darktable.develop->gui_gesture = row;
     dt_bauhaus_widget_reset(row->source);
+    darktable.develop->gui_gesture = NULL;
     _row_read(row, TRUE);
     return;
   }
   const GdkModifierType state = dt_gui_current_state(gesture);
+  _new_gesture(row);
   row->dragging = TRUE;
   row->drag_x = x;
   row->origin = row->position;
@@ -406,9 +592,9 @@ static void _row_init(dt_studio_section_t *section, const dt_studio_parameter_t 
   row->section = section;
   row->spec = p;
   gchar *title = dt_studio_title(_(p->label));
-  GtkWidget *label = dt_studio_label(title, "ds-param", 0.);
+  GtkWidget *label = row->label = dt_studio_label(title, "ds-param", 0.);
   gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_END);
-  gtk_widget_set_size_request(label, DT_PIXEL_APPLY_DPI(79), -1);
+  gtk_widget_set_size_request(label, DT_PIXEL_APPLY_DPI(89), -1);
   row->entry = gtk_entry_new();
   gtk_entry_set_width_chars(GTK_ENTRY(row->entry), 5);
   gtk_entry_set_max_width_chars(GTK_ENTRY(row->entry), 6);
@@ -423,10 +609,14 @@ static void _row_init(dt_studio_section_t *section, const dt_studio_parameter_t 
   row->track = gtk_drawing_area_new();
   gtk_widget_set_hexpand(row->track, TRUE);
   gtk_widget_set_size_request(row->track, DT_PIXEL_APPLY_DPI(52), DT_PIXEL_APPLY_DPI(22));
-  gtk_widget_set_tooltip_text(row->track, _("drag to adjust, hold Shift for fine control or double-click to reset"));
+  gtk_widget_set_tooltip_text(row->track, _("drag or scroll to adjust, Ctrl for fine steps, double-click to reset\n"
+                                            "Shift slows dragging and speeds up stepping. Alt switches to panel scrolling"));
   g_signal_connect(row->track, "draw", G_CALLBACK(_track), row);
   dt_gui_connect_click(row->track, _press, _release, row);
   dt_gui_connect_motion(row->track, _motion, NULL, NULL, row);
+  GtkEventController *wheel = dt_gui_connect_scroll(row->track, GTK_EVENT_CONTROLLER_SCROLL_BOTH_AXES,
+                                                   _scroll, row);
+  g_signal_connect(wheel, "scroll-end", G_CALLBACK(_scroll_end), row);
   row->row = dt_gui_hbox(label, row->track, row->entry);
   dt_gui_add_class(row->row, "ds-row");
   gchar *id = g_strdup_printf("studio-%s-%s", p->op, p->field);
@@ -438,6 +628,13 @@ static void _row_init(dt_studio_section_t *section, const dt_studio_parameter_t 
 
 static void _reset(dt_studio_section_t *section)
 {
+  if(section->host || section->optics)
+  {
+    dt_iop_module_t *module = dt_studio_base_module(section->def->op);
+    if(module && module->enabled)
+      dt_action_def_iop.process(module, DT_ACTION_ELEMENT_RESET, DT_ACTION_EFFECT_ACTIVATE, 1.f);
+    return;
+  }
   for(int i = 0; i < section->n; i++)
   {
     dt_studio_row_t *row = &section->rows[i];
@@ -461,7 +658,9 @@ void dt_studio_tools_reset(dt_studio_t *s)
   if(!s->ready) return;
   dt_dev_undo_start_record(darktable.develop);
   for(int i = 0; i < G_N_ELEMENTS(_sections); i++)
-    if(_sections[i].tab == s->tab && s->tools->sections[i].open) _reset(&s->tools->sections[i]);
+    if(_sections[i].tab == s->tab && s->tools->sections[i].open
+       && gtk_widget_get_visible(s->tools->sections[i].box))
+      _reset(&s->tools->sections[i]);
   dt_dev_undo_end_record(darktable.develop);
 }
 
@@ -480,6 +679,75 @@ static void _save_layout(dt_studio_tools_t *tools)
   g_string_free(layout, TRUE);
 }
 
+static void _channel_changed(GObject *stack, GParamSpec *property, dt_studio_section_t *section)
+{
+  dt_studio_refresh();
+}
+
+static void _release_editor(dt_studio_section_t *section)
+{
+  if(section->home)
+  {
+    GtkWidget *channels = g_object_get_data(G_OBJECT(section->home), "studio-channels");
+    if(channels) g_signal_handlers_disconnect_by_data(channels, section);
+    if(section->editor) dt_studio_reparent(section->editor, section->home, 0);
+    g_object_remove_weak_pointer(G_OBJECT(section->home), (gpointer *)&section->home);
+    section->home = NULL;
+  }
+  if(section->editor)
+  {
+    GtkWidget *area = g_object_get_data(G_OBJECT(section->editor), "studio-area");
+    if(area)
+    {
+      dtgtk_drawing_area_set_aspect_ratio(area, section->editor_aspect);
+      gtk_widget_set_size_request(area, -1, -1);
+    }
+    g_object_remove_weak_pointer(G_OBJECT(section->editor), (gpointer *)&section->editor);
+    if(gtk_widget_get_parent(section->editor) == section->host)
+      gtk_container_remove(GTK_CONTAINER(section->host), section->editor);
+    section->editor = NULL;
+  }
+}
+
+static void _sync_editor(dt_studio_section_t *section)
+{
+  if(!section->host) return;
+  dt_studio_t *s = section->s;
+  dt_iop_module_t *module = dt_studio_base_module(section->def->op);
+  GtkWidget *home = module && s->active && s->ready && section->open
+                    && s->tab == section->def->tab && !s->drawer_tool
+                    && !dt_studio_layer_current(s) ? module->widget : NULL;
+  if(section->home == home && (!section->editor || home)) return;
+  _release_editor(section);
+  if(!home)
+  {
+    if(module && module == dt_dev_gui_module() && !s->drawer_tool) dt_iop_request_focus(NULL);
+    return;
+  }
+  GtkWidget *editor = g_object_get_data(G_OBJECT(home), "studio-editor");
+  if(!editor || gtk_widget_get_parent(editor) != home) return;
+  // borrow only the graph and its actions. Sliders, masks and the expander
+  // stay with the processing instance, including when its history is replayed
+  section->home = home;
+  section->editor = editor;
+  g_object_add_weak_pointer(G_OBJECT(home), (gpointer *)&section->home);
+  g_object_add_weak_pointer(G_OBJECT(editor), (gpointer *)&section->editor);
+  GtkWidget *channels = g_object_get_data(G_OBJECT(home), "studio-channels");
+  if(channels) g_signal_connect(channels, "notify::visible-child", G_CALLBACK(_channel_changed), section);
+  dt_studio_reparent(editor, section->host, -1);
+  gtk_widget_show(editor);
+  GtkWidget *area = g_object_get_data(G_OBJECT(editor), "studio-area");
+  if(area)
+  {
+    // the scrolled stack requests the graph height before it has a width
+    const gboolean curve = !strcmp(module->op, "developcurve");
+    const int size = curve ? 266 : !strcmp(module->op, "developlevels") ? 142 : 192;
+    section->editor_aspect = DTGTK_DRAWING_AREA(area)->aspect;
+    dtgtk_drawing_area_set_height(area, DT_PIXEL_APPLY_DPI(size));
+    gtk_widget_set_size_request(area, -1, DT_PIXEL_APPLY_DPI(size));
+  }
+}
+
 static void _disclose(dt_studio_section_t *section)
 {
   gtk_widget_set_visible(section->right, !section->open);
@@ -487,6 +755,7 @@ static void _disclose(dt_studio_section_t *section)
   gtk_widget_set_visible(section->body, section->open);
   dt_studio_mark(section->pin, "ds-on", section->pinned);
   dt_studio_mark(section->header, "ds-open", section->open);
+  if(section->s->ready) _sync_editor(section);
 }
 
 void dt_studio_tools_context(dt_studio_t *s, const char *op)
@@ -494,11 +763,12 @@ void dt_studio_tools_context(dt_studio_t *s, const char *op)
   dt_studio_tools_t *tools = s->tools;
   if(tools->inline_tool)
   {
-    tools->inline_tool->open = FALSE;
+    // geometry also has ordinary inline controls after leaving guide mode
+    if(!tools->inline_tool->optics) tools->inline_tool->open = FALSE;
     _disclose(tools->inline_tool);
     tools->inline_tool = NULL;
   }
-  if(!op || (strcmp(op, "crop") && strcmp(op, "retouch"))) return;
+  if(!op || (strcmp(op, "crop") && strcmp(op, "retouch") && strcmp(op, "ashift"))) return;
   for(int i = 0; i < G_N_ELEMENTS(_sections); i++)
   {
     dt_studio_section_t *section = &tools->sections[i];
@@ -517,16 +787,41 @@ void dt_studio_tools_context(dt_studio_t *s, const char *op)
   }
 }
 
+static gboolean _reveal_section(gpointer user_data)
+{
+  GtkWidget *box = user_data;
+  GtkWidget *scroller = gtk_widget_get_ancestor(box, GTK_TYPE_SCROLLED_WINDOW);
+  if(scroller && gtk_widget_get_mapped(box))
+  {
+    GtkAdjustment *adj = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroller));
+    GtkAllocation a;
+    gtk_widget_get_allocation(box, &a);
+    const double end = a.y + MIN(a.height, gtk_adjustment_get_page_size(adj));
+    gtk_adjustment_clamp_page(adj, a.y, end);
+  }
+  return G_SOURCE_REMOVE;
+}
+
+static void _expanded(GtkWidget *box, GtkAllocation *allocation, gpointer user_data)
+{
+  g_signal_handlers_disconnect_by_func(box, _expanded, NULL);
+  // the viewport sets the scroll bounds after allocating its children
+  g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, _reveal_section, g_object_ref(box), g_object_unref);
+}
+
 static void _collapse(GtkButton *widget, dt_studio_section_t *section)
 {
   dt_studio_focus();
-  if(!section->n && section->def->op)
+  if(!section->n && !section->host && section->def->op)
   {
     if(section == section->s->tools->inline_tool) dt_studio_drawer_close();
     else dt_studio_open_tool(section->def->op);
     return;
   }
+  if(section == section->s->tools->inline_tool) dt_studio_drawer_close();
   section->open = !section->open;
+  if(section->open)
+    g_signal_connect(section->box, "size-allocate", G_CALLBACK(_expanded), NULL);
   _disclose(section);
   _save_layout(section->s->tools);
 }
@@ -556,6 +851,7 @@ static void _menu_action(GtkButton *button, dt_studio_section_t *section)
   if(!delta)
   {
     dt_studio_t *s = section->s;
+    _release_editor(section);
     if(section != s->tools->inline_tool) dt_studio_open_tool(section->def->op);
     if(section == s->tools->inline_tool)
     {
@@ -574,7 +870,7 @@ static void _menu_action(GtkButton *button, dt_studio_section_t *section)
 static void _menu(GtkButton *widget, dt_studio_section_t *section)
 {
   GtkWidget *menu = dt_gui_vbox();
-  if(section->def->op)
+  if(section->def->op && (strcmp(section->def->id, "layers") || dt_studio_layer_current(section->s)))
     dt_gui_box_add(menu, dt_studio_text_button(_("show full tool"), NULL, G_CALLBACK(_menu_action), section));
   for(int delta = -1; delta <= 1; delta += 2)
   {
@@ -768,11 +1064,21 @@ static void _section(dt_studio_tools_t *tools, dt_studio_section_t *section,
     tools->scope = section->body;
   else
   {
+    if(!strcmp(def->id, "layers")) dt_studio_layers_build(tools->studio, section->header, section->body);
     GtkWidget *context = dt_studio_context_new(tools->studio, def->op);
     if(context) dt_gui_box_add(section->body, context);
+    section->optics = dt_studio_optics_new(def->op);
+    if(section->optics) dt_gui_box_add(section->body, section->optics);
+    if(!g_strcmp0(def->op, "developcolor") || !g_strcmp0(def->op, "developcurve")
+       || !g_strcmp0(def->op, "developlevels"))
+    {
+      section->host = dt_gui_vbox();
+      dt_gui_add_class(section->host, "ds-graph");
+      dt_gui_box_add(section->body, section->host);
+    }
     for(int i = 0; i < G_N_ELEMENTS(def->params) && def->params[i].op; i++)
       _row_init(section, &def->params[i]);
-    if(section->n)
+    if(section->n || section->host)
     {
       section->reset = dt_studio_button(DS_RESET, 14, NULL, _("reset this section"),
                                         G_CALLBACK(_section_reset), section);
@@ -808,7 +1114,7 @@ static void _load_layout(dt_studio_tools_t *t, const char *saved)
       if(!strcmp(id, _sections[i].id))
       {
         dt_studio_section_t *section = &t->sections[i];
-        section->open = !!open && (section->n || !section->def->op);
+        section->open = !!open && (section->n || section->host || !section->def->op);
         section->pinned = !!pinned;
         positions[i] = position;
         _place(t, section, -1);
@@ -818,6 +1124,11 @@ static void _load_layout(dt_studio_tools_t *t, const char *saved)
   for(int position = 0; position < G_N_ELEMENTS(_sections); position++)
     for(int i = 0; i < G_N_ELEMENTS(_sections); i++)
       if(positions[i] == position) _place(t, &t->sections[i], position);
+  // older layouts lack the layer list. Keep existing relative and pinned
+  // positions while making the new list reachable above the adjustments
+  for(int i = 0; i < G_N_ELEMENTS(_sections); i++)
+    if(positions[i] < 0 && !strcmp(_sections[i].id, "layers"))
+      _place(t, &t->sections[i], 0);
   g_strfreev(parts);
 }
 
@@ -871,9 +1182,12 @@ static void _all_tools(GtkButton *button, dt_studio_t *s)
 void dt_studio_tools_sensitivity(dt_studio_t *s)
 {
   // disabling the entire stack restyles even the hidden tabs on each keystroke
-  // only the borrowed histogram handles input outside the guarded row callbacks
+  // borrowed widgets handle input outside the guarded row callbacks
   gtk_widget_set_sensitive(s->pages, s->tab == DS_TAB_LIBRARY || dt_is_valid_imgid(s->primary));
   gtk_widget_set_sensitive(s->tools->scope, dt_studio_can_edit());
+  for(int i = 0; i < G_N_ELEMENTS(_sections); i++)
+    if(s->tools->sections[i].host)
+      gtk_widget_set_sensitive(s->tools->sections[i].host, dt_studio_can_edit());
 }
 
 void dt_studio_tab(const dt_studio_tab_t tab)
@@ -882,6 +1196,7 @@ void dt_studio_tab(const dt_studio_tab_t tab)
   if(!s || (unsigned int)tab >= DS_TAB_COUNT) return;
   dt_studio_focus();
   dt_studio_drawer_close();
+  if(tab != DS_TAB_ADJUST && dt_studio_layer_current(s)) dt_iop_request_focus(NULL);
   s->tab = tab;
   if(tab == DS_TAB_LIBRARY)
   {
@@ -923,6 +1238,10 @@ dt_studio_tools_t *dt_studio_tools_new(dt_studio_t *s)
     gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(t->top[i]), DT_PIXEL_APPLY_DPI(292));
     GtkWidget *scroll = dt_gui_scroll_wrap(t->list[i]);
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    g_signal_connect(gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroll)),
+                     "value-changed", G_CALLBACK(_panel_moved), NULL);
+    g_signal_connect(gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(t->top[i])),
+                     "value-changed", G_CALLBACK(_panel_moved), NULL);
     t->page[i] = dt_gui_vbox(t->top[i], scroll);
     gtk_stack_add_named(GTK_STACK(s->pages), t->page[i], names[i]);
   }
@@ -961,20 +1280,42 @@ void dt_studio_tools_commit(dt_studio_t *s)
   }
 }
 
+void dt_studio_tools_layer_selected(dt_studio_t *s)
+{
+  dt_studio_section_t *panel = NULL;
+  for(int i = 0; i < G_N_ELEMENTS(_sections); i++)
+    if(!strcmp(_sections[i].id, "layers")) panel = &s->tools->sections[i];
+  if(!panel) return;
+  panel->open = TRUE;
+  _disclose(panel);
+  s->tools->wheel = NULL;
+  dt_studio_tools_update(s, TRUE);
+  g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, _reveal_section, g_object_ref(panel->box), g_object_unref);
+}
+
 void dt_studio_tools_update(dt_studio_t *s, const gboolean changed)
 {
   dt_studio_tools_t *t = s->tools;
   if(!t) return;
+  if(changed) t->wheel = NULL;
   if(s->tab == DS_TAB_LIBRARY) _library_refresh(t);
   if(!s->ready) return;
+  dt_studio_layers_update(s);
+  const gboolean local = dt_studio_layer_current(s) != NULL;
   if(s->tab == DS_TAB_ADJUST) _attach_scope(t);
   dt_studio_context_update(s);
   for(int i = 0; i < G_N_ELEMENTS(_sections); i++)
   {
     dt_studio_section_t *section = &t->sections[i];
+    _sync_editor(section);
     if(section->def->tab != s->tab && !changed) continue;
     if(section->def->op)
-      gtk_widget_set_visible(section->box, dt_iop_get_module(section->def->op) != NULL);
+    {
+      const gboolean scoped = section->def->tab == DS_TAB_ADJUST && strcmp(section->def->id, "layers");
+      const gboolean matches = !scoped || (local == !strcmp(section->def->op, "developlayer"));
+      gtk_widget_set_visible(section->box, matches && dt_iop_get_module(section->def->op) != NULL);
+    }
+    if(section->optics) dt_studio_optics_update(section->optics);
     for(int j = 0; j < section->n; j++)
     {
       dt_studio_row_t *row = &section->rows[j];
@@ -987,11 +1328,47 @@ void dt_studio_tools_update(dt_studio_t *s, const gboolean changed)
         gtk_widget_set_visible(row->row, source != NULL);
       }
       const gboolean enabled = source && gtk_widget_is_sensitive(source);
+      if(section->optics)
+      {
+        const dt_studio_parameter_t *p = row->spec;
+        gtk_widget_set_visible(row->row, source && dt_studio_optics_applies(p->op, p->field));
+        if(source && g_str_has_prefix(p->field, "lens shift ("))
+        {
+          // the native vertical and horizontal axes swap on a quarter turn
+          const char *axis = dt_bauhaus_widget_get_label(source);
+          const gboolean vertical = axis && g_strrstr(axis, _("vertical"));
+          gchar *label = dt_studio_title(vertical ? _("vertical") : _("horizontal"));
+          if(g_strcmp0(gtk_label_get_text(GTK_LABEL(row->label)), label))
+            gtk_label_set_text(GTK_LABEL(row->label), label);
+          g_free(label);
+        }
+      }
       gtk_widget_set_sensitive(row->row, enabled);
       dt_studio_mark(row->row, "ds-locked", !enabled);
       _row_read(row, changed);
     }
   }
+}
+
+void dt_studio_history_replayed(void)
+{
+  if(!dt_studio_can_edit()) return;
+  dt_studio_t *s = dt_studio_instance();
+  if(!s->tools) return;
+
+  // the next input event can precede the idle refresh. Drop queued writes
+  // to the old state and replace removed layer rows before accepting it
+  s->tools->wheel = NULL;
+  for(int i = 0; i < G_N_ELEMENTS(_sections); i++)
+  {
+    dt_studio_section_t *section = &s->tools->sections[i];
+    for(int j = 0; j < section->n; j++)
+    {
+      _cancel_pending(&section->rows[j]);
+      section->rows[j].dragging = FALSE;
+    }
+  }
+  dt_studio_tools_update(s, FALSE);
 }
 
 void dt_studio_tools_unmount(dt_studio_t *s)
@@ -1000,16 +1377,22 @@ void dt_studio_tools_unmount(dt_studio_t *s)
   dt_studio_tools_commit(s);
   _release_scope(s->tools);
   for(int i = 0; i < G_N_ELEMENTS(_sections); i++)
+  {
+    _release_editor(&s->tools->sections[i]);
     for(int j = 0; j < s->tools->sections[i].n; j++)
       s->tools->sections[i].rows[j].source = NULL;
+  }
 }
 
 void dt_studio_tools_free(dt_studio_tools_t *tools)
 {
   if(!tools) return;
   for(int i = 0; i < G_N_ELEMENTS(_sections); i++)
+  {
+    _release_editor(&tools->sections[i]);
     for(int j = 0; j < tools->sections[i].n; j++)
       _cancel_pending(&tools->sections[i].rows[j]);
+  }
   g_free(tools);
 }
 

@@ -1572,6 +1572,14 @@ void dt_dev_add_history_item_ext(dt_develop_t *dev,
 
 static gboolean _dev_undo_start_record_target(dt_develop_t *dev, gpointer target)
 {
+  // a gesture has its own boundary, including for controls whose callback supplies no target
+  if(dev->gui_gesture)
+  {
+    if(dev->gui_previous_target == dev->gui_gesture) return FALSE;
+    dt_dev_undo_start_record(dev);
+    dev->gui_previous_target = dev->gui_gesture;
+    return TRUE;
+  }
   const double this_time = dt_get_wtime();
   const double merge_time =
     dev->gui_previous_time + dt_conf_get_float("darkroom/undo/merge_same_secs");

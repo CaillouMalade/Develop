@@ -5062,6 +5062,8 @@ void gui_init(dt_iop_module_t *self)
   g->message = GTK_LABEL(gtk_label_new("")); // This gets filled in by process
   gtk_label_set_ellipsize(GTK_LABEL(g->message), PANGO_ELLIPSIZE_MIDDLE);
   g->hbox1 = GTK_BOX(dt_gui_hbox(label, g->message));
+  // read by the compact lens controls in src/gui/studio_optics.c
+  g_object_set_data(G_OBJECT(self->widget), "studio-corrections-done", g->message);
 
   g->methods = gtk_stack_new();
   gtk_stack_set_homogeneous(GTK_STACK(g->methods), FALSE);
