@@ -72,27 +72,34 @@ jobs:
           set -euo pipefail
           DEVELOP_BUNDLE=1 bash packaging/macosx/3_make_hb_darktable_package.sh
           python3 packaging/macosx/develop_bundle.py build/macosx/package/Develop.app --prepare
-      - name: Validate the extracted archive and render synthetic RAW and RGB
+      - name: Build, mount and test the disk image
         run: |
           set -euo pipefail
-          mkdir "$RUNNER_TEMP/artifact"
-          archive="Develop-arm64-$GITHUB_SHA.zip"
-          ditto -c -k --sequesterRsrc --keepParent build/macosx/package/Develop.app "$RUNNER_TEMP/artifact/$archive"
-          ditto -x -k "$RUNNER_TEMP/artifact/$archive" "$RUNNER_TEMP/Extracted app"
-          app="$RUNNER_TEMP/Extracted app/Develop.app"
+          stage="$RUNNER_TEMP/Develop image"
+          mount="$RUNNER_TEMP/Develop volume"
+          dmg="$RUNNER_TEMP/Develop-arm64-${GITHUB_SHA:0:8}.dmg"
+          mkdir "$stage" "$mount"
+          ditto build/macosx/package/Develop.app "$stage/Develop.app"
+          ln -s /Applications "$stage/Applications"
+          hdiutil create -volname Develop -srcfolder "$stage" -fs HFS+ -format UDZO "$dmg"
+          hdiutil verify "$dmg"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$dmg"
+          trap 'hdiutil detach "$mount"' EXIT
+          test "$(readlink "$mount/Applications")" = /Applications
+          app="$RUNNER_TEMP/Installed app/Develop.app"
+          mkdir "$RUNNER_TEMP/Installed app"
+          ditto "$mount/Develop.app" "$app"
+          hdiutil detach "$mount"
+          trap - EXIT
           python3 packaging/macosx/develop_bundle.py "$app"
           python3 src/tests/develop_smoke.py "$app/Contents/MacOS/darktable-cli" "$RUNNER_TEMP/Synthetic test"
-          cd "$RUNNER_TEMP/artifact"
-          shasum -a 256 "$archive" > "$archive.sha256"
-          shasum -a 256 -c "$archive.sha256"
-          cat "$archive.sha256" >> "$GITHUB_STEP_SUMMARY"
-      - name: Store the private archive and checksum
+          cd "$RUNNER_TEMP"
+          shasum -a 256 "$(basename "$dmg")" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "DMG_PATH=$dmg" >> "$GITHUB_ENV"
+      - name: Store the private DMG without a ZIP wrapper
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: Develop-arm64-${{ github.sha }}
-          path: |
-            ${{ runner.temp }}/artifact/*.zip
-            ${{ runner.temp }}/artifact/*.sha256
+          path: ${{ env.DMG_PATH }}
+          archive: false
           if-no-files-found: error
-          compression-level: 0
           retention-days: 7
