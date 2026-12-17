@@ -879,7 +879,7 @@ void dt_studio_tools_sensitivity(dt_studio_t *s)
 void dt_studio_tab(const dt_studio_tab_t tab)
 {
   dt_studio_t *s = dt_studio_instance();
-  if(!s || tab < 0 || tab >= DS_TAB_COUNT) return;
+  if(!s || (unsigned int)tab >= DS_TAB_COUNT) return;
   dt_studio_focus();
   dt_studio_drawer_close();
   s->tab = tab;
