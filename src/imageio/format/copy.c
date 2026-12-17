@@ -29,42 +29,41 @@
 
 DT_MODULE(1)
 
-// FIXME: we can't rely on darktable to avoid file overwriting -- it doesn't know the filename (extension).
 int write_image(dt_imageio_module_data_t *data, const char *filename, const void *in,
                 dt_colorspaces_color_profile_type_t over_type, const char *over_filename,
                 void *exif, int exif_len, dt_imgid_t imgid, int num, int total, dt_dev_pixelpipe_t *pipe,
                 const gboolean export_masks)
 {
-  int status = 1;
   gboolean from_cache = TRUE;
-  char sourcefile[PATH_MAX];
-  char *targetfile = NULL;
-  char *xmpfile = NULL;
-
+  char sourcefile[PATH_MAX] = { 0 };
   dt_image_full_path(imgid, sourcefile, sizeof(sourcefile), &from_cache);
+  const char *extension = strrchr(sourcefile, '.');
+  if(!extension || !extension[1]) return 1;
 
-  char *extension = g_strrstr(sourcefile, ".");
-  if(extension == NULL) goto END;
-  targetfile = g_strconcat(filename, ++extension, NULL);
-
-  if(!strcmp(sourcefile, targetfile)) goto END;
-
-  dt_copy_file(sourcefile, targetfile);
-
-  // we got a copy of the file, now write the xmp data
-  xmpfile = g_strconcat(targetfile, ".xmp", NULL);
-  if(dt_exif_xmp_write(imgid, xmpfile, FALSE) != 0)
-  {
-    // something went wrong, unlink the copied image.
-    g_unlink(targetfile);
-    goto END;
-  }
-
-  status = 0;
-END:
-  g_free(targetfile);
+  // disk resolves the final extension before checking for conflicts.
+  // Other storage plugins still pass a name ending in a dot
+  char *targetfile = dt_util_strcase_ends_with_extension(filename, extension + 1)
+                     ? g_strdup(filename) : g_strconcat(filename, extension + 1, NULL);
+  char *xmpfile = g_strconcat(targetfile, ".xmp", NULL);
+  GFile *source = g_file_new_for_path(sourcefile);
+  GFile *target = g_file_new_for_path(targetfile);
+  const gboolean free_xmp = !g_file_test(xmpfile, G_FILE_TEST_EXISTS | G_FILE_TEST_IS_SYMLINK);
+  const gboolean copied = free_xmp && g_file_copy(source, target, G_FILE_COPY_NONE, NULL, NULL, NULL, NULL);
+  // the XMP writer opens with truncation. Claim the name exclusively
+  // in case another copy finished while the original was being read
+  GFile *sidecar = g_file_new_for_path(xmpfile);
+  GFileOutputStream *out = copied ? g_file_create(sidecar, G_FILE_CREATE_NONE, NULL, NULL) : NULL;
+  GStatBuf st;
+  const gboolean saved = out && g_output_stream_close(G_OUTPUT_STREAM(out), NULL, NULL)
+                         && !dt_exif_xmp_write(imgid, xmpfile, TRUE)
+                         && !g_stat(xmpfile, &st) && st.st_size > 0;
+  g_clear_object(&out);
+  g_object_unref(sidecar);
+  g_object_unref(source);
+  g_object_unref(target);
   g_free(xmpfile);
-  return status;
+  g_free(targetfile);
+  return saved ? 0 : 1;
 }
 
 size_t params_size(dt_imageio_module_format_t *self)
@@ -121,7 +120,9 @@ void gui_init(dt_imageio_module_format_t *self)
   self->widget = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
 
   gtk_container_add(GTK_CONTAINER(self->widget),
-    dt_ui_label_new(_("do a 1:1 copy of the selected files.\nthe global options below do not apply!")));
+    dt_ui_label_new(_("copy the original and write an XMP beside the copy\n"
+                      "choose unused names for both files\n"
+                      "global options do not apply")));
 }
 void gui_cleanup(dt_imageio_module_format_t *self)
 {

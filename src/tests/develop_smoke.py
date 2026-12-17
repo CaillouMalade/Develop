@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import struct
 import subprocess
+from xml.etree import ElementTree
 import zlib
 
 
@@ -169,12 +170,17 @@ def smoke(cli, root, workflow=None, burst=False):
     flags = ["--core", "--configdir", str(root / "config"), "--cachedir", str(root / "cache"),
              "--tmpdir", str(root / "tmp"), "--disable-opencl", "-t", "4"]
 
-    def run(*args):
-        result = subprocess.run([cli, *args, *flags], cwd=root, env=env, timeout=240,
+    def run(*args, conflict=None, protected=False):
+        settings = [] if conflict is None else ["--conf", f"plugins/imageio/storage/disk/overwrite={conflict}"]
+        result = subprocess.run([cli, *args, *flags, *settings], cwd=root, env=env, timeout=240,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 encoding="utf-8", errors="replace")
         print(result.stdout, flush=True)
-        result.check_returncode()
+        if protected:
+            if result.returncode != 1 or "[imageio_storage_disk] protected output" not in result.stdout:
+                raise RuntimeError("expected the disk backend to block this target")
+        else:
+            result.check_returncode()
         return result.stdout
 
     paths = run("--print-paths")
@@ -209,6 +215,26 @@ def smoke(cli, root, workflow=None, burst=False):
                 or struct.unpack(">II", data[16:24]) != size):
             raise RuntimeError(f"invalid render of {filename}")
         print(filename, size, len(data), hashlib.sha256(data).hexdigest())
+    # Point overwrite at a generated input and at an ordinary old export.
+    # Exercise both branches to catch an unconditional rejection.
+    one = card / "one.png"
+    run(str(one), str(one.with_suffix("")), "--out-ext", "png", "--apply-custom-presets", "false",
+        conflict=1, protected=True)
+    existing = root / "replace.png"
+    existing.write_bytes(b"previous output")
+    run(str(one), str(existing.with_suffix("")), "--out-ext", "png", "--apply-custom-presets", "false",
+        conflict=1)
+    if not existing.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
+        raise RuntimeError("ordinary overwrite failed")
+    reserved = root / "archive.dng.xmp"
+    reserved.write_bytes(b"existing sidecar")
+    run(str(card / "raw.dng"), str(root / "archive"), "--out-ext", "copy",
+        "--apply-custom-presets", "false", conflict=0)
+    if (reserved.read_bytes() != b"existing sidecar" or (root / "archive.dng").exists()
+            or (root / "archive_01.dng").read_bytes() != (card / "raw.dng").read_bytes()):
+        raise RuntimeError("copy export did not preserve the original and reserved paths")
+    ElementTree.parse(root / "archive_01.dng.xmp")
+    print("protected input, rendered replacement and original plus XMP export passed")
     desktop = None
     if cli.parent.name == "MacOS" and cli.parent.parent.name == "Contents":
         desktop = cli.with_name("darktable")

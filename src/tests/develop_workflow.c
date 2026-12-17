@@ -551,6 +551,46 @@ static gboolean _verify_groups(void)
   return ok;
 }
 
+static gboolean partial_written;
+
+static int _failed_encoder(dt_imageio_module_data_t *data, const char *filename, const void *in,
+                           dt_colorspaces_color_profile_type_t color, const char *profile,
+                           void *exif, int length, dt_imgid_t id, int num, int total,
+                           dt_dev_pixelpipe_t *pipe, const gboolean masks)
+{
+  partial_written = g_str_has_suffix(filename, ".partial")
+                    && g_file_set_contents(filename, "incomplete", -1, NULL);
+  return 1;
+}
+
+static gboolean _test_failed_overwrite(const dt_imgid_t id, const char *folder, const char *file,
+                                      const gboolean protected)
+{
+  dt_imageio_module_storage_t *disk = dt_imageio_get_storage_by_name("disk");
+  dt_imageio_module_format_t *png = dt_imageio_get_format_by_name("png");
+  CHECK(disk && png);
+  dt_imageio_module_format_t format = *png;
+  format.write_image = _failed_encoder;
+  char *destination = g_build_filename(g_getenv("DEVELOP_TEST_ROOT"), folder, file, NULL);
+  partial_written = FALSE;
+  dt_conf_set_string("plugins/imageio/storage/disk/file_directory", destination);
+  g_free(destination);
+  dt_conf_set_int("plugins/imageio/storage/disk/overwrite", 1);
+  dt_imageio_module_data_t *sdata = disk->get_params(disk);
+  dt_imageio_module_data_t *fdata = png->get_params(png);
+  CHECK(sdata && fdata);
+  const int status = disk->store(disk, sdata, id, &format, fdata, 1, 1, TRUE, FALSE, FALSE,
+                                 1.0, FALSE, DT_COLORSPACE_SRGB, "", DT_INTENT_PERCEPTUAL, NULL);
+  disk->free_params(disk, sdata);
+  png->free_params(png, fdata);
+  CHECK(status && partial_written != protected);
+  if(protected) return TRUE;
+  char *existing = NULL;
+  CHECK(g_file_get_contents("rendered/two.png", &existing, NULL, NULL) && !strcmp(existing, "previous"));
+  g_free(existing);
+  return TRUE;
+}
+
 static gboolean _test_copy_collisions(const dt_imgid_t id)
 {
   const dt_image_t *image = dt_image_cache_get(id, 'r');
@@ -1343,6 +1383,99 @@ static gboolean _exercise(gpointer unused)
     }
 #endif
     case 47:
+      waits = 0;
+      _disk_job(second, "protect input", "png", "store", 1);
+      step = 78;
+      break;
+    case 78:
+    {
+      if(_exporting(second) && waits++ < 20)
+      {
+        step--;
+        break;
+      }
+      CHECK(_receipt_has(second, "protect input - failed"));
+      char *reason = dt_delivery_details(second);
+      CHECK(reason && strstr(reason, "protected output") && strstr(reason, "two.png"));
+      g_free(reason);
+      CHECK(_equal_files("store/two.png", "card/two.png"));
+      CHECK(!g_mkdir("copies", 0700));
+      CHECK(g_file_set_contents("copies/two.png.xmp", "keep", -1, NULL));
+      CHECK(g_file_set_contents("copies/two_01.png", "earlier", -1, NULL));
+      _disk_job(second, "archive", "copy", "copies", 0);
+      break;
+    }
+    case 79:
+    {
+      if(_exporting(second) && waits++ < 40)
+      {
+        step--;
+        break;
+      }
+      CHECK(_receipt_has(second, "archive - written"));
+      CHECK(!g_file_test("copies/two.png", G_FILE_TEST_EXISTS));
+      CHECK(_equal_files("copies/two_02.png", "card/two.png"));
+      CHECK(g_file_test("copies/two_02.png.xmp", G_FILE_TEST_IS_REGULAR));
+      char *detail = dt_delivery_details(second);
+      CHECK(detail && strstr(detail, "two_02.png.xmp") && !strstr(detail, ".partial"));
+      g_free(detail);
+      _disk_job(second, "protect sidecar", "copy", "copies", 1);
+      break;
+    }
+    case 80:
+    {
+      if(_exporting(second) && waits++ < 60)
+      {
+        step--;
+        break;
+      }
+      CHECK(_receipt_has(second, "protect sidecar - failed"));
+      char *kept = NULL;
+      CHECK(g_file_get_contents("copies/two.png.xmp", &kept, NULL, NULL) && !strcmp(kept, "keep"));
+      g_free(kept);
+      CHECK(g_file_get_contents("copies/two_01.png", &kept, NULL, NULL) && !strcmp(kept, "earlier"));
+      g_free(kept);
+      CHECK(!g_file_test("copies/two.png", G_FILE_TEST_EXISTS));
+      CHECK(!g_mkdir("rendered", 0700));
+      CHECK(g_file_set_contents("rendered/two.png", "previous", -1, NULL));
+      CHECK(_test_failed_overwrite(second, "store", "three.png", TRUE));
+      if(g_file_test("store/THREE.png", G_FILE_TEST_IS_REGULAR))
+        CHECK(_test_failed_overwrite(second, "store", "THREE.png", TRUE));
+      CHECK(_equal_files("store/three.png", "card/three.png"));
+      CHECK(_test_failed_overwrite(second, "rendered", "two.png", FALSE));
+      _disk_job(second, "replace output", "png", "rendered", 1);
+      break;
+    }
+    case 81:
+    {
+      if(_exporting(second) && waits++ < 80)
+      {
+        step--;
+        break;
+      }
+      CHECK(_receipt_has(second, "replace output - written"));
+      char *png = NULL;
+      gsize size = 0;
+      CHECK(g_file_get_contents("rendered/two.png", &png, &size, NULL));
+      CHECK(size > 8 && !memcmp(png, "\211PNG\r\n\032\n", 8));
+      g_free(png);
+      CHECK(_equal_files("store/two.png", "card/two.png"));
+      _disk_job(second, "small", "jpeg", "together", 0);
+      _disk_job(second, "large", "jpeg", "together", 0);
+      break;
+    }
+    case 82:
+    {
+      if(_exporting(second) && waits++ < 100)
+      {
+        step--;
+        break;
+      }
+      CHECK(_receipt_has(second, "small - written") && _receipt_has(second, "large - written"));
+      CHECK(g_file_test("together/two.jpg", G_FILE_TEST_IS_REGULAR));
+      CHECK(g_file_test("together/two_01.jpg", G_FILE_TEST_IS_REGULAR));
+      step = 48;
+      waits = 0;
       CHECK(_test_copy_collisions(second));
       CHECK(_test_mask_transfer(second, first));
       if(!g_getenv("DEVELOP_TEST_BURST")) goto done;
@@ -1359,6 +1492,7 @@ static gboolean _exercise(gpointer unused)
       started = g_get_monotonic_time();
       dt_control_import(burst, NULL, FALSE);
       break;
+    }
     case 48:
       if(!imports)
       {

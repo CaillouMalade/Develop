@@ -30,6 +30,9 @@ exits with the command result. On macOS, returning from the
 running. The desktop check first exposed this timeout on `7cd0f8de`. It renders a generated RAW into a 256 by
 192 JPEG, which the CLI decodes and checks. This exercises startup without
 driving the interactive Mac interface. The Windows archive uses the same test.
+The CLI must also refuse to overwrite its generated input, replace a regular
+output and copy a DNG beside an existing XMP without modifying the XMP.
+The tests compare the DNG bytes and parse the new sidecar.
 Only the zipped app and its SHA-256 checksum belong in the private artifact.
 The app is neither Developer ID signed nor notarized.
 
@@ -88,7 +91,11 @@ The [GTK test](../../src/tests/develop_workflow.c) uses a memory library and
 isolated configuration, cache and temporary directories. It exercises the
 import chooser, protected offline and sidecar names, copy verification,
 culling, pinned inspection, key remapping, rating and color, smart albums,
-editing, comparison, adjustment transfer, disk recipes, receipts and retry. The optional burst checks 500 generated frames across 50 scenes.
+editing, comparison, adjustment transfer, disk recipes, receipts and retry.
+A test encoder writes a partial render and reports failure to verify that
+an earlier output stays intact. Two recipes request a common name to check
+for distinct outputs. The optional burst checks 500 generated frames across
+50 scenes.
 The driver fingerprints the input folders before and after the run. An
 optional `DEVELOP_TEST_MODELS` directory containing the extracted
 `mask-object-sam21-small` model enables two CPU segmentation checks. In an

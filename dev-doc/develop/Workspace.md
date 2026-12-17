@@ -65,6 +65,15 @@ The splash screen preference controls whether it appears.
    and recorded output paths. If a retry fails, the last written path refers
    to the earlier output.
 
+### Choosing an export destination
+
+Use a separate output folder and leave **Unique filename** selected to keep
+both outputs on a conflict. **Overwrite** can replace a previous render.
+If Develop reports a protected output, choose a different name or folder.
+The **Copy** format saves an original and a companion XMP in the output
+folder. It needs two unused names even when automatic sidecar writing is off.
+This option does not create a complete backup of a library or its mask data.
+
 ## Keyboard reference
 
 These are Develop defaults for fresh profiles. Existing bindings take precedence.
@@ -124,9 +133,12 @@ workspace, selection and delivery controls. Revision `7ec952d` added pending
 recipe retries and verified the first Apple Silicon bundle. Revision `184eafae`
 added named albums, the cursor row, mask verification and bounded parallel grouping.
 Revision `7cd0f8de` added [startup progress](../../src/gui/splash.c), pinned
-comparisons, guarded import names and per-recipe export details. The next
-revision adapts [filters and sorting](../../src/libs/tools/filter.c) to narrow
-windows and fixes the desktop thumbnail command's exit on macOS.
+comparisons, guarded import names and per-recipe export details. Revision
+`489a5f67` adapted [filters and sorting](../../src/libs/tools/filter.c) to narrow
+windows and fixed the desktop thumbnail command's exit on macOS. An export
+test on that build identified an overwrite risk when an output name selected
+the input itself. The subsequent disk changes protect original paths and stage
+renders separately.
 
 - **Storage.** [Profile paths](../../src/common/file_location.c) use Develop.
   The SQLite library and data databases remain the primary store. New profiles
@@ -180,6 +192,15 @@ windows and fixes the desktop thumbnail command's exit on macOS.
   External services and files removed after delivery are not monitored.
   The [details dialog](../../src/libs/library.c) reads local records without
   opening destination files or reconnecting drives. Times use the local zone.
+- **File conflicts.** The [disk backend](../../src/imageio/storage/disk.c)
+  reserves names across in-process recipes. It checks for registered images,
+  input aliases and neighboring XMP or mask data, and stages renders beside
+  their destination before moving them into place. A failed render can leave
+  a hidden `.partial` file for inspection. [Original copies](../../src/imageio/format/copy.c)
+  create their image and XMP exclusively. These two files are separate writes.
+  A failure can leave an incomplete pair. An original outside this library,
+  an alternate mount or a concurrent change by another application may escape
+  these checks. Keep originals separate from render destinations.
 - **Shortcuts.** New commands use the [action registry](../../src/gui/accelerators.c).
   Shift+B, Shift+L and Shift+M free the plain keys for masking. Some inherited
   gestures and modal cancellation keys still have direct handlers. Complete

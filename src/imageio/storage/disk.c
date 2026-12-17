@@ -21,6 +21,7 @@
 #include "common/delivery.h"
 #include "common/datetime.h"
 #include "common/exif.h"
+#include "common/film.h"
 #include "common/image.h"
 #include "common/image_cache.h"
 #include "common/metadata.h"
@@ -301,6 +302,9 @@ void gui_init(dt_imageio_module_storage_t *self)
   dt_bauhaus_combobox_set_entry_label(d->onsave_action, DT_EXPORT_ONCONFLICT_UNIQUEFILENAME,
                                       _("unique filename"));
 
+  gtk_widget_set_tooltip_text(d->onsave_action, _("overwrite keeps originals and companion files protected\n"
+                                                 "use a unique filename for a new copy and its XMP"));
+
   self->widget = dt_gui_vbox(dt_gui_hbox(d->entry, widget), d->onsave_action);
 }
 
@@ -322,6 +326,152 @@ void gui_reset(dt_imageio_module_storage_t *self)
                      gtk_entry_get_text(d->entry));
   dt_conf_set_int("plugins/imageio/storage/disk/overwrite",
                   dt_bauhaus_combobox_get(d->onsave_action));
+}
+
+// access under plugin_threadsafe. A concurrent recipe can be rendering
+// to a temporary file before its final name is visible on disk
+static GHashTable *running_exports;
+
+static gboolean _claimed(const char *path)
+{
+  return running_exports && g_hash_table_contains(running_exports, path);
+}
+
+static gboolean _occupied(const char *path)
+{
+  return g_file_test(path, G_FILE_TEST_EXISTS | G_FILE_TEST_IS_SYMLINK);
+}
+
+// an offline original can still have edits at this name. Check the catalog
+// even when there is no directory entry to find on disk
+static gboolean _reserved(const char *path)
+{
+  GFile *file = g_file_new_for_path(path);
+  char *absolute = g_file_get_path(file);
+  g_object_unref(file);
+  const gboolean registered = absolute && dt_is_valid_imgid(dt_image_get_id_full_path(absolute));
+  g_free(absolute);
+  if(registered) return TRUE;
+
+  char *xmp = g_strconcat(path, ".xmp", NULL);
+  char *masks = g_strconcat(path, ".dtdata", NULL);
+  const gboolean found = _occupied(xmp) || _occupied(masks);
+  g_free(xmp);
+  g_free(masks);
+  return found;
+}
+
+static gboolean _same_file(GFile *target, const char *target_id, const char *input)
+{
+  GFile *file = g_file_new_for_path(input);
+  gboolean same = g_file_equal(target, file);
+  if(!same)
+  {
+    // the same file may have different spellings, linked parent folders
+    // or a second hard link, even on filesystems that preserve case
+    GFileInfo *info = g_file_query_info(file, G_FILE_ATTRIBUTE_ID_FILE,
+                                        G_FILE_QUERY_INFO_NONE, NULL, NULL);
+    if(info)
+    {
+      const char *id = g_file_info_get_attribute_string(info, G_FILE_ATTRIBUTE_ID_FILE);
+      same = !id || !g_strcmp0(target_id, id);
+      g_object_unref(info);
+    }
+  }
+  g_object_unref(file);
+  return same;
+}
+
+typedef struct dt_output_lookup_t
+{
+  gchar *name;
+  gboolean found;
+} dt_output_lookup_t;
+
+static gchar *_fold_name(const char *name)
+{
+  char *folded = g_utf8_casefold(name, -1);
+  char *normalized = g_utf8_normalize(folded, -1, G_NORMALIZE_NFC);
+  g_free(folded);
+  return normalized;
+}
+
+static gboolean _match_name(const dt_image_sidecar_row_t *row, void *data)
+{
+  dt_output_lookup_t *lookup = data;
+  char *key = _fold_name(row->filename);
+  lookup->found = !g_strcmp0(lookup->name, key);
+  g_free(key);
+  return !lookup->found;
+}
+
+// the catalog's exact filename lookup can miss a case or Unicode variant
+// of another original. Only scan the destination roll for replacements
+static gboolean _registered_alias(GFile *file)
+{
+  char *path = g_file_get_path(file);
+  if(!path) return TRUE;
+  char *directory = g_path_get_dirname(path);
+  const dt_filmid_t film = dt_film_get_id(directory);
+  g_free(directory);
+  gboolean found = FALSE;
+  if(dt_is_valid_filmid(film))
+  {
+    char *name = g_path_get_basename(path);
+    dt_output_lookup_t lookup = { .name = _fold_name(name) };
+    dt_image_foreach_sidecar_row(film, _match_name, &lookup);
+    found = lookup.found;
+    g_free(lookup.name);
+    g_free(name);
+  }
+  g_free(path);
+  return found;
+}
+
+static gboolean _replaceable(GFile *file, const char *input, const char *local)
+{
+  GFileInfo *info = g_file_query_info(file, G_FILE_ATTRIBUTE_STANDARD_TYPE ","
+                                      G_FILE_ATTRIBUTE_ID_FILE "," G_FILE_ATTRIBUTE_UNIX_NLINK,
+                                      G_FILE_QUERY_INFO_NOFOLLOW_SYMLINKS, NULL, NULL);
+  if(!info) return FALSE;
+  const char *id = g_file_info_get_attribute_string(info, G_FILE_ATTRIBUTE_ID_FILE);
+  const gboolean allowed = g_file_info_get_file_type(info) == G_FILE_TYPE_REGULAR
+                           && g_file_info_get_attribute_uint32(info, G_FILE_ATTRIBUTE_UNIX_NLINK) <= 1
+                           && id && !_same_file(file, id, input) && (!local || !_same_file(file, id, local));
+  g_object_unref(info);
+  return allowed;
+}
+
+// write beside the destination so a failed encoder cannot truncate a
+// previous export. Failed writes remain identifiable as partial files
+static char *_staging_path(const char *path)
+{
+  char *directory = g_path_get_dirname(path);
+  char *uuid = g_uuid_string_random();
+  char *name = g_strdup_printf(".develop-%s.partial", uuid);
+  char *stage = g_build_filename(directory, name, NULL);
+  g_free(name);
+  g_free(uuid);
+  g_free(directory);
+  return stage;
+}
+
+static gboolean _publish(const char *stage, const char *path, const gboolean replace,
+                         const char *input, const char *local)
+{
+  GFile *source = g_file_new_for_path(stage);
+  GFile *target = g_file_new_for_path(path);
+  const GFileCopyFlags flags = G_FILE_COPY_NO_FALLBACK_FOR_MOVE
+                               | (replace ? G_FILE_COPY_OVERWRITE : G_FILE_COPY_NONE);
+  // the encoder ran without the plugin lock. Recheck the final path in
+  // case another job has finished while this one was rendering
+  dt_pthread_mutex_lock(&darktable.plugin_threadsafe);
+  const gboolean ok = !_reserved(path) && (!replace || _replaceable(target, input, local))
+                      && g_file_move(source, target, flags, NULL, NULL, NULL, NULL);
+  dt_pthread_mutex_unlock(&darktable.plugin_threadsafe);
+  g_object_unref(source);
+  g_object_unref(target);
+  return ok;
 }
 
 int store(dt_imageio_module_storage_t *self,
@@ -360,6 +510,21 @@ int store(dt_imageio_module_storage_t *self,
     pattern);
 
   dt_image_full_path(imgid, input_dir, sizeof(input_dir), NULL);
+  const gboolean copy = !g_strcmp0(format->mime(fdata), "x-copy");
+  const gboolean overwrite = d->onsave_action == DT_EXPORT_ONCONFLICT_OVERWRITE
+                             || d->onsave_action == DT_EXPORT_ONCONFLICT_OVERWRITE_IF_CHANGED;
+  const char *ext = format->extension(fdata);
+  if(copy)
+  {
+    const char *dot = strrchr(input_dir, '.');
+    if(!dot || !dot[1] || strpbrk(dot + 1, "/\\")) return 1;
+    ext = dot + 1;
+  }
+  char cached[PATH_MAX] = { 0 };
+  gboolean from_cache = overwrite;
+  if(from_cache) dt_image_full_path(imgid, cached, sizeof(cached), &from_cache);
+  const char *local = from_cache ? cached : NULL;
+
   // set variable values to expand them afterwards in darktable variables
   dt_variables_set_max_width_height(d->vp, fdata->max_width, fdata->max_height);
   dt_variables_set_upscale(d->vp, upscale);
@@ -374,7 +539,7 @@ int store(dt_imageio_module_storage_t *self,
     d->vp->jobcode = "export";
     d->vp->imgid = imgid;
     d->vp->sequence = num;
-    d->vp->export_extension = format->extension(fdata);
+    d->vp->export_extension = ext;
 
     GList *filenames = NULL;
     if(variable_expand)
@@ -487,7 +652,6 @@ int store(dt_imageio_module_storage_t *self,
 
       // don't append ".ext" again if the pattern already ends with it
       // (any case); c marks where unique-filename suffixes insert
-      const char *ext = d->vp->export_extension;
       char *c = filename + dt_util_strcase_extension_offset(filename, ext);
       size_t filename_free_space = sizeof(filename) - (c - filename);
       if(filename_free_space < strlen(ext) + 2)
@@ -507,7 +671,7 @@ int store(dt_imageio_module_storage_t *self,
         int seq = 1;
 
         // increase filename suffix until a filename is generated that is unique
-        while(g_file_test(filename, G_FILE_TEST_EXISTS))
+        while(_claimed(filename) || _occupied(filename) || _reserved(filename))
         {
           if(snprintf(c, filename_free_space, "_%.2d.%s", seq, ext) >= filename_free_space)
           {
@@ -518,12 +682,13 @@ int store(dt_imageio_module_storage_t *self,
           }
           seq++;
         }
+        if(fail) break;
       }
       // conflict handling option: skip
       else if(d->onsave_action == DT_EXPORT_ONCONFLICT_SKIP)
       {
         // check if the file exists
-        if(g_file_test(filename, G_FILE_TEST_EXISTS))
+        if(_claimed(filename) || _occupied(filename) || _reserved(filename))
         {
           dt_delivery_output(filename, TRUE);
           // file exists, skip this output
@@ -587,8 +752,17 @@ int store(dt_imageio_module_storage_t *self,
         }
       }
 
-      /* export image to file */
-      to_export = g_list_append(to_export, g_strdup(filename));
+      if(_claimed(filename))
+      {
+        fail = TRUE;
+        dt_delivery_error(_("export already in progress at this path"), filename);
+        dt_control_log(_("export already in progress at '%s'"), filename);
+        break;
+      }
+      if(!running_exports) running_exports = g_hash_table_new(g_str_hash, g_str_equal);
+      char *path = g_strdup(filename);
+      g_hash_table_add(running_exports, path);
+      to_export = g_list_append(to_export, path);
     }
 
     g_list_free_full(filenames, g_free);
@@ -600,34 +774,62 @@ int store(dt_imageio_module_storage_t *self,
   for(GList *l = to_export; l && !fail; l = g_list_next(l))
   {
     const char *filename = (const char *)l->data;
-    if(dt_imageio_export(imgid, filename, format, fdata, high_quality,
-                         upscale, is_scaling, scale_factor,
-                         TRUE, export_masks, icc_type,
-                         icc_filename, icc_intent, self, sdata,
-                         num, total, metadata) != 0)
+    const gboolean replace = _occupied(filename);
+    GFile *target = g_file_new_for_path(filename);
+    const gboolean safe = !_reserved(filename)
+                          && (!replace || (!copy && overwrite && !_registered_alias(target)
+                                           && _replaceable(target, input_dir, local)));
+    g_object_unref(target);
+    if(!safe)
     {
-      dt_print(DT_DEBUG_ALWAYS,
-               "[imageio_storage_disk] could not export to file: `%s'!",
-               filename);
-      dt_delivery_error(_("could not export to file"), filename);
-      dt_control_log(_("could not export to file `%s'!"), filename);
+      dt_print(DT_DEBUG_ALWAYS, "[imageio_storage_disk] protected output: '%s'", filename);
+      dt_delivery_error(_("protected output - choose a unique filename"), filename);
+      dt_control_log(_("protected output '%s' - choose a unique filename"), filename);
       fail = TRUE;
       break;
     }
 
+    // the copy format creates an exclusive image and its companion XMP
+    char *stage = copy ? g_strdup(filename) : _staging_path(filename);
+    const gboolean error = dt_imageio_export(imgid, stage, format, fdata, high_quality,
+                                              upscale, is_scaling, scale_factor,
+                                              TRUE, export_masks, icc_type,
+                                              icc_filename, icc_intent, self, sdata,
+                                              num, total, metadata);
     GStatBuf st;
-    if(g_stat(filename, &st) || !S_ISREG(st.st_mode) || st.st_size <= 0)
+    const char *reason = NULL;
+    if(error)
+      reason = _("could not export to file");
+    else if(g_stat(stage, &st) || !S_ISREG(st.st_mode) || st.st_size <= 0)
+      reason = _("missing or empty export");
+    else if(!copy && !_publish(stage, filename, replace, input_dir, local))
+      reason = _("could not save export at destination");
+    g_free(stage);
+    if(reason)
     {
-      dt_delivery_error(_("missing or empty export"), filename);
-      dt_control_log(_("missing or empty export `%s'"), filename);
+      dt_print(DT_DEBUG_ALWAYS, "[imageio_storage_disk] %s: '%s'", reason, filename);
+      dt_delivery_error(reason, filename);
+      dt_control_log("%s: '%s'", reason, filename);
       fail = TRUE;
       break;
     }
     dt_delivery_output(filename, FALSE);
+    if(copy)
+    {
+      char *xmp = g_strconcat(filename, ".xmp", NULL);
+      dt_delivery_output(xmp, FALSE);
+      g_free(xmp);
+    }
     dt_print(DT_DEBUG_IMAGEIO, "[export_job] exported to '%s'", filename);
     dt_control_log(ngettext("%d/%d exported to `%s'", "%d/%d exported to `%s'", num),
                    num, total, filename);
   }
+  dt_pthread_mutex_lock(&darktable.plugin_threadsafe);
+  for(GList *l = to_export; l; l = g_list_next(l))
+    g_hash_table_remove(running_exports, l->data);
+  if(running_exports && !g_hash_table_size(running_exports))
+    g_clear_pointer(&running_exports, g_hash_table_unref);
+  dt_pthread_mutex_unlock(&darktable.plugin_threadsafe);
   g_list_free_full(to_export, g_free);
 
   return fail ? 1 : 0;
