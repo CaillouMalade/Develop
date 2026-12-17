@@ -79,6 +79,9 @@ void gui_init(dt_lib_module_t *self)
   dt_shortcut_register(ac, 4, 0, GDK_KEY_4, 0);
   dt_shortcut_register(ac, 5, 0, GDK_KEY_5, 0);
   dt_shortcut_register(ac, 6, 0, GDK_KEY_r, 0);
+  // the main row and numeric keypad are distinct remappable keys
+  for(int i = 0; i <= 5; i++)
+    dt_shortcut_register(ac, i, 0, GDK_KEY_KP_0 + i, 0);
 }
 
 void gui_cleanup(dt_lib_module_t *self)

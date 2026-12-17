@@ -4,8 +4,10 @@ import argparse
 import hashlib
 import os
 from pathlib import Path
+import shutil
 import struct
 import subprocess
+import time
 from xml.etree import ElementTree
 import zlib
 
@@ -135,6 +137,73 @@ def isolated(root):
     return env
 
 
+def check_workspace(data):
+    source = Path(__file__).resolve().parents[2] / "data"
+    for name in ("themes/chunk-studio.css", "themes/develop.css", "themes/darktable.css",
+                 "themes/chunk-fonts.css", "pixmaps/develop.svg", "pixmaps/develop-wordmark.svg"):
+        if (data / name).read_bytes().replace(b"\r\n", b"\n") != (source / name).read_bytes().replace(b"\r\n", b"\n"):
+            raise RuntimeError(f"installed workspace differs from the build source in {name}")
+    defaults = (data / "darktablerc").read_text(encoding="utf-8").splitlines()
+    for setting in ("ui_last/develop_workspace=true", "ui_last/theme=develop",
+                    "ui_last/develop_browser_layout=auto", "ui_last/develop_before_full=false",
+                    "plugins/darkroom/modulegroups_preset=develop", "write_sidecar_files=never"):
+        if [line for line in defaults if line.startswith(setting.partition("=")[0] + "=")] != [setting]:
+            raise RuntimeError(f"unexpected workspace default, expected {setting}")
+    print("installed workspace resources and defaults match this source")
+
+
+def desktop_editor(executable, root, source, *, preview=False):
+    # The GIMP thumbnail path skips the workspace. Open a real image through
+    # normal startup and wait for the editor's own mapped-widget diagnostics.
+    root.mkdir()
+    env = isolated(root)
+    if preview:
+        # Reproduce the old preview's hidden right panel and saved bindings.
+        # Leave all Studio keys absent so startup must select the new defaults.
+        config = root / "config"
+        (config / "darktablerc-common").write_text("ui_last/theme=develop\n", encoding="utf-8")
+        (config / "darktablerc").write_text(
+            "darkroom/ui/0/right_visible=FALSE\ndarkroom/ui/0/bottom_visible=TRUE\n"
+            "lighttable/ui/1/right_visible=FALSE\nplugins/darkroom/modulegroups_preset=develop\n"
+            "plugins/darkroom/modulegroups/last_preset=develop\n", encoding="utf-8")
+        (config / "shortcutsrc").write_text(
+            "g=views/darkroom/guide lines/toggle\nb;ctrl=views/darkroom/color assessment\n"
+            "comma=lib/albums/inspect;item:fit\nperiod=lib/albums/inspect;item:2x\n", encoding="utf-8")
+    command = [executable, "--configdir", root / "config", "--cachedir", root / "cache",
+               "--tmpdir", root / "tmp", "--disable-opencl", "-t", "4", "--library", ":memory:",
+               "--conf", "write_sidecar_files=never", "--conf", "show_splash_screen=false",
+               "-d", "control", source]
+    log = root / "editor.log"
+    deadline = time.monotonic() + 240
+    with log.open("xb") as output, subprocess.Popen(command, cwd=root, env=env, stdout=output,
+                                                   stderr=subprocess.STDOUT) as editor:
+        try:
+            trace = ""
+            with log.open("r", encoding="utf-8", errors="replace") as events:
+                while time.monotonic() < deadline:
+                    for line in events:
+                        if "[Develop]" in line:
+                            raise RuntimeError(line.strip())
+                        if "[studio] editor " in line:
+                            trace = line.strip()
+                    if editor.poll() is not None:
+                        raise RuntimeError(f"desktop exited during startup ({editor.returncode})")
+                    if ("[studio] editor theme=develop base=1 style=1 toolbar=1 adjust=1 viewer=1 browser=" in trace
+                            and trace.endswith(("=right", "=bottom"))):
+                        print("preview settings" if preview else "fresh profile", source.name, trace, flush=True)
+                        return
+                    time.sleep(0.2)
+            raise RuntimeError(f"desktop did not show the editable workspace, last status {trace!r}")
+        finally:
+            # Only the just-launched editor with its private in-memory library.
+            if editor.poll() is None:
+                editor.terminate()
+                try:
+                    editor.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    editor.kill()
+
+
 def desktop_thumbnail(executable, root, source):
     # The desktop executable initializes GTK and its plugins before serving
     # the thumbnail request. No separate GIMP installation is involved.
@@ -151,7 +220,7 @@ def desktop_thumbnail(executable, root, source):
         log = (timeout.stdout or b"").decode("utf-8", errors="replace")
         wrote_image = any((root / "tmp").glob("XDT2GIMP_*/thumb.jpg"))
         raise RuntimeError(f"desktop timed out, thumbnail present={wrote_image}\n{log[-1800:]}") from timeout
-    if result.returncode or "<<<gimp\n" not in result.stdout:
+    if result.returncode or "<<<gimp\n" not in result.stdout or "[Develop]" in result.stdout:
         raise RuntimeError(f"desktop initialization failed ({result.returncode})\n{result.stdout[-1800:]}")
     report = result.stdout.rsplit("<<<gimp\n", 1)[1].splitlines()
     if report[1:3] != ["512 384", "gimp>>>"]:
@@ -164,7 +233,51 @@ def desktop_thumbnail(executable, root, source):
     return output
 
 
-def smoke(cli, root, workflow=None, burst=False):
+def studio_test(executable, root):
+    root.mkdir(parents=True, exist_ok=False)
+    env = isolated(root)
+    env.update(DEVELOP_TEST_ROOT=str(root), GTK_CSD="0", GTK_IM_MODULE="gtk-im-context-simple")
+    card = root / "card"
+    card.mkdir()
+    write_png(card / "frame-01.png")
+    write_png(card / "frame-02.png", shift=3)
+    write_png(card / "frame-03.png", scene=1)
+    write_png(card / "frame-04.png", scene=6, burst=True)
+    write_dng(card / "frame-05.dng")
+
+    def fingerprints(folder):
+        return {p.name: hashlib.sha256(p.read_bytes()).digest() for p in folder.iterdir()}
+
+    original = fingerprints(card)
+    for phase in ("first", "reopen", "preview"):
+        if phase == "preview":
+            # Use a copy so the unmodified profile also gets a normal second launch.
+            profile = root / "preview"
+            shutil.copytree(root / "studio", profile)
+            common = profile / "darktablerc-common"
+            settings = common.read_text(encoding="utf-8").splitlines()
+            common.write_text("".join(line + "\n" for line in settings
+                                      if not line.startswith("ui_last/develop_shortcuts_version=")),
+                              encoding="utf-8")
+            (profile / "shortcutsrc").write_text(
+                "g=views/darkroom/guide lines/toggle\nb;ctrl=views/darkroom/color assessment\n"
+                "comma=views/darkroom/zoom;item:fit\nperiod=views/darkroom/zoom;item:100%\n"
+                "comma=lib/albums/inspect;item:fit\nperiod=lib/albums/inspect;item:2x\n"
+                "F8=views/darkroom/guide lines/toggle\n", encoding="utf-8")
+        subprocess.run([executable, phase], cwd=root, env=env, timeout=180, check=True)
+        if phase == "preview":
+            keys = (profile / "shortcutsrc").read_text(encoding="utf-8").splitlines()
+            if "F8=views/darkroom/guide lines/toggle" not in keys:
+                raise RuntimeError("the preview upgrade lost a custom shortcut")
+        if fingerprints(card) != original or fingerprints(root / "Session") != original:
+            raise RuntimeError("studio changed a source, import copy or sidecar")
+        outputs = sorted((root / "Web").iterdir())
+        if [p.name for p in outputs] != ["frame-01.jpg", "frame-02.jpg"] or any(
+                not p.read_bytes().startswith(b"\xff\xd8") for p in outputs):
+            raise RuntimeError("studio export did not produce both selected JPEGs")
+
+
+def smoke(cli, root, workflow=None, burst=False, studio=None):
     root.mkdir(parents=True, exist_ok=False)
     env = isolated(root)
     flags = ["--core", "--configdir", str(root / "config"), "--cachedir", str(root / "cache"),
@@ -237,8 +350,10 @@ def smoke(cli, root, workflow=None, burst=False):
     print("protected input, rendered replacement and original plus XMP export passed")
     desktop = None
     if cli.parent.name == "MacOS" and cli.parent.parent.name == "Contents":
+        check_workspace(cli.parent.parent / "Resources/share/darktable")
         desktop = cli.with_name("darktable")
     elif os.name == "nt" and (cli.parent.parent / "REVISION").is_file():
+        check_workspace(cli.parent.parent / "share/darktable")
         desktop = cli.with_name("Develop.exe")
     if desktop:
         thumbnail = desktop_thumbnail(desktop, root / "Desktop check", card / "raw.dng")
@@ -247,10 +362,14 @@ def smoke(cli, root, workflow=None, burst=False):
         if struct.unpack(">II", decoded.read_bytes()[16:24]) != (256, 192):
             raise RuntimeError("desktop thumbnail did not decode at the expected size")
         print("desktop initialized GTK and generated a decodable 256x192 JPEG from the DNG")
+        desktop_editor(desktop, root / "Editor check", card / "one.png")
+        desktop_editor(desktop, root / "Preview settings check", card / "raw.dng", preview=True)
     if workflow:
         env["DEVELOP_TEST_ROOT"] = str(root)
         env["GTK_CSD"] = "0"
         subprocess.run([workflow], cwd=root, env=env, timeout=240, check=True)
+    if studio:
+        studio_test(studio, root / "workspace")
     if fingerprints() != before:
         raise RuntimeError("input files changed or sidecars appeared")
     print("synthetic RAW and RGB renders passed")
@@ -261,9 +380,11 @@ if __name__ == "__main__":
     parser.add_argument("cli", type=Path)
     parser.add_argument("new_directory", type=Path)
     parser.add_argument("--workflow", type=Path, help="optional GTK workflow test executable")
+    parser.add_argument("--studio", type=Path, help="test the continuous workspace and reopen its profile")
     parser.add_argument("--burst", action="store_true", help="exercise 500 synthetic images in the GTK test")
     args = parser.parse_args()
     if args.burst and not args.workflow:
         parser.error("--burst requires --workflow")
     smoke(args.cli.resolve(strict=True), args.new_directory.resolve(),
-          args.workflow.resolve(strict=True) if args.workflow else None, args.burst)
+          args.workflow.resolve(strict=True) if args.workflow else None, args.burst,
+          args.studio.resolve(strict=True) if args.studio else None)

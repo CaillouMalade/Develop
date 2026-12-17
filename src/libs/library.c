@@ -33,7 +33,7 @@ const char *name(dt_lib_module_t *self)
 
 dt_view_type_flags_t views(dt_lib_module_t *self)
 {
-  return DT_VIEW_LIGHTTABLE;
+  return DT_VIEW_LIGHTTABLE | (dt_conf_get_bool("ui_last/develop_workspace") ? DT_VIEW_DARKROOM : 0);
 }
 
 uint32_t container(dt_lib_module_t *self)

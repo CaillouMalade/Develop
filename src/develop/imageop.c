@@ -49,6 +49,7 @@
 #include "gui/guides.h"
 #include "gui/presets.h"
 #include "gui/splash.h"
+#include "gui/studio.h"
 #include "imageio/imageio_rawspeed.h"
 #include "libs/modulegroups.h"
 
@@ -4746,6 +4747,13 @@ static float _action_process(gpointer target,
                              float move_size)
 {
   dt_iop_module_t *module = target;
+
+  if(element == DT_ACTION_ELEMENT_SHOW && dt_studio_active())
+  {
+    if(DT_ACTION_TOGGLE_NEEDED(effect, move_size, dt_studio_tool_active(module)))
+      dt_studio_toggle_tool(module);
+    return dt_studio_tool_active(module);
+  }
 
   if(DT_PERFORM_ACTION(move_size))
   {

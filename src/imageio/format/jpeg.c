@@ -597,6 +597,7 @@ void gui_init(dt_imageio_module_format_t *self)
      N_("auto"), N_("4:4:4"), N_("4:4:0"), N_("4:2:2"), N_("4:2:0"));
 
   self->widget = dt_gui_vbox(g->quality, g->subsample);
+  g_object_set_data(G_OBJECT(self->widget), "develop-quality", g->quality);
 }
 
 void gui_cleanup(dt_imageio_module_format_t *self)

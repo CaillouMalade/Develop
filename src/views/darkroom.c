@@ -58,6 +58,7 @@
 #include "gui/guides.h"
 #include "gui/presenter.h"
 #include "gui/presets.h"
+#include "gui/studio.h"
 #include "gui/styles.h"
 #include "imageio/imageio_common.h"
 #include "imageio/imageio_module.h"
@@ -925,7 +926,7 @@ void expose(dt_view_t *self,
     // draw image
     _view_paint_surface(cri, width, height, port, DT_WINDOW_MAIN);
     // what is shown while the next image loads
-    if(!dt_conf_get_bool("darkroom/ui/loading_screen")) dt_presenter_retain(cri);
+    if(!dt_studio_active() && !dt_conf_get_bool("darkroom/ui/loading_screen")) dt_presenter_retain(cri);
   }
   else if(dev->preview_pipe->output_imgid != dev->image_storage.id)
   {
@@ -935,7 +936,16 @@ void expose(dt_view_t *self,
     dt_imageio_retval_t status = img->load_status;
     dt_image_cache_read_release(img);
 
-    if(dev->image_invalid_cnt)
+    // a best-effort preview miss increments image_invalid_cnt even while
+    // the full image loads normally. Never sleep on the workspace GUI thread
+    const gboolean studio = dt_studio_active();
+    const gboolean loading_screen = studio || dt_conf_get_bool("darkroom/ui/loading_screen");
+    if(studio && dev->image_invalid_cnt && status != DT_IMAGEIO_OK)
+    {
+      dt_studio_load_failed(dev->image_storage.id);
+      return;
+    }
+    if(!studio && dev->image_invalid_cnt)
     {
       fontsize = DT_PIXEL_APPLY_DPI(16);
       switch(status)
@@ -1008,14 +1018,14 @@ void expose(dt_view_t *self,
     else
     {
       fontsize = DT_PIXEL_APPLY_DPI(14);
-      if(dt_conf_get_bool("darkroom/ui/loading_screen"))
+      if(loading_screen)
         load_txt = g_strdup_printf(C_("darkroom", "loading `%s' ..."),
                                    dev->image_storage.filename);
       else
         load_txt = g_strdup(dev->image_storage.filename);
     }
 
-    if(dt_conf_get_bool("darkroom/ui/loading_screen"))
+    if(loading_screen)
     {
       dt_gui_gtk_set_source_rgb(cri, DT_GUI_COLOR_DARKROOM_BG);
       cairo_paint(cri);
@@ -1298,7 +1308,10 @@ gboolean try_enter(dt_view_t *self)
 {
   dt_imgid_t imgid;
   if(!dt_cull_get_target(&imgid))
-    imgid = dt_act_on_get_main_image();
+  {
+    imgid = dt_studio_opening_image();
+    if(!dt_is_valid_imgid(imgid)) imgid = dt_act_on_get_main_image();
+  }
   else if(!dt_is_valid_imgid(imgid))
   {
     dt_control_log(_("wait for grouping to finish or leave cull before editing"));
@@ -1416,6 +1429,11 @@ static void _dev_change_image(dt_develop_t *dev,
     dt_control_log(_("can't change image in GIMP plugin mode"));
     return;
   }
+  const gboolean browser = dt_studio_active();
+  if(browser && imgid == dev->requested_id) return;
+  const gboolean loading = browser && dt_is_valid_imgid(dev->requested_id)
+                           && dev->requested_id != dev->image_storage.id;
+
   // Pipe reset needed when changing image
   // FIXME: synch with dev_init() and dev_cleanup() instead of redoing it
 
@@ -1458,6 +1476,14 @@ static void _dev_change_image(dt_develop_t *dev,
     {
       dt_selection_select_single(darktable.selection, imgid);
     }
+  }
+
+  // the pending idle will use the latest target once the pipes are free
+  if(loading)
+  {
+    dev->requested_id = imgid;
+    _refresh_active_image_rowid(imgid);
+    return;
   }
 
   // disable color picker when changing image
@@ -1522,8 +1548,24 @@ static gboolean _dev_load_requested_image(gpointer user_data)
   dt_develop_t *dev = user_data;
   const dt_imgid_t imgid = dev->requested_id;
 
-  if(dev->image_storage.id == NO_IMGID
-     && dev->image_storage.id == imgid) return G_SOURCE_REMOVE;
+  if(dev->image_storage.id == imgid)
+  {
+    if(imgid == NO_IMGID) return G_SOURCE_REMOVE;
+    if(dt_studio_active())
+    {
+      // a quick move back to the loaded image must keep its undo history
+      darktable.view_manager->accels_window.prevent_refresh = FALSE;
+      const char *op = dt_conf_get_string_const("plugins/darkroom/active");
+      if(op && *op && _darkroom_iop_expanded(op))
+      {
+        gboolean valid = FALSE;
+        dt_iop_module_t *module = _find_focus_instance(dev, op, &valid);
+        if(valid) dt_iop_request_focus(module);
+      }
+      dt_studio_refresh();
+      return G_SOURCE_REMOVE;
+    }
+  }
 
   // make sure we can destroy and re-setup the pixel pipes.
   // we acquire the pipe locks, which will block the processing threads
@@ -1894,7 +1936,8 @@ static void zoom_out_callback(dt_action_t *action)
 
 static void skip_f_key_accel_callback(dt_action_t *action)
 {
-  _dev_jump_image(dt_action_view(action)->data, 1, TRUE);
+  if(!dt_studio_navigate(1, FALSE, TRUE, FALSE))
+    _dev_jump_image(dt_action_view(action)->data, 1, TRUE);
 }
 
 // Toggles the pinned state in the 2nd window.  Has no effect if the 2nd
@@ -1909,9 +1952,32 @@ static void _toggle_pin_second_window_action(dt_action_t *action)
   dt_dev_toggle_preview2_pinned(dev);
 }
 
+static void _show_viewer(dt_action_t *action)
+{
+  if(dt_studio_active()) dt_studio_toggle_grid();
+  else dt_action_process("views/darkroom/guide lines/toggle", 0, NULL, NULL, 1.f);
+}
+
+static void _show_browser(dt_action_t *action)
+{
+  if(dt_studio_active()) dt_studio_toggle_panel("right");
+  else dt_action_process("views/darkroom/color assessment", 0, NULL, NULL, 1.f);
+}
+
+static void _selected_forward(dt_action_t *action)
+{
+  dt_studio_navigate(1, FALSE, TRUE, TRUE);
+}
+
+static void _selected_back(dt_action_t *action)
+{
+  dt_studio_navigate(-1, FALSE, TRUE, TRUE);
+}
+
 static void skip_b_key_accel_callback(dt_action_t *action)
 {
-  _dev_jump_image(dt_action_view(action)->data, -1, TRUE);
+  if(!dt_studio_navigate(-1, FALSE, TRUE, FALSE))
+    _dev_jump_image(dt_action_view(action)->data, -1, TRUE);
 }
 
 static void _darkroom_queue_redraw_tree(GtkWidget *widget);
@@ -2687,11 +2753,13 @@ static void _toggle_mask_visibility_callback(dt_action_t *action)
 
 static void _darkroom_undo_callback(dt_action_t *action)
 {
+  if(dt_studio_active() && !dt_studio_can_edit()) return;
   dt_undo_do_undo(darktable.undo, DT_UNDO_DEVELOP);
 }
 
 static void _darkroom_redo_callback(dt_action_t *action)
 {
+  if(dt_studio_active() && !dt_studio_can_edit()) return;
   dt_undo_do_redo(darktable.undo, DT_UNDO_DEVELOP);
 }
 
@@ -2857,6 +2925,9 @@ static float _action_process_move(gpointer target,
 
   if(DT_PERFORM_ACTION(move_size))
   {
+    const int direction = (effect == DT_ACTION_EFFECT_DOWN ? -1 : 1) * (target ? 1 : -1);
+    if(dt_studio_navigate(direction, target == NULL, FALSE, FALSE)) return 0;
+
     // For each cursor press, move fifth of screen by default
     float factor = 0.2f * move_size;
     if(effect == DT_ACTION_EFFECT_DOWN)
@@ -3261,8 +3332,6 @@ void gui_init(dt_view_t *self)
           .toggled_data = dev,
         });
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(dev->color_assessment.button), dev->full.color_assessment);
-    ac = dt_action_widget(dev->color_assessment.button);
-    dt_shortcut_register(ac, 0, 0, GDK_KEY_b, GDK_CONTROL_MASK);
 
     dt_view_manager_module_toolbox_add(darktable.view_manager, dev->color_assessment.button, DT_VIEW_DARKROOM);
     /* add pop-up window */
@@ -3621,8 +3690,6 @@ void gui_init(dt_view_t *self)
           .action_label = N_("toggle"),
           .action_def = &dt_action_def_toggle,
         });
-    ac = dt_action_widget(darktable.view_manager->guides_toggle);
-    dt_shortcut_register(ac, 0, 0, GDK_KEY_g, 0);
     darktable.view_manager->guides_popover =
       dt_guides_popover(self, darktable.view_manager->guides_toggle);
     g_object_ref(darktable.view_manager->guides_popover);
@@ -3703,6 +3770,12 @@ void gui_init(dt_view_t *self)
                      GDK_KEY_space, 0);
   dt_action_register(DT_ACTION(self), N_("image back"), skip_b_key_accel_callback,
                      GDK_KEY_BackSpace, 0);
+  dt_action_register(DT_ACTION(self), N_("show viewer"), _show_viewer, GDK_KEY_g, 0);
+  dt_action_register(DT_ACTION(self), N_("show browser"), _show_browser, GDK_KEY_b, GDK_CONTROL_MASK);
+  dt_action_register(DT_ACTION(self), N_("next selected image"), _selected_forward,
+                     GDK_KEY_Right, GDK_CONTROL_MASK);
+  dt_action_register(DT_ACTION(self), N_("previous selected image"), _selected_back,
+                     GDK_KEY_Left, GDK_CONTROL_MASK);
 
   // cycle overlay colors
   dt_action_register(DT_ACTION(self), N_("cycle overlay colors"),
@@ -4750,6 +4823,12 @@ int button_pressed(dt_view_t *self,
     // already return 1 for 2BUTTON_PRESS when form_visible is set;
     // this is a belt-and-suspenders check for edge cases.
     if(dev->form_visible) return 1;
+    if(dt_studio_active())
+    {
+      dt_dev_zoom_move(&dev->full, dev->full.zoom == DT_ZOOM_FIT ? DT_ZOOM_1 : DT_ZOOM_FIT,
+                       0.f, 0, x, y, FALSE);
+      return 1;
+    }
     return 0;
   }
   if(which == GDK_BUTTON_PRIMARY)

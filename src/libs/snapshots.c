@@ -30,6 +30,7 @@
 #include "gui/accelerators.h"
 #include "gui/gtk.h"
 #include "gui/draw.h"
+#include "gui/studio.h"
 #include "libs/lib.h"
 #include "libs/lib_api.h"
 
@@ -274,6 +275,122 @@ static inline gboolean _get_rotation_area(dt_lib_module_t *self,
 }
 
 /* expose snapshot over center viewport */
+static gboolean _full_before(const dt_lib_snapshots_t *d)
+{
+  return dt_studio_active() && d->selected == MAX_SNAPSHOT && !d->sidebyside
+         && dt_conf_get_bool("ui_last/develop_before_full");
+}
+
+static void _image_bounds(int width, int height, GdkRectangle *visible)
+{
+  dt_dev_viewport_t *port = &darktable.develop->full;
+  int w, h, closeup;
+  dt_dev_zoom_t zoom;
+  float x = 0, y = 0;
+  dt_dev_get_processed_size(port, &w, &h);
+  dt_dev_get_viewport_params(port, &zoom, &closeup, &x, &y);
+  const float scale = dt_dev_get_zoom_scale(port, zoom, 1 << closeup, FALSE);
+  // intersect the panned image with the viewer just as _paint_surface does
+  const int left = ceil(MAX(-.5 * port->width, (-.5 - x) * w * scale));
+  const int top = ceil(MAX(-.5 * port->height, (-.5 - y) * h * scale));
+  const int right = floor(MIN(.5 * port->width, (.5 - x) * w * scale));
+  const int bottom = floor(MIN(.5 * port->height, (.5 - y) * h * scale));
+  *visible = (GdkRectangle){ width / 2 + left, height / 2 + top, right - left, bottom - top };
+}
+
+static void _compare_caption(cairo_t *cr, GdkRectangle rect, gboolean before)
+{
+  const float pad = DT_PIXEL_APPLY_DPI(8);
+  PangoLayout *layout = pango_cairo_create_layout(cr);
+  PangoFontDescription *font = dt_gui_get_font();
+  pango_font_description_set_weight(font, PANGO_WEIGHT_SEMIBOLD);
+  pango_font_description_set_absolute_size(font, DT_PIXEL_APPLY_DPI(12) * PANGO_SCALE);
+  pango_layout_set_font_description(layout, font);
+  gchar *caption = g_utf8_strup(before ? _("before") : _("after"), -1);
+  pango_layout_set_text(layout, caption, -1);
+  g_free(caption);
+  int w, h;
+  pango_layout_get_pixel_size(layout, &w, &h);
+  if(rect.width > w + 4 * pad && rect.height > h + 3 * pad)
+  {
+    const int x = rect.x + (rect.width - w) / 2;
+    const int y = rect.y + 2 * pad;
+    cairo_save(cr);
+    cairo_set_source_rgba(cr, .07, .07, .07, .75);
+    dt_gui_draw_rounded_rectangle(cr, w + 2 * pad, h + pad, x - pad, y - pad / 2);
+    cairo_set_source_rgb(cr, .95, .95, .95);
+    cairo_move_to(cr, x, y);
+    pango_cairo_show_layout(cr, layout);
+    cairo_restore(cr);
+  }
+  pango_font_description_free(font);
+  g_object_unref(layout);
+}
+
+static void _compare_overlay(cairo_t *cr, dt_lib_snapshots_t *d, const int width, const int height,
+                             const gboolean before)
+{
+  GdkRectangle first;
+  _image_bounds(width, height, &first);
+  if(first.width < 1 || first.height < 1) return;
+  if(d->sidebyside || d->original_held || _full_before(d))
+  {
+    _compare_caption(cr, first, before);
+    return;
+  }
+
+  GdkRectangle second = first;
+  const int start = d->vertical ? first.x : first.y;
+  const int end = start + (d->vertical ? first.width : first.height);
+  const int pos = CLAMP((int)round(d->vertical ? width * d->vp_xpointer : height * d->vp_ypointer),
+                        start, end);
+  const int top = d->vertical ? first.y : first.x;
+  const int span = d->vertical ? first.height : first.width;
+  if(d->vertical)
+  {
+    first.width = pos - start;
+    second.x = pos;
+    second.width = end - pos;
+  }
+  else
+  {
+    first.height = pos - start;
+    second.y = pos;
+    second.height = end - pos;
+  }
+  _compare_caption(cr, first, !d->inverted);
+  _compare_caption(cr, second, d->inverted);
+
+  cairo_save(cr);
+  if(!d->vertical)
+  {
+    cairo_matrix_t swap = { 0., 1., 1., 0., 0., 0. };
+    cairo_transform(cr, &swap);
+  }
+  cairo_set_source_rgba(cr, 0., 0., 0., .35);
+  cairo_rectangle(cr, pos - 2., top, 4., span);
+  cairo_fill(cr);
+  cairo_set_source_rgba(cr, 1., 1., 1., .95);
+  cairo_rectangle(cr, pos - 1., top, 2., span);
+  cairo_fill(cr);
+  cairo_translate(cr, pos, top + span / 2);
+  cairo_scale(cr, darktable.gui->dpi_factor, darktable.gui->dpi_factor);
+  cairo_arc(cr, 0, 0, 13, 0, 2 * M_PI);
+  cairo_set_source_rgba(cr, .10, .10, .10, .92);
+  cairo_fill_preserve(cr);
+  cairo_set_source_rgb(cr, 1., 1., 1.);
+  cairo_set_line_width(cr, 1.5);
+  cairo_stroke(cr);
+  for(int side = -1; side <= 1; side += 2)
+  {
+    cairo_move_to(cr, 3 * side, -4);
+    cairo_line_to(cr, 7 * side, 0);
+    cairo_line_to(cr, 3 * side, 4);
+    cairo_stroke(cr);
+  }
+  cairo_restore(cr);
+}
+
 void gui_post_expose(dt_lib_module_t *self,
                      cairo_t *cri,
                      const int32_t width,
@@ -286,7 +403,11 @@ void gui_post_expose(dt_lib_module_t *self,
 
   // this half shows the live edit
   if(!d->original_held && d->sidebyside && (!darktable.gui->drawing_snapshot ^ !d->inverted))
+  {
+    if(dt_studio_active() && d->selected == MAX_SNAPSHOT)
+      _compare_overlay(cri, d, width, height, FALSE);
     return;
+  }
 
   if(d->original_held || d->selected >= 0)
   {
@@ -337,13 +458,14 @@ void gui_post_expose(dt_lib_module_t *self,
       d->expose_again_timeout_id = g_timeout_add(150, _snap_expose_again, d);
     }
 
-    if(d->original_held)
+    if(d->original_held || _full_before(d))
     {
       if(snap->frame)
       {
         dt_gui_gtk_set_source_rgb(cri, DT_GUI_COLOR_DARKROOM_BG);
         cairo_paint(cri);
         dt_view_paint_surface(cri, width, height, &dev->full, DT_WINDOW_MAIN, snap->frame);
+        if(dt_studio_active()) _compare_overlay(cri, d, width, height, TRUE);
       }
       return;
     }
@@ -386,6 +508,13 @@ void gui_post_expose(dt_lib_module_t *self,
       dt_view_paint_surface(cri, width, height, &dev->full, DT_WINDOW_MAIN, snap->frame);
 
     cairo_restore(cri);
+
+    if(dt_studio_active() && d->selected == MAX_SNAPSHOT)
+    {
+      if(snap->frame) _compare_overlay(cri, d, width, height, TRUE);
+      d->on_going = FALSE;
+      return;
+    }
 
     // draw the split line using the selected overlay color
     dt_draw_set_color_overlay(cri, TRUE, 0.7);
@@ -466,6 +595,16 @@ static gboolean _near_split_line(const dt_lib_snapshots_t *d,
                                  const double x,
                                  const double y)
 {
+  if(dt_studio_active() && d->selected == MAX_SNAPSHOT)
+  {
+    if(_full_before(d) || d->original_held) return FALSE;
+    GdkRectangle rect;
+    _image_bounds(d->vp_width, d->vp_height, &rect);
+    const int start = d->vertical ? rect.x : rect.y;
+    const int end = start + (d->vertical ? rect.width : rect.height);
+    const double line = d->vertical ? d->vp_xpointer * d->vp_width : d->vp_ypointer * d->vp_height;
+    return fabs((d->vertical ? x : y) - CLAMP(line, start, end)) <= DT_PIXEL_APPLY_DPI(14);
+  }
   const double tol = DT_PIXEL_APPLY_DPI(8);
   const double line = d->vertical ? d->vp_xpointer * d->vp_width
                                   : d->vp_ypointer * d->vp_height;
@@ -478,6 +617,7 @@ static gboolean _on_split_control(dt_lib_module_t *self,
 {
   const dt_lib_snapshots_t *d = self->data;
   if(_near_split_line(d, x, y)) return TRUE;
+  if(dt_studio_active() && d->selected == MAX_SNAPSHOT) return FALSE;
   return _get_rotation_area(self, x, y, NULL, NULL, NULL);
 }
 
@@ -647,7 +787,8 @@ int button_pressed(struct dt_lib_module_t *self,
 
     /* do the split rotating */
     const double hhs = HANDLE_SIZE * 0.5;
-    if(((d->vertical
+    const gboolean slider = dt_studio_active() && d->selected == MAX_SNAPSHOT;
+    if(!slider && (((d->vertical
          && xp > d->vp_xpointer - hhs
          && xp < d->vp_xpointer + hhs)
         && yp > 0.5 - hhs && yp < 0.5 + hhs)
@@ -658,7 +799,7 @@ int button_pressed(struct dt_lib_module_t *self,
         || (d->vp_xrotate > xp - hhs
             && d->vp_xrotate <= xp + hhs
             && d->vp_yrotate > yp - hhs
-            && d->vp_yrotate <= yp + hhs))
+            && d->vp_yrotate <= yp + hhs)))
     {
       /* let's rotate */
       _lib_snapshot_rotation_cnt++;
@@ -735,7 +876,7 @@ int mouse_moved(dt_lib_module_t *self,
   // nothing to move unless the split is being dragged
   if(d->selected >= 0 && (d->sidebyside || !d->dragging))
   {
-    if(!d->sidebyside
+    if(!d->sidebyside && !(dt_studio_active() && d->selected == MAX_SNAPSHOT)
        && _get_rotation_area(self, x, y, NULL, NULL, NULL) != d->rotsym_lightup)
       dt_control_queue_redraw_center();
     return 0;

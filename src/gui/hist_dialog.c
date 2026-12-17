@@ -18,6 +18,7 @@
 
 #include "common/darktable.h"
 #include "common/history.h"
+#include "common/image.h"
 #include "common/styles.h"
 #include "control/control.h"
 #include "develop/imageop.h"
@@ -25,6 +26,7 @@
 #include "gui/hist_dialog.h"
 #include "gui/styles.h"
 #include "gui/draw.h"
+#include "gui/studio_private.h"
 
 #ifdef GDK_WINDOWING_QUARTZ
 #include "osx/osx.h"
@@ -198,6 +200,49 @@ void tree_on_row_activated(GtkTreeView       *treeview,
   }
 }
 
+static void _clipboard_advanced(GtkExpander *options, GParamSpec *spec, GtkTreeView *list)
+{
+  const gboolean open = gtk_expander_get_expanded(options);
+  gtk_tree_view_set_headers_visible(list, open);
+  gtk_tree_view_column_set_visible(gtk_tree_view_get_column(list, 1), open);
+  gtk_tree_view_column_set_visible(gtk_tree_view_get_column(list, 2), open);
+  GtkDialog *dialog = GTK_DIALOG(gtk_widget_get_ancestor(GTK_WIDGET(list), GTK_TYPE_DIALOG));
+  GtkWidget *overwrite = gtk_dialog_get_widget_for_response(dialog, GTK_RESPONSE_APPLY);
+  if(overwrite) gtk_widget_set_visible(overwrite, open);
+}
+
+static void _clipboard_title(GtkDialog *dialog, const dt_imgid_t source, const gboolean copy)
+{
+  gtk_widget_set_name(GTK_WIDGET(dialog), "studio-clipboard");
+  gtk_window_set_default_size(GTK_WINDOW(dialog), DT_PIXEL_APPLY_DPI(396), DT_PIXEL_APPLY_DPI(416));
+  GtkWidget *ok = gtk_dialog_get_widget_for_response(dialog, GTK_RESPONSE_OK);
+  gtk_button_set_label(GTK_BUTTON(ok), copy ? _("_copy") : _("_apply"));
+  gtk_widget_set_name(ok, "studio-clipboard-ok");
+  gtk_dialog_set_default_response(dialog, GTK_RESPONSE_OK);
+
+  gchar *title = dt_studio_title(_("adjustments clipboard"));
+  GtkWidget *heading = dt_studio_label(title, "ds-heading", 0.);
+  g_free(title);
+  gchar *name = dt_image_get_filename(source);
+  gchar *text = NULL;
+  if(copy)
+    text = g_strdup_printf(_("copy from %s"), name);
+  else
+  {
+    GList *targets = g_list_remove(dt_studio_targets(), GINT_TO_POINTER(source));
+    const int n = g_list_length(targets);
+    text = g_strdup_printf(ngettext("apply from %s to %d image", "apply from %s to %d images", n), name, n);
+    g_list_free(targets);
+  }
+  gchar *caption = dt_studio_title(text);
+  GtkWidget *scope = dt_studio_label(caption, "ds-output-name", 0.);
+  gtk_label_set_ellipsize(GTK_LABEL(scope), PANGO_ELLIPSIZE_MIDDLE);
+  dt_gui_dialog_add(dialog, heading, scope);
+  g_free(caption);
+  g_free(text);
+  g_free(name);
+}
+
 int dt_gui_hist_dialog_new(dt_history_copy_item_t *d,
                            const dt_imgid_t imgid,
                            const gboolean iscopy)
@@ -235,8 +280,14 @@ int dt_gui_hist_dialog_new(dt_history_copy_item_t *d,
         NULL));
   }
 
-  dt_gui_dialog_add_help(dialog, "copy_history");
-  dt_gui_dialog_restore_size(dialog, "copy_history");
+  const gboolean studio = dt_studio_active();
+  if(studio)
+    _clipboard_title(dialog, imgid, iscopy);
+  else
+  {
+    dt_gui_dialog_add_help(dialog, "copy_history");
+    dt_gui_dialog_restore_size(dialog, "copy_history");
+  }
 
 #ifdef GDK_WINDOWING_QUARTZ
   dt_osx_disallow_fullscreen(GTK_WIDGET(dialog));
@@ -361,11 +412,25 @@ int dt_gui_hist_dialog_new(dt_history_copy_item_t *d,
 
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(iop_order), d->copy_iop_order);
   g_signal_connect(iop_order, "toggled", G_CALLBACK(_gui_hist_iop_order_toggled), d);
-  dt_gui_dialog_add(GTK_DIALOG(dialog), iop_order);
+  GtkWidget *options = NULL;
+  if(studio)
+  {
+    gtk_widget_set_name(GTK_WIDGET(d->items), "studio-adjustments");
+    gtk_tree_view_column_set_expand(gtk_tree_view_get_column(d->items, 3), TRUE);
+    gtk_tree_view_set_enable_search(d->items, FALSE);
+    gchar *title = dt_studio_title(_("advanced options"));
+    options = gtk_expander_new(title);
+    g_free(title);
+    gtk_container_add(GTK_CONTAINER(options), iop_order);
+    dt_gui_dialog_add(dialog, options);
+    g_signal_connect(options, "notify::expanded", G_CALLBACK(_clipboard_advanced), d->items);
+  }
+  else dt_gui_dialog_add(GTK_DIALOG(dialog), iop_order);
 
   g_signal_connect(dialog, "response", G_CALLBACK(_gui_hist_copy_response), d);
 
   gtk_widget_show_all(GTK_WIDGET(dialog));
+  if(studio) _clipboard_advanced(GTK_EXPANDER(options), NULL, d->items);
 
   int res = GTK_RESPONSE_CANCEL;
 

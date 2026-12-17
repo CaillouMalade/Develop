@@ -49,6 +49,7 @@
 
 #include "gui/gtk.h"
 #include "gui/hist_dialog.h"
+#include "gui/studio.h"
 
 #include <gio/gio.h>
 #include <glib.h>
@@ -124,6 +125,7 @@ typedef struct dt_control_image_enumerator_t
   int flag;
   gpointer data;
   gboolean blocking;
+  gboolean finish_paste;
 } dt_control_image_enumerator_t;
 
 typedef struct _images_job_data_t
@@ -275,6 +277,19 @@ static void _control_image_enumerator_cleanup(void *p)
 
   g_list_free(params->index);
   params->index = NULL;
+
+  // the foreground job owns the undo group until the paste finishes,
+  // including cancellation before the runner starts
+  if(params->finish_paste)
+  {
+    if(params->data)
+    {
+      _images_job_data_t *paste = params->data;
+      g_list_free(paste->imgs);
+      g_free(paste);
+    }
+    dt_undo_end_group(darktable.undo);
+  }
 
   // we cannot free params->data as this is either a Glist * or an
   // allocated struct (_images_job_data_t). It is the responsibility
@@ -2553,6 +2568,7 @@ static void _add_history_job_data(const char *title,
                   GINT_TO_POINTER(darktable.develop->image_storage.id))
     : NULL;
 
+  const gboolean combine = link && execute == _control_paste_history_job_run && dt_studio_active();
   if(link)
   {
     // remove the image in darkroom center view from the list of
@@ -2563,29 +2579,48 @@ static void _add_history_job_data(const char *title,
 
     images_job_data->imgs = g_list_remove_link(images_job_data->imgs, link);
 
-    dt_control_add_job(DT_JOB_QUEUE_SYNCHRONOUS,
-                       _control_generic_images_job_create(execute, title, 0,
-                                                          (gpointer)d,
-                                                          PROGRESS_BLOCKING, FALSE));
+    dt_job_t *current = _control_generic_images_job_create(execute, title, 0, d, PROGRESS_BLOCKING, FALSE);
+    if(!current)
+    {
+      g_list_free(d->imgs);
+      g_list_free(d->styles);
+      g_free(d);
+      g_list_free(images_job_data->imgs);
+      g_list_free(images_job_data->styles);
+      g_free(images_job_data);
+      return;
+    }
+    if(combine)
+    {
+      // applying once must undo the viewer's in-memory edit and every
+      // selected image's database snapshot in the same step
+      dt_undo_start_group(darktable.undo, DT_UNDO_HISTORY);
+      dt_dev_undo_start_record(darktable.develop);
+    }
+    dt_control_add_job(DT_JOB_QUEUE_SYNCHRONOUS, current);
+    if(combine) dt_dev_undo_end_record(darktable.develop);
   }
   // if there are any images left in the list after removing the
   // darkroom image, process them asynchronously but block user
   // interactions other than cancellation
   if(images_job_data->imgs)
   {
-    dt_control_add_job(DT_JOB_QUEUE_USER_FG,
-                       _control_generic_images_job_create(execute, title, 0,
-                                                          (gpointer)images_job_data,
-                                                          PROGRESS_BLOCKING, FALSE));
+    dt_job_t *others = _control_generic_images_job_create(execute, title, 0, images_job_data,
+                                                          PROGRESS_BLOCKING, FALSE);
+    if(others)
+    {
+      dt_control_image_enumerator_t *params = dt_control_job_get_params(others);
+      params->finish_paste = combine;
+      dt_control_add_job(DT_JOB_QUEUE_USER_FG, others);
+      return;
+    }
+    dt_control_log(_("could not queue the remaining images"));
   }
-  else
-  {
-    // nothing left for a job either. the strings behind styles belong to
-    // the job above, which shallow-copied them
-    g_list_free(images_job_data->imgs);
-    g_list_free(images_job_data->styles);
-    g_free(images_job_data);
-  }
+  if(combine) dt_undo_end_group(darktable.undo);
+  // the strings behind styles belong to the job above, which shallow-copied them
+  g_list_free(images_job_data->imgs);
+  g_list_free(images_job_data->styles);
+  g_free(images_job_data);
 }
 
 void dt_control_paste_history(GList *imgs)
@@ -3280,7 +3315,9 @@ static int32_t _control_import_job_run(dt_job_t *job)
   if(folders) g_hash_table_unref(folders);
 
   const guint failed = attempted - cntr - skipped;
-  if(data->session)
+  if(total == cntr && cntr)
+    dt_control_log(ngettext("%u image imported", "%u images imported", cntr), cntr);
+  else if(data->session)
     dt_control_log(_("verified and imported %u, duplicates %u, failed %u, not attempted %u"),
                    cntr, skipped, failed, total - attempted);
   else

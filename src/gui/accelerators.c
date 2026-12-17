@@ -26,6 +26,7 @@
 #include "control/control.h"
 #include "gui/gtk.h"
 #include "gui/presets.h"
+#include "gui/studio.h"
 #include "dtgtk/expander.h"
 #include "bauhaus/bauhaus.h"
 #include "develop/masks.h"
@@ -1469,6 +1470,9 @@ static dt_view_type_flags_t _find_views(dt_action_t *action)
   case DT_ACTION_TYPE_LIB:;
     dt_lib_module_t *lib = (dt_lib_module_t *)owner;
     vws = lib->views(lib);
+    // the two preview zoom bindings share keys with darkroom zoom
+    if(!g_strcmp0(owner->id, "albums") && !g_strcmp0(action->id, "inspect"))
+      vws &= ~DT_VIEW_DARKROOM;
     break;
   case DT_ACTION_TYPE_BLEND:
     vws = DT_VIEW_DARKROOM;
@@ -2782,7 +2786,8 @@ static void _shortcuts_save(const gchar *shortcuts_file, const dt_input_device_t
 static void _shortcuts_load(const gchar *shortcuts_file,
                             const dt_input_device_t file_dev,
                             const dt_input_device_t load_dev,
-                            const gboolean clear);
+                            const gboolean clear,
+                            const gboolean upgrade);
 
 static void _fallbacks_toggled(GtkToggleButton *button, gpointer data)
 {
@@ -3054,7 +3059,7 @@ static void _import_clicked(GtkButton *button, gpointer user_data)
       };
     }
 
-    _shortcuts_load(filename, from_id, to_id, wipe && from_id == DT_ALL_DEVICES);
+    _shortcuts_load(filename, from_id, to_id, wipe && from_id == DT_ALL_DEVICES, FALSE);
 
     g_free(filename);
     dt_conf_set_folder_from_file_chooser("ui_last/import_path", GTK_FILE_CHOOSER(chooser));
@@ -3605,7 +3610,8 @@ static gboolean _find_combo_effect(const gchar **effects,
 static void _shortcuts_load(const gchar *shortcuts_file,
                             dt_input_device_t file_dev,
                             const dt_input_device_t load_dev,
-                            const gboolean clear)
+                            const gboolean clear,
+                            const gboolean upgrade)
 {
   // start with an empty shortcuts collection
   if(clear && darktable.control->shortcuts)
@@ -3628,6 +3634,20 @@ static void _shortcuts_load(const gchar *shortcuts_file,
       if(read > 0)
       {
         line[strcspn(line, "\r\n")] = '\0';
+
+        // preview profiles serialized every default. Only move these exact bindings,
+        // including a user's choice to disable them, on the first normal startup
+        if(upgrade)
+        {
+          if(!strcmp(line, "g=views/darkroom/guide lines/toggle"))
+            continue;
+          if(!strcmp(line, "b;ctrl=views/darkroom/color assessment"))
+            continue;
+          if(!strcmp(line, "g=disabled;views/darkroom/guide lines/toggle"))
+            g_strlcpy(line, "g=disabled;views/darkroom/show viewer", sizeof(line));
+          if(!strcmp(line, "b;ctrl=disabled;views/darkroom/color assessment"))
+            g_strlcpy(line, "b;ctrl=disabled;views/darkroom/show browser", sizeof(line));
+        }
 
         char *act_start = strchr(line, '=');
         if(!act_start)
@@ -3878,7 +3898,8 @@ void dt_shortcuts_load(const gchar *ext,
   if(!g_file_test(shortcuts_file, G_FILE_TEST_EXISTS))
     return;
 
-  _shortcuts_load(shortcuts_file, DT_ALL_DEVICES, DT_ALL_DEVICES, clear);
+  const gboolean upgrade = !ext && !clear && dt_conf_get_int("ui_last/develop_shortcuts_version") < 1;
+  _shortcuts_load(shortcuts_file, DT_ALL_DEVICES, DT_ALL_DEVICES, clear, upgrade);
 }
 
 void dt_shortcuts_reinitialise(dt_action_t *action)
@@ -4172,6 +4193,12 @@ static float _process_action(dt_action_t *action,
   dt_action_t *owner = action;
   while(owner && owner->type >= DT_ACTION_TYPE_SECTION)
     owner = owner->owner;
+
+  // a module shortcut can arrive between a browser click and the image load
+  if(fb_log && DT_PERFORM_ACTION(move_size) && owner
+     && (owner->type == DT_ACTION_TYPE_IOP || owner->type == DT_ACTION_TYPE_BLEND)
+     && dt_studio_active() && !dt_studio_can_edit())
+    return return_value;
 
   gpointer action_target = action->type == DT_ACTION_TYPE_LIB ? action : action->target;
 
@@ -5736,12 +5763,16 @@ void dt_action_widget_toast(dt_action_t *action,
 {
   if(!DT_IN_GUI_UPDATE())
   {
+    if(!action) action = dt_action_widget(widget);
+    // the viewer bar already shows the live zoom, keep the image unobstructed
+    if(dt_studio_active() && action && action->owner && action->owner->type == DT_ACTION_TYPE_VIEW
+       && !g_strcmp0(action->id, "zoom"))
+      return;
+
     va_list ap;
     va_start(ap, msg);
     char *text = g_strdup_vprintf(msg, ap);
 
-    if(!action)
-      action = dt_action_widget(widget);
     if(action)
     {
       gchar *instance_name = "";

@@ -27,6 +27,7 @@
 #include "develop/develop.h"
 #include "dtgtk/drawingarea.h"
 #include "gui/accelerators.h"
+#include "gui/cull.h"
 #include "gui/gtk.h"
 #include "develop/frame.h"
 #include "libs/lib.h"
@@ -505,6 +506,9 @@ static void _zoom_changed(GtkWidget *widget, gpointer user_data)
   int val = dt_bauhaus_combobox_get(widget);
   if(val == -1 && 1 != sscanf(dt_bauhaus_combobox_get_text(widget), "%d", &val))
     return;
+
+  // in cull the zoom shortcuts inspect the pair, leaving the editor at its current scale
+  if(dt_cull_inspect(val < 4 ? 0 : val == 4 ? 1 : 2)) return;
 
   dt_develop_t *dev = darktable.develop;
   if(!dev) return;

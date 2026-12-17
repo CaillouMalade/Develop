@@ -306,6 +306,9 @@ void gui_init(dt_imageio_module_storage_t *self)
                                                  "use a unique filename for a new copy and its XMP"));
 
   self->widget = dt_gui_vbox(dt_gui_hbox(d->entry, widget), d->onsave_action);
+  g_object_set_data(G_OBJECT(self->widget), "develop-path", d->entry);
+  g_object_set_data(G_OBJECT(self->widget), "develop-folder", widget);
+  g_object_set_data(G_OBJECT(self->widget), "develop-conflict", d->onsave_action);
 }
 
 void gui_cleanup(dt_imageio_module_storage_t *self)

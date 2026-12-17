@@ -4100,6 +4100,48 @@
     <longdescription/>
   </dtconfig>
   <dtconfig common="yes">
+    <name>ui_last/develop_scope</name>
+    <type>string</type>
+    <default>histogram</default>
+    <shortdescription>Develop scope</shortdescription>
+    <longdescription>remember the scope separately from the full workspace</longdescription>
+  </dtconfig>
+  <dtconfig common="yes">
+    <name>ui_last/develop_sections_v1</name>
+    <type>string</type>
+    <default></default>
+    <shortdescription>Develop tool sections</shortdescription>
+    <longdescription>section order, visibility and pinned state in the Develop workspace</longdescription>
+  </dtconfig>
+  <dtconfig common="yes">
+    <name>ui_last/develop_before_full</name>
+    <type>bool</type>
+    <default>false</default>
+    <shortdescription>show the full original when comparing</shortdescription>
+    <longdescription>remember full or split before and after comparison in the Develop workspace</longdescription>
+  </dtconfig>
+  <dtconfig common="yes">
+    <name>ui_last/develop_browser_layout</name>
+    <type>string</type>
+    <default>auto</default>
+    <shortdescription>browser placement</shortdescription>
+    <longdescription>choose a right browser, bottom filmstrip or automatic placement beside the viewer</longdescription>
+  </dtconfig>
+  <dtconfig common="yes">
+    <name>ui_last/develop_shortcuts_version</name>
+    <type>int</type>
+    <default>0</default>
+    <shortdescription>workspace shortcut version</shortdescription>
+    <longdescription>remember which preview defaults have been updated</longdescription>
+  </dtconfig>
+  <dtconfig common="yes">
+    <name>ui_last/develop_workspace</name>
+    <type>bool</type>
+    <default>true</default>
+    <shortdescription>use the Develop workspace</shortdescription>
+    <longdescription>show the browser, viewer and tools together</longdescription>
+  </dtconfig>
+  <dtconfig common="yes">
     <name>ui_last/theme</name>
     <type>string</type>
     <default>develop</default>

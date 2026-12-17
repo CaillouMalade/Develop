@@ -26,6 +26,7 @@
 #include "dtgtk/button.h"
 #include "gui/gtk.h"
 #include "gui/guides.h"
+#include "gui/studio_private.h"
 
 #define DEFAULT_GUIDE_NAME "rules of thirds"
 
@@ -908,6 +909,8 @@ void dt_guides_draw(cairo_t *cr,
   const double dashes = DT_PIXEL_APPLY_DPI(5.0) / zoom_scale;
 
   dt_iop_module_t *module = dt_dev_gui_module();
+  if(module && dt_studio_tool_active(module) && !strcmp(module->op, "crop"))
+    dt_studio_crop_handles(cr, left, top, width, height, zoom_scale);
 
   // first, we check if we need to show the guides or not
   gchar *key = _conf_get_path("global", "show", NULL);

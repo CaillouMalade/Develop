@@ -180,7 +180,9 @@ def verify(app):
         if not os.access(contents / "MacOS" / name, os.X_OK):
             raise RuntimeError(f"missing executable {name}")
     for name in ("LICENSE", "AUTHORS", "Icons.icns", "lib/darktable/libdarktable.dylib",
-                 "share/darktable/themes/develop.css", "share/darktable/pixmaps/develop.svg",
+                 "share/darktable/themes/develop.css", "share/darktable/themes/chunk-studio.css",
+                 "share/darktable/themes/darktable.css", "share/darktable/themes/chunk-fonts.css",
+                 "share/darktable/pixmaps/develop.svg", "share/darktable/pixmaps/develop-wordmark.svg",
                  "share/darktable/ai_models.json", "share/darktable/ort_gpu.json",
                  "share/darktable/darktablerc", "etc/gtk-3.0/gtk.immodules", "etc/gtk-3.0/loaders.cache"):
         path = resources / name

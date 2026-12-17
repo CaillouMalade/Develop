@@ -10,6 +10,7 @@
 #include "dtgtk/button.h"
 #include "gui/accelerators.h"
 #include "gui/gtk.h"
+#include "gui/studio.h"
 #include "libs/lib.h"
 #include "libs/lib_api.h"
 
@@ -56,7 +57,8 @@ static void _tool(GtkWidget *widget, const gchar *op)
 {
   dt_iop_module_t *module = dt_iop_get_module(op);
   if(!module || dt_iop_is_hidden(module)) return;
-  _focus(module);
+  if(dt_studio_active()) dt_studio_toggle_tool(module);
+  else _focus(module);
   if(!strcmp(op, "retouch"))
     dt_action_process("iop/retouch/tools/activate healing tool", 0, NULL, NULL, 1.0f);
 }
@@ -84,10 +86,12 @@ static void _local(GtkWidget *widget, dt_lib_module_t *self)
   // base exposure would remove its correction from the rest of the frame
   dt_iop_module_t *base = dt_iop_get_module(local_tools[index].op);
   if(!base || dt_iop_is_hidden(base) || !base->blend_data) return;
+  if(dt_studio_active()) dt_studio_drawer_close();
   _focus(base);
   dt_iop_module_t *module = dt_iop_gui_duplicate(base, FALSE);
   if(!module) return;
-  _focus(module);
+  if(dt_studio_active()) dt_studio_toggle_tool(module);
+  else _focus(module);
   dt_iop_gui_blend_masks_panel_show();
   dt_control_log(_("choose a mask for the new %s adjustment"), _(local_tools[index].label));
 }

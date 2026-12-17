@@ -34,6 +34,7 @@
 #include "gui/gtk.h"
 #include "gui/draw.h"
 #include "gui/import_metadata.h"
+#include "gui/studio_private.h"
 #include "gui/preferences.h"
 #include "imageio/imageio_common.h"  // for dt_imageio_is_raw_by_extension()
 #include "libs/lib.h"
@@ -143,6 +144,9 @@ typedef struct dt_lib_import_t
   struct
   {
     GtkWidget *dialog;
+    gboolean studio;
+    GtkWidget *stack, *grid, *list, *grid_mode, *list_mode, *size, *source, *accept;
+    gchar *source_path;
     GtkListStore *store;
     GtkWidget *w;
     GtkTreeView *treeview;
@@ -192,7 +196,7 @@ gboolean has_preset_label(dt_lib_module_t *self)
 
 dt_view_type_flags_t views(dt_lib_module_t *self)
 {
-  return DT_VIEW_LIGHTTABLE;
+  return DT_VIEW_LIGHTTABLE | (dt_conf_get_bool("ui_last/develop_workspace") ? DT_VIEW_DARKROOM : 0);
 }
 
 uint32_t container(dt_lib_module_t *self)
@@ -678,11 +682,28 @@ static void _show_all_thumbs(dt_lib_module_t* self)
 static void _import_set_file_list(const gchar *folder,
                                   dt_lib_module_t *self);
 
+typedef struct dt_import_scan_t
+{
+  dt_lib_module_t *self;
+  GCancellable *cancel;
+} dt_import_scan_t;
+
+static void _scan_free(dt_import_scan_t *scan)
+{
+  g_object_unref(scan->cancel);
+  g_free(scan);
+}
+
 static void _import_cancel(dt_lib_module_t *self)
 {
   dt_lib_import_t *d = self->data;
   if(d->cancel_iter)
+  {
     g_cancellable_cancel(d->cancel_iter);
+    g_clear_object(&d->cancel_iter);
+  }
+  g_list_free_full(d->to_be_visited, g_free);
+  d->to_be_visited = NULL;
 
   d->from.nb = 0;
   _update_images_number(self, 0);
@@ -707,31 +728,34 @@ static void _import_add_file_callback(GObject *direnum,
                                       GAsyncResult *result,
                                       gpointer user_data)
 {
-  dt_lib_module_t* self = (dt_lib_module_t *)user_data;
-  dt_lib_import_t *d = self->data;
-
+  dt_import_scan_t *scan = user_data;
   GError *error = NULL;
   GFileEnumerator *dir_files = G_FILE_ENUMERATOR(direnum);
 
   GList *file_list = g_file_enumerator_next_files_finish(dir_files, result, &error);
   GFile* gfolder = g_file_enumerator_get_container(dir_files);
 
-  if(error)
+  // a completed batch can already be queued on the GUI thread when a
+  // different card is selected or the dialog is closed
+  if(error || g_cancellable_is_cancelled(scan->cancel))
   {
     g_file_enumerator_close(dir_files, NULL, NULL);
     g_object_unref(gfolder);
     g_object_unref(direnum);
     g_list_free_full(file_list, g_object_unref);
-    if(error->code != G_IO_ERROR_CANCELLED)
+    if(error && error->code != G_IO_ERROR_CANCELLED)
       dt_print(DT_DEBUG_ALWAYS,
              "[_import_add_file_callback] error: %s", error->message);
-    g_error_free(error);
+    g_clear_error(&error);
+    _scan_free(scan);
     return;
   }
-  else if(file_list == NULL)
+  dt_lib_module_t *self = scan->self;
+  dt_lib_import_t *d = self->data;
+  if(file_list == NULL)
   {
     // Done listing on this iterator
-
+    _scan_free(scan);
     g_object_unref(gfolder);
     g_file_enumerator_close(dir_files, NULL, NULL);
     g_object_unref(direnum);
@@ -744,8 +768,8 @@ static void _import_add_file_callback(GObject *direnum,
     {
       GList *l = g_list_first(d->to_be_visited);
       char *dirname = (char *)l->data;
-      d->to_be_visited = g_list_remove_link(d->to_be_visited, l);
-      _import_set_file_list(dirname, user_data);
+      d->to_be_visited = g_list_delete_link(d->to_be_visited, l);
+      _import_set_file_list(dirname, self);
       g_free(dirname);
     }
     else
@@ -768,7 +792,9 @@ static void _import_add_file_callback(GObject *direnum,
       _update_images_number(self, count_sel);
 
       gtk_tree_sortable_set_sort_column_id(GTK_TREE_SORTABLE(d->from.store),
-                                           DT_IMPORT_DATETIME, GTK_SORT_ASCENDING);
+                                           d->from.studio ? DT_IMPORT_FILENAME : DT_IMPORT_DATETIME,
+                                           GTK_SORT_ASCENDING);
+      if(d->from.studio) gtk_widget_queue_draw(d->from.grid);
     }
 
     return;
@@ -889,32 +915,32 @@ static void _import_enum_callback(GObject* source_object,
                                   GAsyncResult* res,
                                   gpointer user_data)
 {
-  dt_lib_module_t* self = (dt_lib_module_t *)user_data;
-  dt_lib_import_t *d = self->data;
-
+  dt_import_scan_t *scan = user_data;
   GError *error = NULL;
   GFile *file = G_FILE (source_object);
   GFileEnumerator *dir_files = g_file_enumerate_children_finish(file, res, &error);
 
-  if(error)
+  if(error || g_cancellable_is_cancelled(scan->cancel))
   {
-    if(error->code != G_IO_ERROR_CANCELLED)
+    if(error && error->code != G_IO_ERROR_CANCELLED)
     {
       dt_print(DT_DEBUG_ALWAYS,
                "[_import_enum_callback] unable to create iterator,"
                " code: %d, error: %s\n", error->code, error->message);
     }
-    g_error_free(error);
+    g_clear_error(&error);
+    g_clear_object(&dir_files);
+    g_object_unref(file);
+    _scan_free(scan);
     return;
   }
-
 
   g_file_enumerator_next_files_async(dir_files,
                                      FILE_REQUEST_BLOCK,
                                      G_PRIORITY_LOW,
-                                     d->cancel_iter,
+                                     scan->cancel,
                                      _import_add_file_callback,
-                                     self);
+                                     scan);
 }
 
 static void _import_set_file_list(const gchar *folder,
@@ -923,7 +949,9 @@ static void _import_set_file_list(const gchar *folder,
   dt_lib_import_t *d = self->data;
 
   GFile *gfolder = g_file_new_for_path(folder);
-
+  dt_import_scan_t *scan = g_new(dt_import_scan_t, 1);
+  scan->self = self;
+  scan->cancel = g_object_ref(d->cancel_iter);
   g_file_enumerate_children_async(gfolder,
                                   G_FILE_ATTRIBUTE_STANDARD_NAME ","
                                   G_FILE_ATTRIBUTE_STANDARD_DISPLAY_NAME ","
@@ -934,7 +962,7 @@ static void _import_set_file_list(const gchar *folder,
                                   G_PRIORITY_LOW,
                                   d->cancel_iter,
                                   _import_enum_callback,
-                                  self);
+                                  scan);
 }
 
 static void _import_set_file_list_start(const gchar *folder,
@@ -977,6 +1005,17 @@ static void _update_images_number(dt_lib_module_t* self,
            ngettext("%d image out of %d selected", "%d images out of %d selected",
                     nb_sel), nb_sel, d->from.nb);
   gtk_label_set_text(GTK_LABEL(label), text);
+  if(d->from.studio)
+  {
+    gchar *caption = d->import_case == DT_IMPORT_COPY
+      ? g_strdup_printf(ngettext("import %u image", "import %u images", nb_sel), nb_sel)
+      : g_strdup_printf(ngettext("add %u image", "add %u images", nb_sel), nb_sel);
+    gchar *title = dt_studio_title(caption);
+    gtk_button_set_label(GTK_BUTTON(d->from.accept), title);
+    g_free(title);
+    g_free(caption);
+    if(d->from.grid) gtk_widget_queue_draw(d->from.grid);
+  }
 }
 
 static void _import_from_selection_changed(GtkTreeSelection *selection,
@@ -1013,6 +1052,11 @@ static gboolean _update_files_list(dt_lib_module_t *self)
   dt_lib_import_t *d = self->data;
   // clear parallel thumb refresh
   d->from.event = 0;
+  if(d->from.studio)
+  {
+    _update_images_number(self, 0);
+    _import_active(self, FALSE, 0);
+  }
   GtkTreeModel *model = GTK_TREE_MODEL(d->from.store);
   g_object_ref(model);
   gtk_tree_view_set_model(d->from.treeview, NULL);
@@ -1031,8 +1075,9 @@ static gboolean _update_files_list(dt_lib_module_t *self)
   else
 #endif
   {
-    char *folder = dt_conf_get_path("ui_last/import_last_directory");
-    if(folder[0])
+    char *folder = d->from.studio ? g_strdup(d->from.source_path)
+                                   : dt_conf_get_path("ui_last/import_last_directory");
+    if(folder && folder[0])
       _import_set_file_list_start(folder, self);
     g_free(folder);
   }
@@ -1864,7 +1909,8 @@ static void _set_files_list(GtkWidget *rbox, dt_lib_module_t* self)
   // Create the treview with list model data store
   d->from.treeview = GTK_TREE_VIEW(gtk_tree_view_new());
   d->from.w = dt_gui_scroll_wrap(GTK_WIDGET(d->from.treeview));
-  gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(d->from.w), GTK_POLICY_NEVER,
+  gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(d->from.w),
+                                 d->from.studio ? GTK_POLICY_AUTOMATIC : GTK_POLICY_NEVER,
                                  GTK_POLICY_ALWAYS);
 
   GtkCellRenderer *renderer = gtk_cell_renderer_text_new();
@@ -1885,7 +1931,7 @@ static void _set_files_list(GtkWidget *rbox, dt_lib_module_t* self)
 
   gtk_tree_view_column_set_expand(column, TRUE);
   gtk_tree_view_column_set_resizable(column, TRUE);
-  gtk_tree_view_column_set_min_width(column, DT_PIXEL_APPLY_DPI(200));
+  gtk_tree_view_column_set_min_width(column, DT_PIXEL_APPLY_DPI(d->from.studio ? 108 : 200));
   g_object_set(renderer, "ellipsize", PANGO_ELLIPSIZE_MIDDLE, NULL);
   gtk_tree_view_column_set_sort_column_id(column, DT_IMPORT_FILENAME);
 
@@ -1916,7 +1962,7 @@ static void _set_files_list(GtkWidget *rbox, dt_lib_module_t* self)
   d->from.thumbs = button;
   gtk_tree_view_column_set_alignment(column, 0.5);
   gtk_tree_view_column_set_clickable(column, TRUE);
-  gtk_tree_view_column_set_min_width(column, DT_PIXEL_APPLY_DPI(128));
+  gtk_tree_view_column_set_min_width(column, DT_PIXEL_APPLY_DPI(d->from.studio ? 32 : 128));
   d->from.pixcol = column;
   dt_gui_connect_click(d->from.treeview, _files_button_press_cb, NULL, self);
 
@@ -2026,6 +2072,210 @@ static void _set_expander_content(GtkWidget *rbox,
   gtk_box_pack_start(GTK_BOX(rbox), GTK_WIDGET(box), FALSE, FALSE, 0);
 }
 
+static GtkWidget *_import_heading(const char *name)
+{
+  gchar *title = dt_studio_title(name);
+  GtkWidget *heading = dt_studio_label(title, "ds-heading", 0.);
+  g_free(title);
+  return heading;
+}
+
+static void _folder_name(GtkWidget *button, const char *path)
+{
+  gchar *name = path && *path ? g_path_get_basename(path) : dt_studio_title(_("choose folder..."));
+  GtkWidget *label = gtk_bin_get_child(GTK_BIN(button));
+  gtk_label_set_text(GTK_LABEL(label), name);
+  gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_MIDDLE);
+  gtk_widget_set_tooltip_text(button, path && *path ? path : _("choose folder..."));
+  g_free(name);
+}
+
+static void _destination_changed(GtkEntry *entry, GtkWidget *button)
+{
+  _folder_name(button, gtk_entry_get_text(entry));
+}
+
+static void _choose_source(GtkButton *button, dt_lib_module_t *self)
+{
+  dt_lib_import_t *d = self->data;
+  GtkFileChooserNative *chooser = gtk_file_chooser_native_new(
+    _("choose a source folder or card"), GTK_WINDOW(d->from.dialog),
+    GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER, _("_open"), _("_cancel"));
+  if(d->from.source_path) gtk_file_chooser_set_current_folder(GTK_FILE_CHOOSER(chooser), d->from.source_path);
+  if(dt_gui_native_dialog_run(GTK_NATIVE_DIALOG(chooser)) == GTK_RESPONSE_ACCEPT)
+  {
+    gchar *path = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(chooser));
+    if(path)
+    {
+      g_free(d->from.source_path);
+      d->from.source_path = path;
+      dt_conf_set_path("ui_last/import_last_directory", path);
+      _folder_name(d->from.source, path);
+      _update_files_list(self);
+    }
+  }
+  g_object_unref(chooser);
+}
+
+static void _import_view(GtkButton *button, dt_lib_module_t *self)
+{
+  dt_lib_import_t *d = self->data;
+  const gboolean grid = GTK_WIDGET(button) == d->from.grid_mode;
+  gtk_stack_set_visible_child(GTK_STACK(d->from.stack), grid ? d->from.grid : d->from.list);
+  dt_studio_mark(d->from.grid_mode, "ds-on", grid);
+  dt_studio_mark(d->from.list_mode, "ds-on", !grid);
+  gtk_widget_set_visible(d->from.size, grid);
+}
+
+static GtkWidget *_import_option(const char *key, GCallback callback, dt_lib_module_t *self)
+{
+  GtkGrid *grid = GTK_GRID(gtk_grid_new());
+  GtkWidget *widget = dt_gui_preferences_bool(grid, key, 0, 0, TRUE);
+  GtkWidget *label = gtk_bin_get_child(GTK_BIN(gtk_grid_get_child_at(grid, 1, 0)));
+  const char *caption = !strcmp(key, "ui_last/import_recursive") ? _("include subfolders")
+                        : !strcmp(key, "ui_last/import_ignore_nonraws") ? _("RAW files only")
+                        : gtk_label_get_text(GTK_LABEL(label));
+  gchar *title = dt_studio_title(caption);
+  gtk_label_set_text(GTK_LABEL(label), title);
+  g_free(title);
+  if(callback) g_signal_connect_data(widget, "toggled", callback, self, NULL, 0);
+  gtk_grid_set_column_spacing(grid, DT_PIXEL_APPLY_DPI(6));
+  dt_gui_add_class(GTK_WIDGET(grid), "ds-import-option");
+  return GTK_WIDGET(grid);
+}
+
+static GtkWidget *_import_destination(dt_lib_module_t *self)
+{
+  dt_lib_import_t *d = self->data;
+  GtkGrid *grid = GTK_GRID(gtk_grid_new());
+  gtk_grid_set_column_spacing(grid, DT_PIXEL_APPLY_DPI(6));
+  gtk_grid_set_row_spacing(grid, DT_PIXEL_APPLY_DPI(5));
+  d->from.patterns = grid;
+  GtkWidget *entry = dt_gui_preferences_string(grid, "session/base_directory_pattern", 0, 0);
+  gtk_entry_set_width_chars(GTK_ENTRY(entry), 8);
+  GtkWidget *choose = dt_studio_text_button("", NULL, G_CALLBACK(_browse_basedir_clicked), entry);
+  gtk_widget_set_name(choose, "studio-destination");
+  _destination_changed(GTK_ENTRY(entry), choose);
+  g_signal_connect(entry, "changed", G_CALLBACK(_destination_changed), choose);
+  GtkWidget *browse = dt_studio_button(DS_LIBRARY, 18, NULL, _("choose the destination folder"),
+                                       G_CALLBACK(_browse_basedir_clicked), entry);
+  gtk_widget_set_hexpand(choose, TRUE);
+  GtkWidget *directory = dt_gui_hbox(choose, browse);
+  dt_gui_add_class(directory, "ds-folder");
+  GtkWidget *original = _import_option("session/use_filename", G_CALLBACK(_usefn_toggled), self);
+  dt_gui_preferences_string(grid, "session/sub_directory_pattern", 0, 1);
+  d->from.fn_line = 2;
+  dt_gui_preferences_string(grid, "session/filename_pattern", 0, d->from.fn_line);
+  dt_gui_preferences_string(grid, "ui_last/import_jobcode", 0, 3);
+  d->from.datetime = dt_gui_preferences_string(grid, "ui_last/import_datetime_override", 0, 4);
+  for(int i = 1; i < 5; i++)
+    gtk_entry_set_width_chars(GTK_ENTRY(gtk_grid_get_child_at(grid, 1, i)), 8);
+  _update_layout(self);
+  GtkWidget *advanced = gtk_expander_new(NULL);
+  gtk_expander_set_label_widget(GTK_EXPANDER(advanced), _import_heading(_("naming and subfolders")));
+  gtk_container_add(GTK_CONTAINER(advanced), GTK_WIDGET(grid));
+  return dt_gui_vbox(_import_heading(_("import to")), directory, original, advanced,
+                     _import_heading(_("after import")),
+                     _import_option("ui_last/import_keep_open", NULL, self));
+}
+
+static GtkWidget *_import_sidebar(dt_lib_module_t *self)
+{
+  dt_lib_import_t *d = self->data;
+  GtkWidget *settings = dt_gui_vbox(_import_heading(_("import from")));
+  d->from.source = dt_studio_text_button("", NULL, G_CALLBACK(_choose_source), self);
+  gtk_widget_set_hexpand(d->from.source, TRUE);
+  gtk_widget_set_name(d->from.source, "studio-source");
+  const char *folder = dt_conf_get_string_const("ui_last/import_last_directory");
+  // never substitute the home directory when a previous card is missing
+  if(folder && g_path_is_absolute(folder) && g_strcmp0(folder, g_get_home_dir())
+     && g_strcmp0(folder, dt_confgen_get("ui_last/import_last_directory", DT_DEFAULT))
+     && g_file_test(folder, G_FILE_TEST_IS_DIR))
+    d->from.source_path = g_strdup(folder);
+  _folder_name(d->from.source, d->from.source_path);
+  GtkWidget *source = dt_gui_hbox(d->from.source, dt_studio_button(DS_LIBRARY, 18, NULL,
+    _("choose a source folder or card"), G_CALLBACK(_choose_source), self));
+  dt_gui_add_class(source, "ds-folder");
+  GtkWidget *nested = _import_option("ui_last/import_recursive", G_CALLBACK(_recursive_toggled), self);
+  d->recursive = gtk_grid_get_child_at(GTK_GRID(nested), 0, 0);
+  GtkWidget *duplicates = _import_option("ui_last/import_select_new", G_CALLBACK(_import_new_toggled), self);
+  d->import_new = gtk_grid_get_child_at(GTK_GRID(duplicates), 0, 0);
+  dt_gui_box_add(settings, source, nested, duplicates,
+                 _import_option("ui_last/import_ignore_nonraws", G_CALLBACK(_ignore_nonraws_toggled), self));
+  if(d->import_case == DT_IMPORT_COPY)
+    dt_gui_box_add(settings, _import_destination(self));
+  else
+    dt_gui_box_add(settings, _import_heading(_("add in place")),
+                   dt_studio_label(_("leave originals in the source folder"), "ds-import-option", 0.));
+  GtkWidget *scroll = dt_gui_scroll_wrap(settings);
+  gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+  gtk_widget_set_name(scroll, "studio-import-settings");
+  gtk_widget_set_size_request(scroll, DT_PIXEL_APPLY_DPI(294), -1);
+  gtk_widget_set_hexpand(scroll, FALSE);
+  return scroll;
+}
+
+static void _studio_import_dialog(dt_lib_module_t *self, GtkWidget *win)
+{
+  dt_lib_import_t *d = self->data;
+  GtkDialog *dialog = GTK_DIALOG(d->from.dialog);
+  gtk_widget_set_name(d->from.dialog, "studio-import-dialog");
+  const int width = MAX(720, gtk_widget_get_allocated_width(win) - DT_PIXEL_APPLY_DPI(76));
+  const int height = MAX(480, gtk_widget_get_allocated_height(win) - DT_PIXEL_APPLY_DPI(84));
+  gtk_window_set_default_size(GTK_WINDOW(dialog), MIN(width, DT_PIXEL_APPLY_DPI(1280)),
+                              MIN(height, DT_PIXEL_APPLY_DPI(776)));
+  gchar *title = dt_studio_title(d->import_case == DT_IMPORT_COPY ? _("import images") : _("add to library"));
+  gtk_window_set_title(GTK_WINDOW(dialog), title);
+  g_free(title);
+  d->from.accept = gtk_dialog_get_widget_for_response(dialog, GTK_RESPONSE_ACCEPT);
+  gtk_widget_set_name(d->from.accept, "studio-import-accept");
+  GtkWidget *cancel = gtk_dialog_get_widget_for_response(dialog, GTK_RESPONSE_CANCEL);
+  title = dt_studio_title(_("cancel"));
+  gtk_button_set_label(GTK_BUTTON(cancel), title);
+  g_free(title);
+  d->select_all = dt_studio_text_button(_("pick all"), NULL, G_CALLBACK(_do_select_all_clicked), self);
+  d->select_none = dt_studio_text_button(_("pick none"), NULL, G_CALLBACK(_do_select_none_clicked), self);
+  d->select_new = dt_studio_text_button(_("pick new"), _("exclude likely duplicates"),
+                                         G_CALLBACK(_do_select_new_clicked), self);
+  d->from.img_nb = dt_studio_label("", "ds-count", .5f);
+  gtk_label_set_ellipsize(GTK_LABEL(d->from.img_nb), PANGO_ELLIPSIZE_END);
+  gtk_widget_set_hexpand(d->from.img_nb, TRUE);
+  d->from.grid_mode = dt_studio_button(DS_GRID, 16, NULL, _("thumbnail grid"), G_CALLBACK(_import_view), self);
+  d->from.list_mode = dt_studio_button(DS_ALL, 16, NULL, _("file list"), G_CALLBACK(_import_view), self);
+  gtk_widget_set_name(d->from.grid_mode, "studio-grid-mode");
+  gtk_widget_set_name(d->from.list_mode, "studio-list-mode");
+  d->from.size = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 110, 330, 5);
+  gtk_scale_set_draw_value(GTK_SCALE(d->from.size), FALSE);
+  // leave room for several choices next to the settings on a narrow display
+  const int available = width - DT_PIXEL_APPLY_DPI(330);
+  gtk_range_set_value(GTK_RANGE(d->from.size), CLAMP(available / (3. * darktable.gui->dpi_factor), 132., 211.));
+  gtk_widget_set_size_request(d->from.size, DT_PIXEL_APPLY_DPI(106), -1);
+  gtk_widget_set_tooltip_text(d->from.size, _("thumbnail size"));
+  GtkWidget *top = dt_gui_hbox(d->from.grid_mode, d->from.list_mode,
+                               d->from.img_nb, d->from.size);
+  gtk_widget_set_name(top, "studio-import-bar");
+  d->from.list = dt_gui_vbox();
+  _set_files_list(d->from.list, self);
+  d->from.grid = dt_studio_import_grid(d->from.treeview, GTK_RANGE(d->from.size),
+                                       DT_IMPORT_FILENAME, DT_IMPORT_UI_FILENAME, DT_IMPORT_UI_EXISTS);
+  d->from.stack = gtk_stack_new();
+  gtk_stack_set_homogeneous(GTK_STACK(d->from.stack), FALSE);
+  gtk_stack_add_named(GTK_STACK(d->from.stack), d->from.grid, "grid");
+  gtk_stack_add_named(GTK_STACK(d->from.stack), d->from.list, "list");
+  gtk_widget_set_vexpand(d->from.stack, TRUE);
+  GtkWidget *picks = dt_gui_hbox(d->select_all, d->select_none, d->select_new);
+  gtk_widget_set_name(picks, "studio-import-picks");
+  GtkWidget *browser = dt_gui_vbox(top, d->from.stack, picks);
+  gtk_widget_set_hexpand(browser, TRUE);
+  GtkWidget *content = dt_gui_hbox(_import_sidebar(self), browser);
+  gtk_widget_set_vexpand(content, TRUE);
+  dt_gui_dialog_add(dialog, content);
+  gtk_widget_show_all(d->from.dialog);
+  _import_view(GTK_BUTTON(d->from.grid_mode), self);
+  gtk_widget_grab_focus(d->from.source);
+  _update_files_list(self);
+}
+
 static void _import_from_dialog_new(dt_lib_module_t* self)
 {
   dt_lib_import_t *d = self->data;
@@ -2043,9 +2293,16 @@ static void _import_from_dialog_new(dt_lib_module_t* self)
 #ifdef GDK_WINDOWING_QUARTZ
   dt_osx_disallow_fullscreen(d->from.dialog);
 #endif
-  dt_gui_dialog_restore_size(GTK_DIALOG(d->from.dialog), "import");
+  d->from.studio = dt_studio_active()
+                   && (d->import_case == DT_IMPORT_COPY || d->import_case == DT_IMPORT_INPLACE);
+  if(!d->from.studio) dt_gui_dialog_restore_size(GTK_DIALOG(d->from.dialog), "import");
   gtk_window_set_transient_for(GTK_WINDOW(d->from.dialog), GTK_WINDOW(win));
   dt_gui_connect_key(d->from.dialog, dt_handle_dialog_enter, self);
+  if(d->from.studio)
+  {
+    _studio_import_dialog(self, win);
+    return;
+  }
 
   // images numbers in action-box
   GtkWidget *box = dt_gui_container_first_child(GTK_CONTAINER(d->from.dialog));
@@ -2234,9 +2491,8 @@ static void _import_from_dialog_run(dt_lib_module_t* self)
     GtkTreeModel *model = GTK_TREE_MODEL(d->from.store);
     GtkTreeSelection *selection = gtk_tree_view_get_selection(d->from.treeview);
     GList *paths = gtk_tree_selection_get_selected_rows(selection, &model);
-    char *folder = (d->import_case == DT_IMPORT_CAMERA)
-      ? g_strdup("")
-      : dt_conf_get_path("ui_last/import_last_directory");
+    char *folder = d->from.studio ? g_strdup(d->from.source_path)
+      : d->import_case == DT_IMPORT_CAMERA ? g_strdup("") : dt_conf_get_path("ui_last/import_last_directory");
 
     for(GList *path = paths; path; path = g_list_next(path))
     {
@@ -2281,7 +2537,7 @@ static void _import_from_dialog_run(dt_lib_module_t* self)
           dt_util_str_cat(&folder, "%%");
         _import_set_collection(folder);
         const dt_imgid_t imgid = dt_conf_get_int("ui_last/import_last_image");
-        if(unique && dt_is_valid_imgid(imgid))
+        if(unique && dt_is_valid_imgid(imgid) && !d->from.studio)
         {
           dt_control_set_mouse_over_id(imgid);
           dt_ctl_switch_mode_to("darkroom");
@@ -2307,13 +2563,15 @@ static void _import_from_dialog_free(dt_lib_module_t* self)
   d->from.event = 0;
   g_object_unref(d->from.eye);
   g_object_unref(d->from.store);
-  if(d->import_case != DT_IMPORT_CAMERA)
+  if(!d->from.studio && d->import_case != DT_IMPORT_CAMERA)
   {
     GtkTreeModel *model = gtk_tree_view_get_model(d->from.folderview);
     g_object_unref(GTK_TREE_STORE(model));
   }
   // Destroy and quit
+  g_clear_pointer(&d->from.source_path, g_free);
   gtk_widget_destroy(d->from.dialog);
+  d->from.dialog = d->from.grid = NULL;
 }
 
 static void _lib_import_from_callback(GtkWidget *widget, dt_lib_module_t* self)

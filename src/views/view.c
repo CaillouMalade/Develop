@@ -37,8 +37,10 @@
 #include "dtgtk/expander.h"
 #include "dtgtk/thumbtable.h"
 #include "gui/accelerators.h"
+#include "gui/cull.h"
 #include "gui/draw.h"
 #include "gui/gtk.h"
+#include "gui/studio.h"
 #include "gui/presenter.h"
 #include "libs/lib.h"
 #ifdef GDK_WINDOWING_QUARTZ
@@ -293,6 +295,7 @@ gboolean dt_view_manager_switch_by_view(dt_view_manager_t *vm,
     }
   }
 
+  dt_studio_leave_view();
   // show we are busy changing views
   dt_control_change_cursor("wait");
   gdk_display_sync(gdk_display_get_default());
@@ -438,6 +441,7 @@ gboolean dt_view_manager_switch_by_view(dt_view_manager_t *vm,
   dt_ui_update_scrollbars(darktable.gui->ui);
 
   dt_shortcuts_select_view(view_type);
+  dt_studio_view_changed();
 
   /* update sticky accels window */
   if(vm->accels_window.window && vm->accels_window.sticky) dt_view_accels_refresh(vm);
@@ -784,14 +788,23 @@ dt_view_surface_value_t dt_view_image_get_surface(const dt_imgid_t imgid,
   return dt_view_image_get_surface_cached(imgid, width, height, surface, quality, NULL, NULL);
 }
 
-dt_view_surface_value_t dt_view_image_get_surface_cached(const dt_imgid_t imgid,
-                                                         const int32_t width,
-                                                         const int32_t height,
-                                                         cairo_surface_t **surface,
-                                                         const gboolean quality,
-                                                         cairo_surface_t **mip_cache,
-                                                         dt_mipmap_size_t *mip_cache_level)
+typedef enum dt_surface_use_t
 {
+  DT_SURFACE_THUMBNAIL,
+  DT_SURFACE_INSPECT,
+  DT_SURFACE_CACHED
+} dt_surface_use_t;
+
+static dt_view_surface_value_t _image_get_surface(const dt_imgid_t imgid,
+                                                   const int32_t width,
+                                                   const int32_t height,
+                                                   cairo_surface_t **surface,
+                                                   const gboolean quality,
+                                                   cairo_surface_t **mip_cache,
+                                                   dt_mipmap_size_t *mip_cache_level,
+                                                   const dt_surface_use_t use)
+{
+  const gboolean inspect = use == DT_SURFACE_INSPECT;
   const double tt = dt_get_debug_wtime();
 
   dt_view_surface_value_t ret = DT_VIEW_SURFACE_KO;
@@ -806,6 +819,8 @@ dt_view_surface_value_t dt_view_image_get_surface_cached(const dt_imgid_t imgid,
   const int32_t mipwidth = width * darktable.gui->ppd;
   const int32_t mipheight = height * darktable.gui->ppd;
   dt_mipmap_size_t mip = dt_mipmap_cache_get_matching_size(mipwidth, mipheight);
+  // leave headroom for fitting the review image without requesting giant previews on HiDPI
+  if(inspect && mip < DT_MIPMAP_5) mip++;
 
   // Fast path: if the caller provides a cached native-resolution surface for
   // this exact mip level, skip the expensive mipmap fetch + color conversion
@@ -853,9 +868,27 @@ dt_view_surface_value_t dt_view_image_get_surface_cached(const dt_imgid_t imgid,
     }
   }
 
-  // if needed, we load the mimap buffer
-  dt_mipmap_buffer_t buf;
-  dt_mipmap_cache_get(&buf, imgid, mip, DT_MIPMAP_BEST_EFFORT, 'r');
+  dt_mipmap_buffer_t buf = { 0 };
+  if(use == DT_SURFACE_CACHED)
+  {
+    // navigation must not start a second render or wait for a busy cache entry
+    for(int k = MIN(DT_MIPMAP_4, mip + 1); k >= DT_MIPMAP_0; k--)
+    {
+      dt_mipmap_cache_get(&buf, imgid, k, DT_MIPMAP_TESTLOCK, 'r');
+      if(buf.buf)
+      {
+        mip = k;
+        break;
+      }
+    }
+    if(!buf.buf) return DT_VIEW_SURFACE_KO;
+    if(buf.width <= 30 || buf.height <= 30)
+    {
+      dt_mipmap_cache_release(&buf);
+      return DT_VIEW_SURFACE_KO;
+    }
+  }
+  else dt_mipmap_cache_get(&buf, imgid, mip, DT_MIPMAP_BEST_EFFORT, 'r');
 
   const int32_t buf_wd = buf.width;
   const int32_t buf_ht = buf.height;
@@ -977,6 +1010,8 @@ dt_view_surface_value_t dt_view_image_get_surface_cached(const dt_imgid_t imgid,
                                                    // size, so we
                                                    // scale as fast a
                                                    // possible
+    else if(inspect && scale < 1.f)
+      cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BEST);
     else
       cairo_pattern_set_filter(cairo_get_source(cr),
                                ((darktable.gui->filter_image == CAIRO_FILTER_FAST)
@@ -1063,6 +1098,32 @@ dt_view_surface_value_t dt_view_image_get_surface_cached(const dt_imgid_t imgid,
       ret == DT_VIEW_SURFACE_SMALLER ? "DT_VIEW_SURFACE_SMALLER" : "",
       ret == DT_VIEW_SURFACE_KO ? "DT_VIEW_SURFACE_KO" : "");
   return ret;
+}
+
+dt_view_surface_value_t dt_view_image_get_surface_cached(const dt_imgid_t imgid,
+                                                         const int32_t width,
+                                                         const int32_t height,
+                                                         cairo_surface_t **surface,
+                                                         const gboolean quality,
+                                                         cairo_surface_t **mip_cache,
+                                                         dt_mipmap_size_t *mip_cache_level)
+{
+  return _image_get_surface(imgid, width, height, surface, quality, mip_cache, mip_cache_level,
+                            DT_SURFACE_THUMBNAIL);
+}
+
+gboolean dt_cull_preview_surface(const dt_imgid_t id, const int width, const int height,
+                                 cairo_surface_t **surface)
+{
+  return _image_get_surface(id, width, height, surface, TRUE, NULL, NULL,
+                            DT_SURFACE_INSPECT) == DT_VIEW_SURFACE_OK;
+}
+
+cairo_surface_t *dt_studio_cached_preview(const dt_imgid_t id, const int width, const int height)
+{
+  cairo_surface_t *surface = NULL;
+  _image_get_surface(id, width, height, &surface, TRUE, NULL, NULL, DT_SURFACE_CACHED);
+  return surface;
 }
 
 char* dt_view_extend_modes_str(const char * name,

@@ -34,6 +34,7 @@
 #include "gui/guides.h"
 #include "gui/presenter.h"
 #include "gui/splash.h"
+#include "gui/studio.h"
 #include "bauhaus/bauhaus.h"
 #include "develop/blend.h"
 #include "develop/blend_gui_internal.h"
@@ -505,6 +506,11 @@ static void _panel_toggle(const dt_ui_border_t border,
 
 static void _toggle_side_borders_accel_callback(dt_action_t *action)
 {
+  if(dt_studio_active())
+  {
+    dt_studio_toggle_panel("all");
+    return;
+  }
   /* toggle panel viewstate */
   dt_ui_toggle_panels_visibility(darktable.gui->ui);
 
@@ -515,6 +521,11 @@ static void _toggle_side_borders_accel_callback(dt_action_t *action)
 
 static void _toggle_panel_accel_callback(dt_action_t *action)
 {
+  if(dt_studio_active())
+  {
+    dt_studio_toggle_panel(action->id);
+    return;
+  }
   if(!g_ascii_strcasecmp(action->id, "left"))
     _panel_toggle(DT_UI_BORDER_LEFT, darktable.gui->ui);
   else if(!g_ascii_strcasecmp(action->id, "right"))
@@ -527,11 +538,21 @@ static void _toggle_panel_accel_callback(dt_action_t *action)
 
 static void _toggle_header_accel_callback(dt_action_t *action)
 {
+  if(dt_studio_active())
+  {
+    dt_studio_toggle_panel("top");
+    return;
+  }
   dt_ui_panel_show(darktable.gui->ui, DT_UI_PANEL_TOP,
                    !_panel_is_visible(DT_UI_PANEL_TOP), TRUE);
 }
 static void _toggle_filmstrip_accel_callback(dt_action_t *action)
 {
+  if(dt_studio_active())
+  {
+    dt_studio_toggle_panel("right");
+    return;
+  }
   dt_ui_panel_show(darktable.gui->ui, DT_UI_PANEL_BOTTOM,
                    !_panel_is_visible(DT_UI_PANEL_BOTTOM), TRUE);
 }
@@ -2572,7 +2593,10 @@ static void _init_widgets(dt_gui_gtk_t *gui)
   DT_CONTROL_SIGNAL_CONNECT(DT_SIGNAL_CONTROL_REDRAW_ALL,
                             _ui_widget_redraw_callback, gui->ui->main_window);
 
-  container = widget;
+  container = dt_gui_vbox();
+  gtk_widget_set_vexpand(container, TRUE);
+  dt_gui_box_add(widget, container);
+  gtk_widget_show(container);
 
   // Initializing the top border
   gui->widgets.top_border = _init_outer_border(-1, DT_PIXEL_APPLY_DPI(10),
@@ -2594,6 +2618,7 @@ static const dt_action_def_t _action_def_focus_tabs;
 
 static void _init_main_table(GtkWidget *container)
 {
+  GtkWidget *native = container;
   GtkWidget *widget;
 
   // Creating the table
@@ -2735,6 +2760,7 @@ static void _init_main_table(GtkWidget *container)
   _ui_init_panel_flexi(darktable.gui->ui, centerrow);
 
   gtk_widget_show_all(container);
+  dt_studio_prepare(native, centerrow);
 
    dt_action_define(&darktable.control->actions_focus, NULL,
                     N_("tabs"), NULL, &_action_def_focus_tabs);
@@ -5580,9 +5606,11 @@ static void _ui_log_redraw_callback(gpointer instance,
 
     if(!gtk_widget_get_visible(widget))
     {
-      const int h = gtk_widget_get_allocated_height(dt_ui_center_base(darktable.gui->ui));
-      gtk_widget_set_margin_bottom
-        (gtk_widget_get_parent(widget), MAX(0, 0.15 * h - DT_PIXEL_APPLY_DPI(10)));
+      if(!dt_studio_active())
+      {
+        const int h = gtk_widget_get_allocated_height(dt_ui_center_base(darktable.gui->ui));
+        gtk_widget_set_margin_bottom(gtk_widget_get_parent(widget), MAX(0, 0.15 * h - DT_PIXEL_APPLY_DPI(10)));
+      }
       gtk_widget_show(widget);
     }
   }

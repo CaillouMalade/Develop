@@ -1,0 +1,584 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
+/* Keep structural styling independent of the optional processing-panel theme. */
+@define-color ds_chrome #1e1e1e;
+@define-color ds_tool #2d2d2d;
+@define-color ds_rule #181818;
+@define-color ds_ink #c7c7c7;
+@define-color ds_accent #f39a39;
+@define-color ds_field #414141;
+
+#studio, #studio-popover {
+  background: #191919;
+  color: @ds_ink;
+  font-family: "Segoe UI", "Helvetica Neue", sans-serif;
+  font-size: 9.75pt;
+  font-weight: 500;
+}
+
+#studio button#studio-button,
+#studio button.ds-text,
+#studio button.ds-disclosure,
+#studio button.ds-library-item,
+#studio-popover button.ds-text {
+  min-height: 0;
+  min-width: 0;
+  background: transparent;
+  background-image: none;
+  color: @ds_ink;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 3px;
+  box-shadow: none;
+  text-shadow: none;
+  outline-offset: -2px;
+  transition: none;
+}
+
+#studio button#studio-button label,
+#studio button#studio-button .ds-symbol,
+#studio button.ds-disclosure label,
+#studio button.ds-disclosure .ds-symbol,
+#studio button.ds-library-item .ds-symbol,
+#studio button.ds-library-item label,
+#studio button.ds-text label,
+#studio-popover button.ds-text label {
+  color: inherit;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+  min-height: 0;
+}
+
+#studio button#studio-button:hover, #studio button.ds-text:hover, #studio button.ds-library-item:hover {
+  color: #f3f3f3;
+  background: #3b3b3b;
+}
+
+#studio button#studio-button:active, #studio button.ds-text:active { background: #151515; }
+#studio button#studio-button.ds-on, #studio button.ds-text.ds-on { color: @ds_accent; }
+#studio button#studio-button:disabled, #studio button.ds-text:disabled { color: #656565; }
+#studio button#studio-button:focus, #studio button.ds-text:focus { outline: 1px solid #ae7d47; }
+
+#studio-toolbar {
+  background: #222222;
+  border-bottom: 1px solid #131313;
+  padding: 3px 7px 2px;
+  min-height: 51px;
+}
+
+#studio-toolbar button#studio-button {
+  padding: 2px 5px;
+  min-width: 38px;
+}
+
+#studio-toolbar button#studio-button .ds-caption,
+#studio-toolbar .ds-caption {
+  color: #bcbcbc;
+  font-size: 9pt;
+  font-weight: 500;
+  padding-top: 3px;
+}
+
+#studio-toolbar button#studio-button:disabled .ds-caption { color: #696969; }
+#studio-toolbar button#studio-button.ds-on .ds-caption { color: @ds_accent; }
+#studio-toolbar .ds-divider {
+  margin: 5px 8px;
+  min-width: 1px;
+  background-color: #3f3f3f;
+}
+
+#studio-cursors {
+  background: #181818;
+  border: 1px solid #303030;
+  border-radius: 6px;
+  padding: 0 2px;
+}
+
+#studio-cursors button#studio-button {
+  min-width: 32px;
+  min-height: 25px;
+  padding: 1px 2px;
+  color: #cecece;
+}
+
+#studio-cursors button#studio-button:disabled { color: #686868; }
+#studio-cursors button#studio-button.ds-on { color: @ds_accent; }
+
+#studio-frame { background: #191919; }
+#studio-sidebar { border-right: 1px solid #111; background: @ds_tool; }
+#studio-sidebar stack, #studio-sidebar viewport, #studio-sidebar scrolledwindow {
+  background: @ds_tool;
+  box-shadow: none;
+  border: none;
+  padding: 0;
+  margin: 0;
+}
+
+#studio-tabs {
+  background: @ds_chrome;
+  min-height: 51px;
+  border-bottom: 1px solid #171717;
+  padding: 0 3px;
+}
+
+#studio-tabs button#studio-button {
+  min-width: 0;
+  border-radius: 0;
+  padding: 2px 2px;
+  color: #c0c0c0;
+}
+
+#studio-tabs button#studio-button.ds-on {
+  background: @ds_tool;
+  color: @ds_accent;
+}
+
+#studio-tabs button#studio-button .ds-caption {
+  font-size: 8.25pt;
+  font-weight: 600;
+  padding-top: 4px;
+}
+
+#studio .ds-section {
+  background: @ds_tool;
+  border-bottom: 1px solid #1e1e1e;
+}
+
+#studio .ds-section-header {
+  min-height: 25px;
+  background: @ds_tool;
+  padding: 0 6px;
+}
+
+#studio .ds-section-header.ds-open { border-bottom: 1px solid @ds_rule; }
+#studio button.ds-disclosure { padding: 0 4px 0 2px; color: #cecece; }
+#studio button.ds-disclosure:hover { color: #fff; }
+
+#studio .ds-section-header .ds-heading, #studio .ds-heading {
+  font-size: 10.5pt;
+  font-weight: 600;
+  padding: 0 6px;
+  color: #cbcbcb;
+}
+
+#studio .ds-section-header button#studio-button {
+  min-width: 21px;
+  padding: 0;
+  color: #969696;
+}
+#studio .ds-section-header button#studio-button:hover { color: #f2f2f2; }
+#studio .ds-section-header button#studio-button.ds-on { color: @ds_accent; }
+#studio .ds-section-body { padding: 6px 12px 8px; }
+#studio-section-scope .ds-section-body { padding: 4px 10px 6px; }
+#studio .ds-row { min-height: 24px; }
+#studio label.ds-param { color: #d7d7d7; padding: 0; margin: 0; font-size: 10pt; }
+#studio .ds-row drawingarea { margin-right: 8px; }
+#studio entry.ds-number, #studio button#studio-layer {
+  background: @ds_field;
+  color: #d5d5d5;
+  min-width: 0;
+  min-height: 18px;
+  font-size: 9.75pt;
+  padding: 0 5px;
+  margin: 0;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  box-shadow: none;
+  transition: none;
+}
+
+#studio entry.ds-number.ds-changed { color: #ffe2bf; box-shadow: inset 2px 0 @ds_accent; }
+#studio entry.ds-number:hover { background: #4b4b4b; }
+#studio entry.ds-number:focus { background: #1c1c1c; border-color: #cc8843; color: white; }
+#studio entry.ds-number selection { color: white; background: #8f541f; }
+#studio #main-histogram { padding: 0; margin: 0; }
+#studio button.ds-library-item { padding: 2px 7px; min-height: 21px; }
+#studio button.ds-library-item label.ds-title { padding-left: 9px; font-size: 9.75pt; }
+#studio label.ds-muted { padding: 4px 6px 4px 10px; color: #989898; }
+
+#studio-browser {
+  background: #1c1c1c;
+  border-left: 1px solid #101010;
+}
+
+#studio-browser-header, #studio-viewer-bar, #studio-info {
+  min-height: 27px;
+  background: @ds_tool;
+  padding: 0 6px;
+}
+#studio-browser-header { background: @ds_chrome; padding: 0 5px 0 9px; }
+#studio-browser-header .ds-count { font-size: 9pt; color: #bdbdbd; }
+#studio-browser-header button#studio-button,
+#studio-viewer-bar button#studio-button { min-width: 21px; padding: 0 1px; }
+#studio-browser entry { margin: 4px; min-height: 22px; padding: 0 4px; font-size: 9.75pt; }
+#studio-thumbnails { font-size: 9pt; color: #c4c4c4; background: #1c1c1c; }
+#studio #studio-info { background: #191919; padding: 0 12px; }
+#studio-info label { color: #c5c5c5; font-size: 9pt; padding: 0; }
+#studio-info label.ds-filename { margin: 0 6px; }
+#studio #studio-layer { margin: 3px 3px; min-height: 17px; padding: 0 7px; }
+#studio #studio-layer label, #studio #studio-zoom label { font-size: 9pt; }
+#studio #studio-zoom { min-width: 34px; margin: 2px; padding: 0 4px; }
+#studio-viewer-bar label.ds-status { font-size: 9pt; color: @ds_ink; }
+#studio-viewer-bar scale, #studio-viewer-bar scale contents { padding: 0; margin: 0; }
+#studio-viewer-bar scale trough { min-height: 4px; border-radius: 3px; background: #191919; border: 0; }
+#studio-viewer-bar scale highlight { min-height: 4px; background: #727272; }
+#studio-viewer-bar scale slider {
+  margin: -2px 0;
+  min-width: 14px;
+  min-height: 8px;
+  background: #bababa;
+  box-shadow: none;
+  border: none;
+  border-radius: 4px;
+}
+#studio-drawer-header { min-height: 32px; padding: 0 6px; border-bottom: 1px solid #151515; }
+#studio-drawer-header button#studio-button { padding: 4px 5px; }
+#studio-drawer-header .ds-heading { font-size: 10.5pt; font-weight: 600; padding-left: 4px; }
+#studio-drawer .dt_plugin_ui_main, #studio-drawer .dt_plugin_ui { background-color: @ds_tool; }
+#studio-drawer scrolledwindow, #studio-drawer viewport { background: @ds_tool; padding: 0; }
+#studio scrollbar, #studio scrollbar trough, #studio scrollbar slider {
+  background: transparent;
+  min-width: 5px;
+  min-height: 5px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+#studio scrollbar slider { background: #515151; border-radius: 4px; }
+#studio scrollbar slider:hover { background: #787878; }
+#studio scrollbar.vertical slider { min-height: 32px; }
+#studio scrollbar.horizontal slider { min-width: 32px; }
+#studio-sidebar > stack:disabled { opacity: .48; }
+#studio-empty .ds-unavailable { color: #b8b8b8; padding: 0 6px 18px; }
+#studio-empty .ds-welcome { color: #d7d7d7; font-size: 14pt; font-weight: 500; padding: 12px 0 18px; }
+#studio-empty button#studio-import.ds-text { color: #dedede; padding: 6px 18px; background: #434343; border-radius: 4px; }
+#studio-empty button#studio-import.ds-text:hover { color: #fff; background: #535353; }
+#studio-popover { background: #333; border: 1px solid #505050; padding: 4px; }
+#studio-popover button.ds-text { padding: 4px 12px; min-width: 115px; }
+#studio-popover button.ds-text:hover { background: #4a4a4a; color: #fff; }
+#studio-popover button.ds-text.ds-on { color: @ds_accent; }
+
+#studio-tabs button#studio-button.ds-on label,
+#studio-tabs button#studio-button.ds-on .ds-symbol,
+#studio button#studio-button.ds-on .ds-symbol,
+#studio-popover button.ds-text.ds-on label { color: @ds_accent; }
+#studio #studio-button:disabled .ds-symbol,
+#studio #studio-button:disabled label { color: #686868; }
+#studio .ds-section-header button#studio-button .ds-symbol { color: #a3a3a3; }
+#studio .ds-section-header button#studio-button:hover .ds-symbol { color: #eee; }
+#studio .ds-section-header button#studio-button.ds-on .ds-symbol { color: #e4a45f; }
+#studio .ds-section-header button#studio-button:first-child { margin-left: 3px; }
+#studio button.ds-disclosure label.ds-heading { padding-left: 6px; }
+#studio button.ds-library-item label { font-size: 9.75pt; }
+#studio #studio-layer, #studio #studio-zoom { margin-top: 3px; margin-bottom: 3px; }
+#studio-sidebar .ds-section-header { min-height: 26px; }
+#studio #studio-button:focus, #studio button.ds-text:focus { outline-color: #8a653f; }
+
+#studio-cursors button#studio-button.ds-chevron {
+  min-width: 14px;
+  padding: 0 2px 0 0;
+  color: #aaa;
+  margin-left: -3px;
+}
+#studio-toolbar.ds-compact { min-height: 34px; }
+#studio-toolbar.ds-compact .ds-divider { margin: 4px; }
+#studio-toolbar.ds-compact button#studio-button { min-width: 26px; padding: 1px 2px; }
+#studio-toolbar.ds-compact #studio-cursors button#studio-button { min-width: 26px; }
+#studio button#studio-layer label.ds-layer-name { padding-right: 6px; font-weight: 600; }
+#studio #studio-zoom label { font-weight: 600; }
+
+#studio button.ds-library-item.ds-on { background: #535353; color: #fff; }
+#studio button.ds-library-item.ds-on .ds-symbol { color: @ds_accent; }
+#studio #studio-section-imports .ds-section-body, #studio #studio-section-folders .ds-section-body,
+#studio #studio-section-albums .ds-section-body, #studio #studio-section-ratings .ds-section-body {
+  padding: 5px 10px 6px 22px;
+}
+#studio-browser-header scale { padding: 0; margin: 0 9px; }
+#studio-browser-header scale trough { min-height: 3px; background: #454545; border: 0; }
+#studio-browser-header scale slider { min-width: 10px; min-height: 9px; background: #bababa; border: 0; }
+
+#studio-review-bar {
+  background: @ds_chrome;
+  padding: 5px 10px;
+  min-height: 28px;
+  border-bottom: 1px solid @ds_rule;
+}
+#studio-review-bar button.ds-text, #studio-review-bar button#studio-button {
+  padding: 3px 7px;
+  min-height: 21px;
+}
+#studio-review-bar button.ds-text .ds-symbol, #studio-review button.ds-text .ds-symbol {
+  color: inherit;
+  margin-right: 5px;
+}
+#studio-review-bar button#studio-review-done {
+  font-weight: bold;
+  color: #1c1c1c;
+  background: @ds_accent;
+  padding: 2px 21px;
+  margin: 1px 2px 1px 12px;
+}
+#studio-review-bar button#studio-review-done:hover { background: #ffb757; }
+#studio-review, #studio-review viewport { background: @ds_tool; }
+#studio-review .ds-heading {
+  min-height: 27px;
+  padding: 0 14px;
+  border-top: 1px solid @ds_rule;
+  border-bottom: 1px solid #222;
+}
+#studio-review checkbutton, #studio-review button.ds-text {
+  min-height: 22px;
+  padding: 1px 6px;
+  border-radius: 3px;
+  color: @ds_ink;
+}
+#studio-review checkbutton check {
+  background: #1c1c1c;
+  color: @ds_accent;
+  min-width: 13px;
+  min-height: 13px;
+  margin-right: 7px;
+  border: 1px solid #454545;
+  border-radius: 2px;
+}
+#studio-review checkbutton label { color: inherit; }
+#studio-review scale { padding: 0; margin: 0 10px; }
+#studio-review scale trough { min-height: 2px; border: 0; background: #606060; }
+#studio-review scale highlight { background: #919191; }
+#studio-review scale slider { min-width: 10px; min-height: 11px; border-radius: 2px; background: #bababa; border: 0; }
+#studio-review .ds-percentage { background: @ds_field; min-width: 48px; border-radius: 3px; }
+#studio-review button.ds-text.ds-on, #studio-review-bar button.ds-text.ds-on {
+  color: @ds_accent;
+  background: #393939;
+}
+#studio-review button.ds-text:disabled { color: #747474; }
+#studio #studio-review button.ds-text label.ds-counter {
+  min-width: 34px;
+  min-height: 16px;
+  border-radius: 8px;
+  font-size: 9pt;
+  margin: 2px 0;
+  color: #c5c5c5;
+  background: #444;
+}
+#studio #studio-review button.ds-text label.ds-swatch { font-size: 13pt; }
+#studio #studio-review label#review-tag-0 { color: #f64c4c; }
+#studio #studio-review label#review-tag-1 { color: #ffc528; }
+#studio #studio-review label#review-tag-2 { color: #63cc4e; }
+#studio #studio-review label#review-tag-3 { color: #3c91f1; }
+#studio #studio-review label#review-tag-4 { color: #be62ed; }
+#studio #studio-review button.ds-text.ds-on, #studio #studio-review-bar button.ds-text.ds-on {
+  color: @ds_accent;
+}
+#studio #studio-review-bar button.ds-text.ds-on label, #studio #studio-review-bar button.ds-text.ds-on .ds-symbol {
+  color: @ds_accent;
+}
+
+#studio-import-dialog, #studio-import-dialog.background,
+#studio-import-dialog > box, #studio-import-settings, #studio-import-settings viewport {
+  background: @ds_tool;
+  color: @ds_ink;
+  font-family: "Segoe UI", "Helvetica Neue", sans-serif;
+  font-size: 9.75pt;
+}
+#studio-import-dialog label { color: inherit; text-shadow: none; }
+#studio-import-dialog button {
+  min-height: 23px;
+  min-width: 22px;
+  padding: 0 8px;
+  background: @ds_field;
+  color: #dedede;
+  margin: 0 2px;
+  box-shadow: none;
+  border: 0;
+  border-radius: 3px;
+  transition: none;
+}
+#studio-import-dialog button:hover { background: #535353; }
+#studio-import-dialog button:disabled { color: #888; }
+#studio-import-dialog button#studio-import-accept {
+  color: #171717;
+  background: @ds_accent;
+  font-weight: bold;
+  min-width: 126px;
+  padding: 0 14px;
+}
+#studio-import-dialog button#studio-import-accept:hover { background: #ffb95e; }
+#studio-import-dialog button#studio-import-accept:disabled { background: #684a30; color: #aaa; }
+#studio-import-dialog #studio-import-settings { border-right: 1px solid @ds_rule; }
+#studio-import-dialog .ds-heading {
+  font-size: 10.5pt;
+  font-weight: 600;
+  min-height: 29px;
+  padding: 0 12px;
+  color: #d5d5d5;
+  border-top: 1px solid @ds_rule;
+  border-bottom: 1px solid #232323;
+}
+#studio-import-dialog .ds-folder { margin: 9px 11px 6px; }
+#studio-import-dialog .ds-import-option { margin: 3px 16px 4px; }
+#studio-import-dialog checkbutton check {
+  min-width: 13px;
+  min-height: 13px;
+  border-radius: 2px;
+  border: 1px solid #464646;
+  background: #1c1c1c;
+  color: @ds_accent;
+}
+#studio-import-dialog expander { margin: 5px 0 0; }
+#studio-import-dialog expander title { padding: 0 11px; }
+#studio-import-dialog expander grid { margin: 7px 12px; }
+#studio-import-dialog entry {
+  min-height: 22px;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: @ds_field;
+  color: #e1e1e1;
+  border: 1px solid transparent;
+}
+#studio-import-dialog entry:focus { border-color: @ds_accent; }
+#studio-import-dialog #studio-import-bar { min-height: 32px; padding: 0 8px; background: @ds_chrome; }
+#studio-import-dialog #studio-import-bar button { background: transparent; padding: 2px; }
+#studio-import-dialog #studio-import-bar button.ds-on .ds-symbol { color: @ds_accent; }
+#studio-import-dialog #studio-import-bar button:hover { background: @ds_field; }
+#studio-import-dialog #studio-import-picks { padding: 6px 8px; background: @ds_chrome; }
+#studio-import-dialog scale { margin: 0 6px; padding: 0; }
+#studio-import-dialog scale trough { min-height: 3px; background: #555; border: 0; }
+#studio-import-dialog scale slider { min-width: 11px; min-height: 11px; background: #bbb; border: 0; }
+#studio-import-dialog treeview { background: @ds_chrome; color: @ds_ink; }
+#studio-import-dialog treeview:selected { background: #494949; color: #fff; }
+#studio-import-dialog #studio-import-grid { font-size: 9pt; }
+
+#studio-output expander { border-top: 1px solid @ds_rule; }
+#studio-output expander > title {
+  padding: 2px 8px;
+  min-height: 23px;
+  background: @ds_tool;
+}
+#studio-output expander > title > arrow {
+  color: #bcbcbc;
+  min-width: 11px;
+  min-height: 11px;
+}
+#studio-output expander > title .ds-heading {
+  padding: 0 6px;
+  color: #e1e1e1;
+  font-size: 10.25pt;
+  font-weight: 600;
+}
+#studio-output .ds-output-options, #studio-output .ds-output-extras { padding: 2px 10px 7px; }
+#studio-output entry.ds-invalid, #studio-output entry.ds-invalid:focus { box-shadow: inset 0 0 0 1px #ff8561; }
+#studio-output label { color: @ds_ink; font-size: 9.5pt; }
+#studio-output .ds-output-name { padding: 0; }
+#studio-output .ds-output-alert { color: @ds_accent; }
+#studio-output .ds-output-placeholder { color: #aaa; }
+#studio-output .ds-output-summary { padding: 2px 0; }
+#studio #studio-output button.ds-text, #studio-output entry,
+#studio-output spinbutton, #studio-recipe-dialog entry {
+  min-height: 22px;
+  min-width: 0;
+  padding: 0 6px;
+  margin: 2px 0;
+  border: 0;
+  border-radius: 3px;
+  box-shadow: none;
+  background: @ds_field;
+  color: #ddd;
+  font-size: 9.5pt;
+}
+#studio-output spinbutton entry { margin: 0; padding: 0; }
+#studio-output spinbutton button { min-width: 12px; min-height: 14px; margin: 0; padding: 0 2px; }
+#studio #studio-output button.ds-text:hover { background: #535353; }
+#studio #studio-output button.ds-text:disabled { color: #888; }
+#studio-output entry:focus, #studio-recipe-dialog entry:focus { box-shadow: inset 0 0 0 1px @ds_accent; }
+#studio-output scale { min-height: 18px; margin: 0; padding: 0 8px; }
+#studio-output scale trough, #studio-output scale highlight {
+  min-height: 2px; border: 0; background: #777;
+}
+#studio-output scale highlight { background: #aaa; }
+#studio-output scale slider {
+  min-height: 12px; min-width: 10px; margin: -5px;
+  background: #d1d1d1; border-radius: 2px; border: none; box-shadow: none;
+}
+#studio-output #studio-save-recipe {
+  min-width: 22px;
+  min-height: 20px;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+}
+#studio-output #studio-save-recipe:hover { background: @ds_field; }
+#studio-output treeview.view { background: @ds_tool; color: @ds_ink; }
+#studio-output treeview.view:selected { background: #474747; color: #fff; }
+#studio #studio-drawer button.ds-output-primary.ds-text {
+  background: #eb973c;
+  color: #151515;
+  min-height: 30px;
+  margin: 3px 0;
+  font-weight: 600;
+}
+#studio #studio-drawer button#studio-output-export.ds-text { margin: 8px 10px 10px; }
+#studio-output label.ds-output-source { color: #ddd; font-weight: 600; padding: 4px 10px; }
+#studio-output label.ds-output-example { padding: 2px 0; color: #eee; }
+#studio-output checkbutton { min-height: 24px; padding: 1px 0; }
+#studio-output #studio-naming { border: none; }
+#studio-output #studio-naming > title { padding: 3px 0; }
+#studio-output #studio-naming > title .ds-heading { color: @ds_ink; font-size: 9.5pt; font-weight: normal; }
+#studio #studio-drawer button.ds-output-primary.ds-text:hover { background: #ffb054; }
+#studio #studio-drawer button.ds-output-primary.ds-text:disabled { background: #454545; color: #888; }
+#studio-recipe-dialog { background: @ds_tool; color: @ds_ink; padding: 12px; }
+#studio-recipe-dialog entry { margin: 6px 0; min-height: 26px; }
+
+#studio-clipboard {
+  padding: 14px;
+  font-size: 9.75pt;
+  color: @ds_ink;
+  background: @ds_tool;
+}
+#studio-clipboard .ds-heading { font-size: 12pt; font-weight: 600; color: #e7e7e7; }
+#studio-clipboard .ds-output-name { color: #bbb; padding: 4px 0 10px; }
+#studio-clipboard #studio-adjustments { color: #ddd; background: #242424; padding: 3px; }
+#studio-clipboard #studio-adjustments:selected { background: #454545; }
+#studio-clipboard #studio-adjustments check { min-height: 16px; min-width: 16px; }
+#studio-clipboard expander { padding: 8px 0; }
+#studio-clipboard expander label { color: @ds_ink; padding: 2px 4px; }
+#studio-clipboard button, #studio-recipe-dialog button {
+  min-height: 25px; padding: 1px 8px; margin: 2px; border-radius: 4px;
+  box-shadow: none; border: 0; background: @ds_field; color: #ddd;
+}
+#studio-clipboard button:hover, #studio-recipe-dialog button:hover { background: #555; }
+#studio-clipboard button#studio-clipboard-ok, #studio-recipe-dialog button#studio-recipe-save { background: @ds_accent; color: #151515; }
+#studio-clipboard button label, #studio-recipe-dialog button label { color: inherit; }
+
+#studio .ds-context { margin: 4px 9px; }
+#studio .ds-context button.ds-text {
+  min-height: 23px; padding: 0 4px; margin: 2px 0;
+  background: @ds_field; color: #ddd;
+}
+#studio .ds-context button.ds-text label { color: inherit; font-size: 9.5pt; }
+#studio .ds-context button.ds-text:hover { background: #535353; }
+#studio .ds-context button.ds-text:disabled { color: #858585; }
+#studio .ds-context button.ds-on { color: @ds_accent; background: #181818; }
+#studio .ds-context button.ds-done { background: #535353; color: #fff; }
+#studio .ds-context button.ds-done:hover { background: #666; }
+#studio .ds-context scale { min-height: 18px; padding: 0 10px 0 4px; margin: 0; }
+#studio .ds-context scale trough, #studio .ds-context scale highlight {
+  min-height: 2px; border: 0; background: #626262;
+}
+#studio .ds-context scale slider {
+  min-height: 12px; min-width: 10px; margin: -5px;
+  background: #c4c4c4; border-radius: 2px; border: 0; box-shadow: none;
+}
+#studio .ds-context spinbutton, #studio .ds-context spinbutton entry {
+  margin: 1px 0; padding: 0 2px; border: 0; background: @ds_field; color: #ddd;
+  min-width: 0; min-height: 20px; box-shadow: none; border-radius: 3px; font-size: 9.5pt;
+}
+#studio .ds-context spinbutton button {
+  min-width: 13px; min-height: 14px; margin: 0; padding: 0 1px;
+  background: @ds_field; color: #ddd; box-shadow: none; border: none;
+}
+#studio .ds-row.ds-locked { opacity: 0.68; }
+#studio .ds-context button.ds-text .ds-symbol { color: inherit; }

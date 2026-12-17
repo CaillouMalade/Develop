@@ -1598,7 +1598,8 @@ int main(int argc, char **argv)
   if(g_file_test(config, G_FILE_TEST_EXISTS) || g_mkdir_with_parents(config, 0700))
     return EXIT_FAILURE;
   char *args[] = { argv[0], "--configdir", config, "--cachedir", cache, "--tmpdir", temp,
-                   "--library", ":memory:", "--disable-opencl", "-t", "4", input, NULL };
+                   "--library", ":memory:", "--disable-opencl", "-t", "4",
+                   "--conf", "ui_last/develop_workspace=false", input, NULL };
   if(dt_init(G_N_ELEMENTS(args) - 1, args, TRUE, TRUE, NULL)) return EXIT_FAILURE;
   g_timeout_add(850, _exercise, NULL);
   dt_gui_gtk_run(darktable.gui);

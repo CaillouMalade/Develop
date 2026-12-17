@@ -17,6 +17,8 @@ REQUIRED = (
     "bin/Develop.exe", "bin/darktable-cli.exe", "bin/libdarktable.dll",
     "share/darktable/ai_models.json", "share/darktable/ort_gpu.json",
     "bin/onnxruntime.dll", "share/darktable/darktablerc", "share/darktable/pixmaps/develop.svg",
+    "share/darktable/pixmaps/develop-wordmark.svg", "share/darktable/themes/chunk-studio.css",
+    "share/darktable/themes/darktable.css", "share/darktable/themes/chunk-fonts.css",
     "share/darktable/themes/develop.css", "share/glib-2.0/schemas/gschemas.compiled",
     "lib/darktable/plugins/lighttable/libalbums.dll", "lib/darktable/plugins/lighttable/libworkflow.dll",
     "lib/darktable/plugins/lighttable/libcursors.dll", "lib/darktable/plugins/lighttable/libsnapshots.dll",

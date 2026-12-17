@@ -9,6 +9,7 @@
 #include "gui/accelerators.h"
 #include "gui/cull.h"
 #include "gui/gtk.h"
+#include "gui/studio.h"
 #include "libs/lib.h"
 #include "libs/lib_api.h"
 
@@ -46,12 +47,14 @@ int position(const dt_lib_module_t *self)
 
 static void _import(GtkWidget *widget, gpointer data)
 {
-  dt_action_process("lib/import/copy & import...", 0, NULL, NULL, 1.0f);
+  if(dt_studio_active()) dt_studio_import();
+  else dt_action_process("lib/import/copy & import...", 0, NULL, NULL, 1.0f);
 }
 
 static void _cull(GtkWidget *widget, gpointer data)
 {
-  dt_cull_toggle();
+  if(dt_studio_active()) dt_studio_cull();
+  else dt_cull_toggle();
 }
 
 static void _zoom(GtkWidget *widget, const char *level)
@@ -64,6 +67,7 @@ static void _compare(GtkWidget *widget, gpointer data)
   dt_lib_t *lib = darktable.lib;
   if(lib->proxy.snapshots.compare_history)
     lib->proxy.snapshots.compare_history(lib->proxy.snapshots.module, 0);
+  dt_studio_refresh();
 }
 
 static void _compare_layout(GtkWidget *widget, gpointer data)
@@ -71,12 +75,25 @@ static void _compare_layout(GtkWidget *widget, gpointer data)
   dt_lib_t *lib = darktable.lib;
   dt_lib_module_t *snapshots = lib->proxy.snapshots.module;
   if(!snapshots || !lib->proxy.snapshots.set_sidebyside) return;
-  lib->proxy.snapshots.set_sidebyside(snapshots, !lib->proxy.snapshots.get_sidebyside(snapshots));
+  if(dt_studio_active())
+  {
+    const gboolean pair = lib->proxy.snapshots.get_sidebyside(snapshots);
+    dt_conf_set_bool("ui_last/develop_before_full", !pair && !dt_conf_get_bool("ui_last/develop_before_full"));
+    lib->proxy.snapshots.set_sidebyside(snapshots, FALSE);
+    dt_control_queue_redraw_center();
+  }
+  else lib->proxy.snapshots.set_sidebyside(snapshots, !lib->proxy.snapshots.get_sidebyside(snapshots));
   if(!lib->proxy.snapshots.enabled) _compare(widget, data);
+  dt_studio_refresh();
 }
 
 static void _copy(GtkWidget *widget, dt_lib_module_t *self)
 {
+  if(dt_studio_active())
+  {
+    dt_studio_copy(TRUE);
+    return;
+  }
   const dt_imgid_t id = dt_act_on_get_main_image();
   if(dt_is_valid_imgid(id) && dt_act_on_get_images_nb(TRUE, TRUE) == 1 && dt_history_copy_parts(id))
   {
@@ -88,6 +105,11 @@ static void _copy(GtkWidget *widget, dt_lib_module_t *self)
 
 static void _apply(GtkWidget *widget, gpointer data)
 {
+  if(dt_studio_active())
+  {
+    dt_studio_apply(FALSE);
+    return;
+  }
   GList *targets = dt_act_on_get_images(TRUE, TRUE, TRUE);
   targets = g_list_remove(targets, GINT_TO_POINTER(darktable.view_manager->copy_paste.copied_imageid));
   if(!targets) return;
@@ -98,6 +120,11 @@ static void _apply(GtkWidget *widget, gpointer data)
 
 static void _export(GtkWidget *widget, gpointer data)
 {
+  if(dt_studio_active())
+  {
+    dt_studio_export();
+    return;
+  }
   dt_lib_module_t *module = dt_lib_get_module("export");
   if(!module || !dt_lib_is_visible_in_view(module, dt_view_manager_get_current_view(darktable.view_manager)))
   {
@@ -117,13 +144,15 @@ static void _export(GtkWidget *widget, gpointer data)
 void gui_update(dt_lib_module_t *self)
 {
   dt_lib_workflow_t *d = self->data;
-  const int count = dt_act_on_get_images_nb(TRUE, FALSE);
+  const gboolean studio = dt_studio_active();
+  const int count = studio ? dt_studio_target_count() : dt_act_on_get_images_nb(TRUE, FALSE);
   const dt_imgid_t source = darktable.view_manager->copy_paste.copied_imageid;
-  gtk_widget_set_sensitive(d->copy, count == 1);
+  const gboolean can_apply = count > 1 || (count == 1 &&
+    (studio ? darktable.develop->image_storage.id : dt_act_on_get_main_image()) != source);
+  gtk_widget_set_sensitive(d->copy, studio ? count > 0 : count == 1);
   gtk_widget_set_tooltip_text(d->export, count ? _("review recipes, destination and output options")
                                                : _("set up export options, then select images to export"));
-  gtk_widget_set_sensitive(d->apply, dt_is_valid_imgid(source)
-                           && (count > 1 || (count == 1 && dt_act_on_get_main_image() != source)));
+  gtk_widget_set_sensitive(d->apply, dt_is_valid_imgid(source) && can_apply);
   gchar *label = g_strdup_printf(_("export (%d)"), count);
   gtk_button_set_label(GTK_BUTTON(d->export), label);
   g_free(label);
@@ -132,6 +161,11 @@ void gui_update(dt_lib_module_t *self)
 static void _targets_changed(gpointer instance, dt_lib_module_t *self)
 {
   dt_lib_gui_queue_update(self);
+}
+
+static void _workspace(GtkWidget *widget, gpointer data)
+{
+  dt_studio_set_enabled(TRUE);
 }
 
 void gui_init(dt_lib_module_t *self)
@@ -147,7 +181,7 @@ void gui_init(dt_lib_module_t *self)
     dt_action_button_new(self, N_("before / after"), _compare, NULL,
                          _("compare the original with the current edit"), GDK_KEY_y, 0),
     dt_action_button_new(self, N_("split"), _compare_layout, NULL,
-                         _("switch between split and side-by-side comparison"), GDK_KEY_y, GDK_SHIFT_MASK));
+                         _("switch comparison mode"), GDK_KEY_y, GDK_SHIFT_MASK));
   d->copy = dt_action_button_new(self, N_("copy..."), _copy, self,
                                  _("choose adjustments to copy from one image"), 0, 0);
   d->apply = dt_action_button_new(self, N_("apply"), _apply, NULL,
@@ -156,7 +190,9 @@ void gui_init(dt_lib_module_t *self)
                                    _("review recipes, destination and output options"), GDK_KEY_e,
                                    GDK_CONTROL_MASK | GDK_SHIFT_MASK);
   gtk_widget_set_name(d->export, "develop-export");
-  self->widget = dt_gui_hbox(d->library, d->edit, d->copy, d->apply, d->export);
+  GtkWidget *workspace = dt_action_button_new(self, N_("workspace"), _workspace, NULL,
+                                              _("return to the Develop workspace"), 0, 0);
+  self->widget = dt_gui_hbox(d->library, d->edit, d->copy, d->apply, d->export, workspace);
   gtk_widget_set_name(self->widget, "develop-toolbar");
   DT_CONTROL_SIGNAL_HANDLE(DT_SIGNAL_SELECTION_CHANGED, _targets_changed);
   DT_CONTROL_SIGNAL_HANDLE(DT_SIGNAL_ACTIVE_IMAGES_CHANGE, _targets_changed);
@@ -166,7 +202,7 @@ void view_enter(dt_lib_module_t *self, dt_view_t *old_view, dt_view_t *new_view)
 {
   const dt_lib_workflow_t *d = self->data;
   const gboolean edit = new_view->view(new_view) == DT_VIEW_DARKROOM;
-  gtk_widget_set_visible(d->library, !edit);
+  gtk_widget_set_visible(d->library, !edit || dt_conf_get_bool("ui_last/develop_workspace"));
   gtk_widget_set_visible(d->edit, edit);
   dt_lib_gui_queue_update(self);
 }

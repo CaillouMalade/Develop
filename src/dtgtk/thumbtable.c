@@ -32,6 +32,7 @@
 #include "gui/accelerators.h"
 #include "gui/drag_and_drop.h"
 #include "gui/gtk.h"
+#include "gui/studio.h"
 #include "views/view.h"
 #include "bauhaus/bauhaus.h"
 
@@ -3271,16 +3272,31 @@ gboolean dt_thumbtable_set_offset_image(dt_thumbtable_t *table,
 
 static void _accel_copy(dt_action_t *action)
 {
+  if(dt_studio_active())
+  {
+    dt_studio_copy(FALSE);
+    return;
+  }
   dt_history_copy(dt_act_on_get_main_image());
 }
 
 static void _accel_copy_parts(dt_action_t *action)
 {
+  if(dt_studio_active())
+  {
+    dt_studio_copy(TRUE);
+    return;
+  }
   dt_history_copy_parts(dt_act_on_get_main_image());
 }
 
 static void _accel_paste(dt_action_t *action)
 {
+  if(dt_studio_active())
+  {
+    dt_studio_apply(FALSE);
+    return;
+  }
   GList *imgs = dt_act_on_get_images(TRUE, TRUE, FALSE);
   dt_dev_undo_start_record(darktable.develop);
   dt_control_paste_history(imgs);
@@ -3289,6 +3305,11 @@ static void _accel_paste(dt_action_t *action)
 
 static void _accel_paste_parts(dt_action_t *action)
 {
+  if(dt_studio_active())
+  {
+    dt_studio_apply(TRUE);
+    return;
+  }
   GList *imgs = dt_act_on_get_images(TRUE, TRUE, FALSE);
   dt_dev_undo_start_record(darktable.develop);
   dt_control_paste_parts_history(imgs);

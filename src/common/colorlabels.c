@@ -26,6 +26,7 @@
 #include "control/conf.h"
 #include "control/control.h"
 #include "gui/gtk.h"
+#include "gui/studio.h"
 #include "gui/accelerators.h"
 #include <gdk/gdkkeysyms.h>
 #include "bauhaus/bauhaus.h"
@@ -328,7 +329,8 @@ static float _action_process_color_label(gpointer target,
 
   if(DT_PERFORM_ACTION(move_size))
   {
-    GList *imgs = dt_act_on_get_images(FALSE, TRUE, FALSE);
+    GList *imgs = dt_studio_active() ? dt_studio_mark_targets() : dt_act_on_get_images(FALSE, TRUE, FALSE);
+    if(!imgs) return DT_ACTION_NOT_VALID;
     dt_colorlabels_toggle_label_on_list(imgs, element ? element - 1 : 5, TRUE);
 
     // if we are in darkroom we show a message as there might be no

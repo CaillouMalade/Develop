@@ -443,7 +443,8 @@ static void _mode_toggle(GtkWidget *button, dt_scopes_t *s)
     }
   }
 
-  dt_conf_set_string("plugins/darkroom/histogram/mode",
+  dt_conf_set_string(dt_conf_get_bool("ui_last/develop_workspace") ? "ui_last/develop_scope"
+                                                                   : "plugins/darkroom/histogram/mode",
                      dt_scopes_call(s->cur_mode, name));
   lib_histogram_update_tooltip(s);
 
@@ -724,7 +725,8 @@ void gui_init(dt_lib_module_t *self)
       &dt_scopes_functions_split,
       &dt_scopes_functions_parade,
       &dt_scopes_functions_histogram,};
-  const char *str = dt_conf_get_string_const("plugins/darkroom/histogram/mode");
+  const char *str = dt_conf_get_string_const(dt_conf_get_bool("ui_last/develop_workspace")
+                                              ? "ui_last/develop_scope" : "plugins/darkroom/histogram/mode");
   s->update_counter = 1;
   s->dragging = FALSE;
   s->cur_mode = &s->modes[DT_SCOPES_MODE_WAVEFORM];  // failsafe

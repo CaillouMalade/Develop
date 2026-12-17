@@ -15,12 +15,13 @@ The manual [Mac build source](mac-build.yml) checks out only RawSpeed, whereami,
 OpenCL headers and libxcf. System LibRaw comes from Homebrew. The workflow uses
 the upstream [Brewfile](../../.ci/Brewfile) with unused optional packages filtered out.
 The override 5.7.0 identifies the upstream processing and model compatibility line.
-Each Mac archive records the exact downstream source commit in its name and plist.
+The disk image name includes the short source revision. The app plist records the full revision.
 
 The build uses the standard Apple Silicon macOS 15 runner. It stages the app
 with the [Homebrew packager](../../packaging/macosx/3_make_hb_darktable_package.sh),
 then [resolves and checks embedded libraries](../../packaging/macosx/develop_bundle.py).
-After extraction into a path with spaces, it validates arm64 slices, ad-hoc
+It creates a compressed HFS+ disk image, verifies it, mounts it read-only and
+copies the app into a path with spaces. It then validates arm64 slices, ad-hoc
 signatures and load commands, then [renders generated DNG and PNG inputs](../../src/tests/develop_smoke.py).
 The packaged desktop executable also initializes GTK through its thumbnail
 interface with an in-memory library. The [thumbnail entry point](../../src/main.c)
@@ -28,13 +29,25 @@ exits with the command result. On macOS, returning from the
 [launch callback](../../src/osx/osx.mm) would leave the
 [AppKit loop](https://developer.apple.com/documentation/appkit/nsapplication/run%28%29?language=objc)
 running. The desktop check first exposed this timeout on `7cd0f8de`. It renders a generated RAW into a 256 by
-192 JPEG, which the CLI decodes and checks. This exercises startup without
-driving the interactive Mac interface. The Windows archive uses the same test.
+192 JPEG, which the CLI decodes and checks.
+
+The thumbnail interface skips the editor shell. A second desktop process
+opens a generated PNG normally, in its own temporary profile and memory
+library. The smoke test requires the rendered image ID to match the active
+editor, the Develop base and workspace colors to resolve, the toolbar,
+Adjust controls, canvas and browser to be mapped, and the temporary preview
+to have cleared. A missing or disabled workspace fails the check. The test
+ends only the process it started. Its disposable profile is never reused.
+This checks startup and layout on the build host. Human review of typography,
+gestures and application feel is a separate step. The Windows archive uses
+the same test.
 The CLI must also refuse to overwrite its generated input, replace a regular
 output and copy a DNG beside an existing XMP without modifying the XMP.
 The tests compare the DNG bytes and parse the new sidecar.
-Only the zipped app and its SHA-256 checksum belong in the private artifact.
-The app is neither Developer ID signed nor notarized.
+The manual workflow uploads only the DMG, without a ZIP wrapper, with seven-day
+retention. It writes the SHA-256 digest to the private run summary. The app
+uses ad-hoc signing and has no notarization or Developer ID signature.
+The workflow here is a source copy. Updating it does not publish or start a job.
 
 ## Windows portable build
 
@@ -78,16 +91,24 @@ request CPU rendering. AI model weights are separate.
 ## Desktop validation
 
 For Windows testing, configure a separate tree with cmocka and
-`-DBUILD_TESTING=ON`. Build the application, plugins and `develop-test-workflow`.
-In a disposable copy of the installed app, place that executable beside
+`-DBUILD_TESTING=ON`. Build the application, plugins, `develop-test-workflow`
+and `develop-test-studio`. In a disposable copy of the installed app, place
+both test executables beside
 `darktable-cli.exe`. Use a new path for the run directory.
 
 ```bash
 python -B src/tests/develop_smoke.py "$app/bin/darktable-cli.exe" "$run" \
-  --workflow "$app/bin/develop-test-workflow.exe" --burst
+  --workflow "$app/bin/develop-test-workflow.exe" --burst \
+  --studio "$app/bin/develop-test-studio.exe"
 ```
 
-The [GTK test](../../src/tests/develop_workflow.c) uses a memory library and
+The [workspace test](../../src/tests/develop_studio.c) runs a fresh profile, a
+second launch and an upgrade fixture with the preview shortcut bindings. It
+uses a disposable on-disk library. The driver fingerprints both the generated
+inputs and their imported copies and checks which JPEG files were written.
+See [workspace verification](Studio.md#verification) for scope and limits.
+
+The [full workspace test](../../src/tests/develop_workflow.c) uses a memory library and
 isolated configuration, cache and temporary directories. It exercises the
 import chooser, protected offline and sidecar names, copy verification,
 culling, pinned inspection, key remapping, rating and color, smart albums,
@@ -103,8 +124,8 @@ AI-enabled build, the test also opens object selection from the cursor row,
 adds and subtracts points and commits a path to a new local adjustment.
 The model is optional and excluded from the archives.
 These tests do not establish camera-specific rendering, hardware acceleration,
-or Mac GUI behavior. See the [workspace guide](Workspace.md) for defaults,
-control mappings and remaining limits.
+or Mac GUI behavior. See the [continuous workspace](Studio.md) for current defaults
+and the [preview guide](Workspace.md) for the original panels.
 
 ## Downstream changes
 

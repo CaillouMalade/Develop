@@ -83,6 +83,7 @@
 #include "gui/presets.h"
 #include "gui/styles.h"
 #include "gui/splash.h"
+#include "gui/studio.h"
 #include "gui/welcome.h"
 #include "imageio/imageio_module.h"
 #include "libs/lib.h"
@@ -2592,6 +2593,7 @@ int dt_init(int argc,
     dt_splash_screen_set_progress(_("loading utility modules"));
     darktable.lib = (dt_lib_t *)calloc(1, sizeof(dt_lib_t));
     dt_lib_init(darktable.lib);
+    dt_studio_init();
   }
 
 /* init lua last, since it's user made stuff it must be in the real environment */
@@ -2615,6 +2617,8 @@ int dt_init(int argc,
 
     // Save the shortcuts including defaults
     dt_shortcuts_save(NULL, TRUE);
+    if(dt_conf_get_int("ui_last/develop_shortcuts_version") < 1)
+      dt_conf_set_int("ui_last/develop_shortcuts_version", 1);
 
     // connect the shortcut dispatcher
     g_signal_connect(dt_ui_main_window(darktable.gui->ui), "event",
@@ -2788,6 +2792,7 @@ void dt_cleanup()
     gtk_widget_hide(dt_ui_main_window(darktable.gui->ui));
     dt_gui_process_events();
 
+    dt_studio_cleanup();
     dt_ctl_switch_mode_to("");
     dt_dbus_destroy(darktable.dbus);
 

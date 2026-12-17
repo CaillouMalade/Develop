@@ -1,4 +1,8 @@
-# Develop desktop workspace
+# Develop preview and full workspace
+
+The [continuous workspace](Studio.md) is now the default. This page documents
+the shipped preview and the panels available through **Settings > Show full
+workspace**. The processing, import and delivery notes still apply.
 
 This is a preview for test images. Work with disposable copies and a fresh Develop profile.
 Keep a separate backup of source files and the profile. A ZIP contains the application,

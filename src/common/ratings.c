@@ -26,6 +26,7 @@
 #include "control/conf.h"
 #include "control/control.h"
 #include "gui/gtk.h"
+#include "gui/studio.h"
 #include "gui/accelerators.h"
 
 #define DT_RATINGS_UPGRADE -1
@@ -306,6 +307,9 @@ static float _action_process_rating(gpointer target,
 
   if(DT_PERFORM_ACTION(move_size))
   {
+    // setting the busy cursor pumps the event loop, so freeze the browser target first
+    GList *imgs = dt_studio_active() ? dt_studio_mark_targets() : dt_act_on_get_images(FALSE, TRUE, FALSE);
+    if(!imgs) return DT_ACTION_NOT_VALID;
     dt_gui_cursor_set_busy();
     if(element != DT_VIEW_REJECT)
     {
@@ -327,7 +331,6 @@ static float _action_process_rating(gpointer target,
       }
     }
 
-    GList *imgs = dt_act_on_get_images(FALSE, TRUE, FALSE);
     dt_ratings_apply_on_list(imgs, element, TRUE);
 
     // if we are in darkroom we show a message as there might be no
