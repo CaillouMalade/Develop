@@ -1979,10 +1979,10 @@ static gboolean _load_scale(dt_studio_t *s)
 {
   // Quartz starts at 72 dpi. Match text to the same logical units as the
   // controls without changing the screen's resolution or the process theme.
+  // Dialogs, menus and the docked modules share the skin and its point sizes
   s->style = gtk_css_provider_new();
-  gchar *style = g_strdup_printf("#studio, #studio-popover, #studio-import-dialog, "
-                                 "#studio-recipe-dialog, #studio-clipboard { -gtk-dpi: %.0f; }",
-                                 DT_PIXEL_APPLY_DPI(96));
+  gchar *style = g_strdup_printf("window, dialog, popover, menu, tooltip, #studio, #studio-popover "
+                                 "{ -gtk-dpi: %.0f; }", DT_PIXEL_APPLY_DPI(96));
   const gboolean loaded = gtk_css_provider_load_from_data(s->style, style, -1, NULL);
   g_free(style);
   if(loaded)

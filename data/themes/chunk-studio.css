@@ -460,7 +460,7 @@ scrollbar.ds-scroll.horizontal slider { min-width: 22.5pt; }
 #studio-toolbar .ds-catalog { color: #d6d6d6; }
 #studio-toolbar .ds-workspace-title {
   min-height: 15pt;
-  font-family: "Segoe UI", sans-serif;
+  font-family: "Segoe UI", "Helvetica Neue", sans-serif;
   font-size: 9.75pt;
   color: #c3c3c3;
   font-weight: 600;
