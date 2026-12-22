@@ -1399,6 +1399,27 @@ error:
 }
 #endif
 
+static void _pixelpipe_process_scopes(dt_develop_t *dev,
+                                      dt_dev_pixelpipe_t *pipe,
+                                      const float *const input,
+                                      const dt_iop_roi_t *roi_in)
+{
+  const dt_iop_order_iccprofile_info_t *const display_profile
+    = dt_ioppr_add_profile_info_for_content(dev, pipe->output_encoding.type,
+                                            pipe->output_encoding.filename,
+                                            pipe->output_encoding.profile,
+                                            INTENT_RELATIVE_COLORIMETRIC);
+
+  // Since histogram is being treated as the second-to-last link
+  // in the pixelpipe and has a "process" call, why not treat it
+  // as an iop? Granted, other views such as tether may also
+  // benefit via a histogram.
+  darktable.lib->proxy.histogram.process(darktable.lib->proxy.histogram.module, input,
+                                         roi_in->width, roi_in->height,
+                                         display_profile,
+                                         dt_ioppr_get_scope_profile_info(dev, &pipe->output_encoding));
+}
+
 static void _pixelpipe_pick_samples(dt_develop_t *dev,
                                     dt_dev_pixelpipe_t *pipe,
                                     dt_iop_module_t *module,
@@ -3762,52 +3783,38 @@ static gboolean _dev_pixelpipe_process_rec(dt_dev_pixelpipe_t *pipe,
       && input) // gamma provides meaningful host bound RGB data as not having OpenCL code
   {
     dt_dev_pixelpipe_t *preview = dev->preview_pipe;
-    const gboolean draft = pipe != preview;
-    if(draft)
+    if(pipe != preview)
     {
       // only borrow an unmasked, complete fitted frame. Never block the
       // viewer on another worker or publish samples for a stale gesture.
       if(pipe != dev->full.pipe || !pipe->fit_source.width || pipe->rendering_adjustment <= 0
          || dt_pthread_mutex_trylock(&preview->mutex)) return FALSE;
       const gint64 now = g_get_monotonic_time();
-      if(preview->scope_gesture != pipe->rendering_adjustment
-         || pipe->rendering_adjustment != g_atomic_int_get(&pipe->adjusting)
-         || now - preview->scope_updated < 100000)
+      const gboolean publish = preview->scope_gesture == pipe->rendering_adjustment
+        && pipe->rendering_adjustment == g_atomic_int_get(&pipe->adjusting)
+        && now - preview->scope_updated >= 100000;
+      if(publish)
       {
-        dt_pthread_mutex_unlock(&preview->mutex);
-        return FALSE;
+        preview->scope_updated = now;
+        _pixelpipe_process_scopes(dev, pipe, input, &roi_in);
       }
-      preview->scope_updated = now;
+      dt_pthread_mutex_unlock(&preview->mutex);
+      if(publish)
+      {
+        dt_control_queue_redraw_widget(darktable.lib->proxy.histogram.module->widget);
+        GtkWidget *presenter = darktable.lib->proxy.histogram.presenter;
+        if(presenter) dt_control_queue_redraw_widget(presenter);
+      }
+      return FALSE;
     }
 
     // Pick RGB/Lab for the primary colorpicker and live samples
-    if(!draft && (darktable.lib->proxy.colorpicker.picker_proxy
-                  || darktable.lib->proxy.colorpicker.live_samples))
+    if(darktable.lib->proxy.colorpicker.picker_proxy
+       || darktable.lib->proxy.colorpicker.live_samples)
     {
       _pixelpipe_pick_samples(dev, pipe, module, *out_format, input, &roi_in);
     }
-
-    const dt_iop_order_iccprofile_info_t *const display_profile
-      = dt_ioppr_add_profile_info_for_content(dev, pipe->output_encoding.type,
-                                              pipe->output_encoding.filename,
-                                              pipe->output_encoding.profile,
-                                              INTENT_RELATIVE_COLORIMETRIC);
-
-    // Since histogram is being treated as the second-to-last link
-    // in the pixelpipe and has a "process" call, why not treat it
-    // as an iop? Granted, other views such as tether may also
-    // benefit via a histogram.
-    darktable.lib->proxy.histogram.process(darktable.lib->proxy.histogram.module, input,
-                                           roi_in.width, roi_in.height,
-                                           display_profile,
-                                           dt_ioppr_get_scope_profile_info(dev, &pipe->output_encoding));
-    if(draft)
-    {
-      dt_pthread_mutex_unlock(&preview->mutex);
-      dt_control_queue_redraw_widget(darktable.lib->proxy.histogram.module->widget);
-      GtkWidget *presenter = darktable.lib->proxy.histogram.presenter;
-      if(presenter) dt_control_queue_redraw_widget(presenter);
-    }
+    _pixelpipe_process_scopes(dev, pipe, input, &roi_in);
   }
   return FALSE;
 }

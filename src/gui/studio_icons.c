@@ -258,10 +258,10 @@ static void _symbol(cairo_t *cr, dt_studio_icon_t icon, double w, double h)
       // pixels, and the inner notch where the lower tip meets them, too much
       for(int i = 0; i < 2; i++)
       {
-        const double t = 7 + 5 * i, h = 8.625, c = 1.3 / M_SQRT2, k = .64;
-        PATH(12 - h - c, t + h - c, 12 - k, t - 2 * c + k, 12 + k, t - 2 * c + k,
-             12 + h + c, t + h - c, 12 + h - c, t + h + c, 12, t + 2 * c,
-             12 - h + c, t + h + c);
+        const double t = 7 + 5 * i, a = 8.625, c = 1.3 / M_SQRT2, k = .64;
+        PATH(12 - a - c, t + a - c, 12 - k, t - 2 * c + k, 12 + k, t - 2 * c + k,
+             12 + a + c, t + a - c, 12 + a - c, t + a + c, 12, t + 2 * c,
+             12 - a + c, t + a + c);
         cairo_close_path(cr);
       }
       cairo_fill(cr);

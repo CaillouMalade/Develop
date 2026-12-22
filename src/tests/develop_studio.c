@@ -2520,7 +2520,7 @@ static gboolean _audit_drawers(dt_studio_t *s, const dt_imgid_t raw)
     {
       dt_dev_viewport_t *port = &darktable.develop->full;
       WAIT(_rendered(s));
-      CHECK(fabsf(dt_dev_get_zoom_scale(port, port->zoom, 1 << port->closeup, FALSE)
+      CHECK(fabs(dt_dev_get_zoom_scale(port, port->zoom, 1 << port->closeup, FALSE)
                    * darktable.gui->ppd - .75f) < .001f);
       _key(GDK_KEY_comma, 0);
       gtk_button_clicked(GTK_BUTTON(s->tabs[DS_TAB_ADJUST]));

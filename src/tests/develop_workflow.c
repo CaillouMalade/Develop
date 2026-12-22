@@ -796,7 +796,7 @@ static gboolean _exercise(gpointer unused)
       CHECK(take && GTK_IS_BUTTON(take->target));
       for(int k = 0; k < 10; k++) g_signal_emit_by_name(take->target, "clicked");
       CHECK(!gtk_widget_get_sensitive(take->target));
-      CHECK(fabsf(dt_dev_get_zoom_scale(&dev->full, dev->full.zoom, 1 << dev->full.closeup, FALSE)
+      CHECK(fabs(dt_dev_get_zoom_scale(&dev->full, dev->full.zoom, 1 << dev->full.closeup, FALSE)
                   * darktable.gui->ppd - 1.0f) < 0.01f);
       dt_action_process("lib/workflow/fit", 0, NULL, NULL, 1.0f);
       dt_action_process("lib/workflow/before @< after", 0, NULL, NULL, 1.0f);
