@@ -33,6 +33,15 @@
 #include "win/main_wrapper.h"
 #endif
 
+// the resolution that gives the interface its unscaled size, see gui/gtk.c
+#ifdef GDK_WINDOWING_QUARTZ
+#define TEST_DPI "screen_dpi_overwrite=72"
+#define TEST_DPI_2X "screen_dpi_overwrite=144"
+#else
+#define TEST_DPI "screen_dpi_overwrite=96"
+#define TEST_DPI_2X "screen_dpi_overwrite=192"
+#endif
+
 static int result = EXIT_FAILURE;
 static int step;
 static gboolean editor_test;
@@ -111,6 +120,10 @@ static void _send_at(GtkWidget *widget, GdkEventType type, double x, double y,
         index = i;
         // Windows may list Shift+Space before Space on the same key
         if(keys[i].level == 0) break;
+#ifdef GDK_WINDOWING_QUARTZ
+        // the keypad decimal follows the main key and has no shortcuts
+        break;
+#endif
       }
     }
     event->key.keyval = key;
@@ -163,9 +176,27 @@ static void _send(GtkWidget *widget, GdkEventType type, int x, int y,
   _send_at(widget, type, x, y, state, key);
 }
 
+// macOS keeps the application the user is in active, so a window opened by a
+// background test never hears that it has the focus. Fields commit only with it
+static void _activate(GtkWidget *window)
+{
+  if(gtk_window_is_active(GTK_WINDOW(window)) || !gtk_widget_get_mapped(window)) return;
+  GdkEvent *event = gdk_event_new(GDK_FOCUS_CHANGE);
+  event->focus_change.window = g_object_ref(gtk_widget_get_window(window));
+  event->focus_change.send_event = TRUE;
+  event->focus_change.in = TRUE;
+  gtk_main_do_event(event);
+  gdk_event_free(event);
+}
+
 static void _key(guint key, GdkModifierType state)
 {
   GtkWidget *window = dt_studio_instance()->window;
+  // shortcuts written here with ctrl use the command key on macOS
+  if(state & GDK_CONTROL_MASK)
+    state = (state & ~GDK_CONTROL_MASK)
+      | gdk_keymap_get_modifier_mask(gdk_keymap_get_for_display(gtk_widget_get_display(window)),
+                                     GDK_MODIFIER_INTENT_PRIMARY_ACCELERATOR);
   _send(window, GDK_KEY_PRESS, 0, 0, state, key);
   _send(window, GDK_KEY_RELEASE, 0, 0, state, key);
 }
@@ -1863,13 +1894,19 @@ static gboolean _scroll_section(dt_studio_t *s, const char *name, int offset)
   GtkWidget *view = gtk_bin_get_child(GTK_BIN(scroll));
   GdkWindow *window = GTK_IS_VIEWPORT(view) ? gtk_viewport_get_bin_window(GTK_VIEWPORT(view))
                                             : gtk_widget_get_window(view);
-  // gtk moves a smooth wheel delta of 1 by the page size to the power 2/3
-  const double unit = pow(page, 2. / 3.);
+  // gtk moves a smooth wheel delta of 1 by the page size to the power 2/3,
+  // and by a single pixel on macOS where the deltas are in pixels already
+  const double notch = pow(page, 2. / 3.);
+#ifdef GDK_WINDOWING_QUARTZ
+  const double unit = 1.;
+#else
+  const double unit = notch;
+#endif
   for(int i = 0; i < 200 && fabs(gtk_adjustment_get_value(adj) - target) > .01; i++)
   {
     const double value = gtk_adjustment_get_value(adj);
     _wheel_at(window, audit_scale * 4., value + audit_scale * 4., GDK_SCROLL_SMOOTH, 0.,
-              CLAMP((target - value) / unit, -1., 1.), 0);
+              CLAMP(target - value, -notch, notch) / unit, 0);
   }
   return fabs(gtk_adjustment_get_value(adj) - target) <= .01;
 }
@@ -2521,7 +2558,7 @@ static gboolean _audit_drawers(dt_studio_t *s, const dt_imgid_t raw)
       dt_dev_viewport_t *port = &darktable.develop->full;
       WAIT(_rendered(s));
       CHECK(fabs(dt_dev_get_zoom_scale(port, port->zoom, 1 << port->closeup, FALSE)
-                   * darktable.gui->ppd - .75f) < .001f);
+                  * darktable.gui->ppd - .75f) < .001f);
       _key(GDK_KEY_comma, 0);
       gtk_button_clicked(GTK_BUTTON(s->tabs[DS_TAB_ADJUST]));
       step = 326;
@@ -2805,6 +2842,7 @@ static gboolean _exercise(gpointer user_data)
   dt_studio_t *s = dt_studio_instance();
   const gboolean docked = audit_scale && ((step >= 306 && step <= 308) || (step >= 330 && step <= 332));
   CHECK(s && (step == 43 || docked || dt_studio_active()));
+  _activate(s->window);
   GtkWidget *area = _find(s->side, "studio-thumbnails");
   GtkWidget *row = _find(s->sidebar, "studio-exposure-exposure");
   GtkWidget *track = _child(row, 1), *entry = _child(row, 2);
@@ -3349,6 +3387,7 @@ static gboolean _upgrade(gpointer user_data)
 {
   dt_studio_t *s = dt_studio_instance();
   CHECK(s && dt_studio_active());
+  _activate(s->window);
   switch(step++)
   {
     case 0:
@@ -3436,7 +3475,7 @@ int main(int argc, char **argv)
     return EXIT_FAILURE;
   char *args[] = { argv[0], "--configdir", config, "--cachedir", cache, "--tmpdir", temp,
                    "--library", db, "--disable-opencl", "-t", "4", "--conf",
-                   audit_scale == 2 ? "screen_dpi_overwrite=192" : "screen_dpi_overwrite=96", NULL };
+                   audit_scale == 2 ? TEST_DPI_2X : TEST_DPI, NULL };
   if(dt_init(g_strv_length(args), args, TRUE, TRUE, NULL)) return EXIT_FAILURE;
   g_timeout_add(200, preview ? _upgrade : _exercise, GINT_TO_POINTER(reopen));
   dt_gui_gtk_run(darktable.gui);

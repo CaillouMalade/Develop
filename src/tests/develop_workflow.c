@@ -205,6 +205,35 @@ static gboolean _respond_to_copy(gpointer data)
 
 static void _key(const guint key)
 {
+  // where a layout has the key on a shifted level, such as the period on a
+  // French keyboard, shortcuts store the plain key and shift. Send that press
+  // to the window, whose dispatcher reads both
+  GtkWidget *window = dt_ui_main_window(darktable.gui->ui);
+  GdkDisplay *display = gtk_widget_get_display(window);
+  GdkKeymap *keymap = gdk_keymap_get_for_display(display);
+  GdkKeymapKey *keys = NULL;
+  int count = 0;
+  if(gdk_keymap_get_entries_for_keyval(keymap, key, &keys, &count) && keys[0].level == 1)
+  {
+    const GdkKeymapKey shifted = keys[0];
+    g_free(keys);
+    for(int i = 0; i < 2; i++)
+    {
+      GdkEvent *event = gdk_event_new(i ? GDK_KEY_RELEASE : GDK_KEY_PRESS);
+      event->key.window = g_object_ref(gtk_widget_get_window(window));
+      event->key.send_event = TRUE;
+      event->key.keyval = key;
+      event->key.hardware_keycode = shifted.keycode;
+      event->key.group = shifted.group;
+      event->key.state = GDK_SHIFT_MASK;
+      event->key.time = g_get_monotonic_time() / 1000 + 25 * i;
+      gdk_event_set_device(event, gdk_seat_get_keyboard(gdk_display_get_default_seat(display)));
+      gtk_main_do_event(event);
+      gdk_event_free(event);
+    }
+    return;
+  }
+  g_free(keys);
   const guint now = g_get_monotonic_time() / 1000;
   dt_shortcut_key_press(0, now, key);
   dt_shortcut_key_release(0, now + 25, key);
