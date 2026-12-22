@@ -151,17 +151,84 @@ changes (where available).
 
 ## UI/UX Improvements
 
+- The Develop browser now puts layout, sorting and search next to the
+  thumbnails. Use the same file and folder dialog across the editor,
+  including advanced tools and export destinations. Hover over a
+  thumbnail rating to reveal all five stars beside the color tag.
+  The selection border now sits inside the thumbnail.
+
+- In Develop, press F6 to move from the photo to the layer selector.
+  Use Tab to reach the new layer button or menu. Arrow keys move
+  through the choices and Space activates the focused button. Press
+  F6 again to return to the photo. Hiding and restoring the panels
+  with Tab now restores the same framing at Fit. The ellipsis in
+  Search opens rating and color filters in the wide browser. Slider
+  tips stay readable when no display work area is available.
+
+- Use the wands in Exposure, High Dynamic Range and White Balance
+  to adjust the current image. Each correction takes one undo step.
+  Drag the viewer zoom control back to Fit. Focus zoom gives more
+  travel to smaller magnifications. Smaller viewer stars retain
+  the full rating target.
+
+- Click the double chevron in a Develop tool header to copy that
+  tool's adjustments to the other selected images in one undo step.
+  Sharpening and Noise Reduction copy only their own settings.
+  Right-click the button or press the Menu key for the full tool.
+
+- Adjust hue and chroma inside each Color Balance wheel and use its
+  side arcs for saturation and lightness. Click a zone name for exact
+  values. Use a section's menu to pin it above the scrolling tools.
+  In Details, aim the Focus crop from Navigator, adjust profiled
+  denoise and start a circle, ellipse or path repair. Sharpening
+  Threshold uses hundredths of a stop, and Granularity now runs from
+  0 to 100 with Fine Grain at 50. Radius and Threshold give more room
+  to fine adjustments while keeping their full ranges. The Focus menu
+  includes viewer zoom and focus peaking.
+
+- Open camera information or History from the tab bar. In the docked
+  layout, a tool outside the current groups now stays visible when you
+  open it with a shortcut. Reopening Filters and Sort in a compact
+  window now keeps both rows visible.
+
+- Fitted adjustments now reuse preview buffers and update the histogram
+  from the fitted image during a drag. Reduced previews use smoother
+  scaling. The viewer keeps the last painted image until the released
+  value is ready. Short renders no longer flash a progress label over
+  the photo while editing. When memory allows, the final render reuses
+  buffers to reduce the wait after releasing a slider. On large
+  displays, full rendering can start as soon as the last preview
+  is ready. A fresh drag can interrupt long CPU color adjustments.
+
+- Develop Studio now uses consistent handles for mask boundaries, Retouch
+  and Relight, with precise numeric entry. The viewer, browser, import
+  and export controls follow the same layout as the editor.
+
+- Develop Studio now keeps the histogram and layers above Adjust, with
+  a filmstrip below the viewer. Use the same compact sliders in the
+  tool stack and expanded processing tools. Dragging a tonal adjustment
+  on a fitted image can show a smaller preview until the edit settles.
+
+- Match color and tone to a reference image, paint a style brush, grade
+  shadows, midtones and highlights on three wheels, or sample the haze
+  color. The four HDR sliders now use the same tonal ranges on the
+  image and on adjustment layers. Existing Tone Equalizer edits still work.
+
+- Inspect a 100% crop alongside the Navigator in Details. Film grain,
+  spot removal and defringing are now next to sharpening and noise reduction.
+
 - In Develop Studio, scroll over a slider to adjust it and undo the
   gesture in one step. Hold Alt to scroll the tool panel.
 
 - Sample a color in the viewer and drag its range on the color wheel.
   Edit channel levels and RGB or Luma curves in the same tool stack.
 
-- Click + to select a new adjustment layer. Paint a mask or fill it,
-  then adjust light, color and local contrast with one shared opacity.
+- Click + above the viewer to start an empty adjustment layer, or
+  choose a filled layer from the adjacent menu. Adjust light, color
+  and local contrast with one shared mask and opacity.
 
 - Adjust perspective strength, flip the image and tune supported lens
-  corrections in Shape. Refine now includes halo suppression and
+  corrections in Shape. Details now includes halo suppression and
   separate luminance, color and single-pixel noise controls.
 
 - Added back and forward navigation in collections, with user-assignable
@@ -723,6 +790,14 @@ changes (where available).
   that way.
 
 ## Bug Fixes
+
+- Fixed a soft 100% view when the window acquired a higher display
+  scale after startup. Returning to 100% in Focus also keeps the same
+  crop when the renderer adds extra room for panning.
+
+- Fixed Studio showing default layer, sharpening and noise reduction
+  settings after reopening an image. The first wheel step now starts
+  from the saved value, even while the preview is rendering.
 
 - Fixed inaccurate delta E reports, overlay markers, and delta E
   calibration optimization in color calibration's color checker tool,
