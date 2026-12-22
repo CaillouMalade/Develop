@@ -795,7 +795,7 @@ static void _bypass(const guint32 key)
                       GINT_TO_POINTER(1));
 }
 
-static void _commit(void)
+static void _commit_edit(void)
 {
   if(!_piece) _piece = calloc(1, sizeof(dt_dev_pixelpipe_iop_t));
   _piece->blendop_data = &flexi_bp;
@@ -825,7 +825,7 @@ static void test_bypass_snapshot_finds_every_committed_key(void **state)
   _bypass(DT_MASKS_REFINE_KEY_GLOBAL);
   _bypass(dt_masks_refine_key_element(2));
   _bypass(dt_masks_refine_key_group(3));
-  _commit();
+  _commit_edit();
 
   assert_true(dt_masks_refine_bypass_lookup(&_piece->refine_bypass,
                                             DT_MASKS_REFINE_KEY_GLOBAL));
@@ -850,7 +850,7 @@ static void test_bypass_snapshot_is_searchable_at_scale(void **state)
     _bypass(dt_masks_refine_key_element(id));
     _bypass(dt_masks_refine_key_group(id));
   }
-  _commit();
+  _commit_edit();
 
   // sorted, as the binary search requires
   for(int i = 1; i < _piece->refine_bypass.nkeys; i++)
@@ -877,7 +877,7 @@ static void test_bypass_snapshot_reaches_nested_groups(void **state)
   flexi_build("u{1,2,i{11}}");
   _bypass(dt_masks_refine_key_element(11));
   _bypass(dt_masks_refine_key_group(FLEXI_GID(1)));
-  _commit();
+  _commit_edit();
 
   assert_true(dt_masks_refine_bypass_lookup(&_piece->refine_bypass,
                                             dt_masks_refine_key_element(11)));
@@ -888,7 +888,7 @@ static void test_bypass_snapshot_reaches_nested_groups(void **state)
 static void test_bypass_lookup_on_an_empty_snapshot(void **state)
 {
   flexi_build("u{1,2}");
-  _commit(); // nothing bypassed
+  _commit_edit(); // nothing bypassed
   assert_false(dt_masks_refine_bypass_lookup(&_piece->refine_bypass,
                                              dt_masks_refine_key_element(1)));
   assert_false(dt_masks_refine_bypass_lookup(&_piece->refine_bypass,
@@ -903,7 +903,7 @@ static void test_bypass_snapshot_is_flexi_only(void **state)
   flexi_build("u{1,2}");
   _bypass(dt_masks_refine_key_element(1));
   flexi_bp.mask_mode = DEVELOP_MASK_ENABLED | DEVELOP_MASK_MASK; // classic
-  _commit();
+  _commit_edit();
 
   assert_int_equal(_piece->refine_bypass.nkeys, 0);
   assert_false(dt_masks_refine_bypass_lookup(&_piece->refine_bypass,
@@ -917,7 +917,7 @@ static void test_bypass_hash_is_canonical(void **state)
   flexi_build("u{1,2,i{3}}");
   _bypass(dt_masks_refine_key_element(3));
   _bypass(dt_masks_refine_key_element(1));
-  _commit();
+  _commit_edit();
   const dt_hash_t first = dt_masks_refine_bypass_hash(&_piece->refine_bypass);
 
   _bypass_teardown(NULL);
@@ -925,7 +925,7 @@ static void test_bypass_hash_is_canonical(void **state)
   flexi_build("u{1,2,i{3}}");
   _bypass(dt_masks_refine_key_element(1)); // opposite insertion order
   _bypass(dt_masks_refine_key_element(3));
-  _commit();
+  _commit_edit();
   assert_int_equal(dt_masks_refine_bypass_hash(&_piece->refine_bypass), first);
 }
 
@@ -933,11 +933,11 @@ static void test_bypass_hash_changes_with_the_set(void **state)
 {
   flexi_build("u{1,2,i{3}}");
   _bypass(dt_masks_refine_key_element(1));
-  _commit();
+  _commit_edit();
   const dt_hash_t one = dt_masks_refine_bypass_hash(&_piece->refine_bypass);
 
   _bypass(dt_masks_refine_key_element(3));
-  _commit();
+  _commit_edit();
   assert_int_not_equal(dt_masks_refine_bypass_hash(&_piece->refine_bypass), one);
 }
 
@@ -947,7 +947,7 @@ static void test_bypass_snapshot_keeps_key_spaces_apart(void **state)
 {
   flexi_build("u{1,2,i{3}}");
   _bypass(dt_masks_refine_key_group(3));
-  _commit();
+  _commit_edit();
 
   assert_true(dt_masks_refine_bypass_lookup(&_piece->refine_bypass,
                                             dt_masks_refine_key_group(3)));

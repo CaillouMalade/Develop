@@ -50,7 +50,7 @@
 // points sampled per cubic segment
 #define SEG_SAMPLES 48
 
-static dt_dev_pixelpipe_t _pipe;
+static dt_dev_pixelpipe_t _test_pipe;
 static dt_develop_t _dev;
 
 static int _setup(void **state)
@@ -59,13 +59,13 @@ static int _setup(void **state)
   // the parallel loops size their thread teams from it
   darktable.num_openmp_threads = dt_get_num_procs();
   memset(&_dev, 0, sizeof(_dev));
-  memset(&_pipe, 0, sizeof(_pipe));
-  _pipe.iwidth = IMG_W;
-  _pipe.iheight = IMG_H;
-  _pipe.processed_width = IMG_W;
-  _pipe.processed_height = IMG_H;
-  _pipe.iscale = 1.0f;
-  _dev.preview_pipe = &_pipe;
+  memset(&_test_pipe, 0, sizeof(_test_pipe));
+  _test_pipe.iwidth = IMG_W;
+  _test_pipe.iheight = IMG_H;
+  _test_pipe.processed_width = IMG_W;
+  _test_pipe.processed_height = IMG_H;
+  _test_pipe.iscale = 1.0f;
+  _dev.preview_pipe = &_test_pipe;
   darktable.develop = &_dev;
   return 0;
 }

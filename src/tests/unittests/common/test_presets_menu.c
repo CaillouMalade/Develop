@@ -54,7 +54,7 @@ static void test_underscore_kept_visible(void **state)
   g_free(label);
 }
 
-int main(void)
+int main(int argc, char *argv[])
 {
   const struct CMUnitTest tests[] = {
     cmocka_unit_test(test_ampersand_not_escaped),

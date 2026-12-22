@@ -1,3 +1,9 @@
+# -municode makes the linker expect wmain(). darktable needs it for UTF-8 argv,
+# but cmocka tests only define main(), so link them with the normal entry point
+if(WIN32)
+  string(REPLACE "-municode" "" CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS}")
+endif(WIN32)
+
 add_subdirectory(catalog)
 add_subdirectory(common)
 add_subdirectory(hdr)
