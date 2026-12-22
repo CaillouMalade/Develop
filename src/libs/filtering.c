@@ -17,6 +17,7 @@
 */
 
 #include "bauhaus/bauhaus.h"
+#include "gui/studio_private.h"
 #include "common/collection.h"
 #include "common/darktable.h"
 #include "common/metadata.h"

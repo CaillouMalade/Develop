@@ -17,6 +17,7 @@
 */
 #include "icon.h"
 #include "gui/gtk.h"
+#include "gui/studio_private.h"
 #include <string.h>
 
 G_DEFINE_TYPE(GtkDarktableIcon, dtgtk_icon, GTK_TYPE_EVENT_BOX);
@@ -35,6 +36,7 @@ static void dtgtk_icon_init(GtkDarktableIcon *icon)
 
 static gboolean _icon_draw(GtkWidget *widget, cairo_t *cr)
 {
+  dt_studio_painted(widget, "ds-glyph");
   g_return_val_if_fail(widget != NULL, FALSE);
   g_return_val_if_fail(DTGTK_IS_ICON(widget), FALSE);
 
@@ -52,8 +54,8 @@ static gboolean _icon_draw(GtkWidget *widget, cairo_t *cr)
 
   /* draw icon */
   if(DTGTK_ICON(widget)->icon)
-    DTGTK_ICON(widget)->icon(cr, 0, 0, allocation.width, allocation.height, DTGTK_ICON(widget)->icon_flags,
-                             DTGTK_ICON(widget)->icon_data);
+    dt_studio_glyph(widget, cr, DTGTK_ICON(widget)->icon, 0, 0, allocation.width, allocation.height,
+                    DTGTK_ICON(widget)->icon_flags, DTGTK_ICON(widget)->icon_data);
 
   return FALSE;
 }

@@ -27,6 +27,7 @@
 #include "gui/accelerators.h"
 #include "gui/color_picker_proxy.h"
 #include "gui/gtk.h"
+#include "gui/studio_private.h"
 #ifdef GDK_WINDOWING_QUARTZ
 #include "osx/osx.h"
 #endif
@@ -201,12 +202,86 @@ static void _request_focus(dt_bauhaus_widget_t *w)
   gtk_widget_set_state_flags(GTK_WIDGET(w), GTK_STATE_FLAG_FOCUSED, FALSE);
 }
 
+static gboolean _studio_controls(void)
+{
+  const dt_studio_t *s = dt_studio_instance();
+  return s && s->tools;
+}
+
+static int _studio_name_height(GtkWidget *widget, const int width);
+
 static float _widget_get_quad_width(const dt_bauhaus_widget_t *w)
 {
-  if(w->show_quad)
-    return darktable.bauhaus->quad_width + INNER_PADDING * 4;
-  else
-    return .0f;
+  if(!w->show_quad) return 0.f;
+  if(_studio_controls()) return w->quad_paint ? DT_PIXEL_APPLY_DPI(20) : 0.f;
+  return darktable.bauhaus->quad_width + INNER_PADDING * 4;
+}
+
+gboolean dt_studio_slider_active(GtkWidget *widget)
+{
+  return _studio_controls() && DT_IS_BAUHAUS_WIDGET(widget)
+         && DT_BAUHAUS_WIDGET(widget)->type == DT_BAUHAUS_SLIDER;
+}
+
+// the widget once laid out, before that its nearest ancestor that is, whose
+// width and place stand in for its own
+static GtkWidget *_studio_placed(GtkWidget *widget)
+{
+  for(GtkWidget *w = widget; w; w = gtk_widget_get_parent(w))
+    if(gtk_widget_get_allocated_width(w) > 1) return w;
+  return widget;
+}
+
+// the geometry at a given width, also asked before the widget has it
+static void _studio_slider_geometry(GtkWidget *widget, const int width, dt_studio_slider_t *info)
+{
+  const dt_bauhaus_widget_t *w = DT_BAUHAUS_WIDGET(widget);
+  const dt_bauhaus_slider_data_t *d = &w->slider;
+  const double unit = DT_PIXEL_APPLY_DPI(1.);
+  const double available = MAX(1., width - w->margin.right - w->padding.right
+                                   - (w->quad_paint ? _widget_get_quad_width(w) : 0.));
+  int left = 0;
+  const dt_studio_t *s = dt_studio_instance();
+  const gboolean aligned = s && s->sidebar && gtk_widget_is_ancestor(widget, s->sidebar)
+                           && gtk_widget_translate_coordinates(_studio_placed(widget), s->sidebar, 0, 0, &left, NULL)
+                           && left < 72. * unit;
+  // keep the rail usable in a nested grid and expand it in wide dialogs
+  info->field_width = MIN(40. * unit, available * .42);
+  info->field = available - info->field_width;
+  if(aligned) info->field = MIN(info->field, 240. * unit - left);
+  info->x = !w->show_label ? 0. : MIN(aligned ? 92. * unit - left : 92. * unit, info->field * .46);
+  info->width = MAX(1., info->field - info->x - 8. * unit);
+  info->zero = d->min < 0.f && d->max > 0.f ? d->curve(-d->min / (d->max - d->min), DT_BAUHAUS_SET) : -1.;
+  info->position = d->pos;
+  info->op = w->module && w->module->type == DT_ACTION_TYPE_IOP_INSTANCE
+             ? ((dt_iop_module_t *)w->module)->op : "";
+  info->decimals = d->digits;
+  info->step = fabsf(d->factor * dt_bauhaus_slider_get_step(widget));
+}
+
+void dt_studio_slider_info(GtkWidget *widget, dt_studio_slider_t *info)
+{
+  _studio_slider_geometry(widget, gtk_widget_get_allocated_width(widget), info);
+}
+
+float dt_studio_slider_value(GtkWidget *widget, const float position)
+{
+  return _slider_normalized_to_value(&DT_BAUHAUS_WIDGET(widget)->slider, position);
+}
+
+static void _studio_draw(dt_bauhaus_widget_t *w, cairo_t *cr)
+{
+  const dt_bauhaus_slider_data_t *d = &w->slider;
+  cairo_pattern_t *color = NULL;
+  if(d->grad_cnt)
+  {
+    color = cairo_pattern_create_linear(0., 0., 1., 0.);
+    for(int k = 0; k < d->grad_cnt; k++)
+      cairo_pattern_add_color_stop_rgb(color, d->grad_pos[k], d->grad_col[k][0],
+                                       d->grad_col[k][1], d->grad_col[k][2]);
+  }
+  dt_studio_slider_draw(GTK_WIDGET(w), cr, color);
+  if(color) cairo_pattern_destroy(color);
 }
 
 static dt_bauhaus_combobox_entry_t *_combobox_entry(const dt_bauhaus_combobox_data_t *d, int pos)
@@ -1306,14 +1381,13 @@ void dt_bauhaus_widget_get_quad_rect(GtkWidget *widget,
   GtkAllocation allocation;
   gtk_widget_get_allocation(widget, &allocation);
 
-  // the quad is the last thing on the row, drawn INNER_PADDING * 4 into the
-  // width _widget_get_quad_width() reserves for it at the end
+  // include the full hit area even when the picker glyph is inset
   const int right = allocation.width - w->margin.right - w->padding.right;
   const int top = w->margin.top + w->padding.top;
 
-  rect->width = darktable.bauhaus->quad_width;
+  rect->width = _studio_controls() ? _widget_get_quad_width(w) : darktable.bauhaus->quad_width;
   rect->height = allocation.height - top - w->margin.bottom - w->padding.bottom;
-  rect->x = right - _widget_get_quad_width(w) + INNER_PADDING * 4;
+  rect->x = right - rect->width;
   rect->y = top;
 }
 
@@ -1395,6 +1469,20 @@ gchar *dt_bauhaus_widget_get_tooltip_markup(GtkWidget *widget,
   {
     dt_bauhaus_widget_t *w = DT_BAUHAUS_WIDGET(widget);
     dt_bauhaus_slider_data_t *d = &w->slider;
+
+    // the Studio rail occupies only part of the row. A position
+    // extrapolated from the whole widget gives a misleading value here
+    if(dt_studio_slider_active(widget))
+    {
+      if(darktable.control->element == DT_ACTION_ELEMENT_BUTTON && w->quad_paint)
+        return markup;
+      char *value = dt_bauhaus_slider_get_text(widget, dt_bauhaus_slider_get(widget));
+      gchar *heading = g_markup_printf_escaped("<b>%s</b>  %s", w->label ? w->label : "", value);
+      g_free(value);
+      if(markup && *markup) dt_util_str_cat(&heading, "\n%s", markup);
+      g_free(markup);
+      return heading;
+    }
 
     const float pos = (x - w->margin.left - w->padding.left) / _widget_width(w);
 
@@ -2960,9 +3048,135 @@ static gboolean _popup_draw(GtkWidget *widget,
   return TRUE;
 }
 
+
+static void _studio_choice(GtkWidget *widget, int position, const char *label)
+{
+  dt_bauhaus_widget_t *w = DT_BAUHAUS_WIDGET(widget);
+  const dt_bauhaus_combobox_data_t *d = &w->combobox;
+  if(position < 0 && d->editable)
+    dt_bauhaus_combobox_set_text(widget, label);
+  else
+  {
+    if(position < 0 || position >= d->entries->len) return;
+    const dt_bauhaus_combobox_entry_t *e = _combobox_entry(d, position);
+    if(!e->sensitive || g_strcmp0(label, e->label)) return;
+  }
+  _combobox_set(w, position, FALSE);
+}
+
+static void _studio_popup(dt_bauhaus_widget_t *w)
+{
+  GtkWidget *widget = GTK_WIDGET(w);
+  if(w->type == DT_BAUHAUS_SLIDER)
+  {
+    dt_studio_slider_key(widget, GDK_KEY_Return, 0);
+    return;
+  }
+  const dt_bauhaus_combobox_data_t *d = &w->combobox;
+  dt_iop_module_t *module = (dt_iop_module_t *)w->module;
+  if(d->populate) d->populate(widget, &module);
+  const int count = d->entries->len;
+  const char **labels = g_new(const char *, count);
+  gboolean *enabled = g_new(gboolean, count);
+  for(int i = 0; i < count; i++)
+  {
+    const dt_bauhaus_combobox_entry_t *e = _combobox_entry(d, i);
+    labels[i] = e->label;
+    enabled[i] = e->sensitive;
+  }
+  dt_studio_choices(widget, w->label, labels, enabled, count, d->active,
+                    d->editable ? (d->active < 0 && d->text ? d->text : "") : NULL, _studio_choice);
+  g_free(labels);
+  g_free(enabled);
+}
+
+// reserve the text inset and paired chevrons even without a separate quad
+#define STUDIO_CHOICE_INSET DT_PIXEL_APPLY_DPI(23.)
+
+static void _studio_select_draw(dt_bauhaus_widget_t *w, cairo_t *cr, double right)
+{
+  GtkWidget *widget = GTK_WIDGET(w);
+  const double u = DT_PIXEL_APPLY_DPI(1.);
+  const double mid = round(.5 * gtk_widget_get_allocated_height(widget));
+  const gboolean enabled = gtk_widget_is_sensitive(widget);
+  const gboolean hover = widget == darktable.bauhaus->hovered;
+  const gboolean focus = gtk_widget_has_visible_focus(widget);
+  const double ink = !enabled ? .43 : hover ? .93 : 195. / 255;
+  gchar *label = w->show_label ? _build_label(w) : NULL;
+  gchar *title = dt_studio_name_title(widget, dt_studio_compact_label(label));
+  if(w->type == DT_BAUHAUS_TOGGLE)
+  {
+    const double em = 13. * u;
+    dt_studio_check(cr, u, mid - .5 * em, em, w->toggle.active);
+    cairo_set_source_rgb(cr, ink, ink, ink);
+    dt_studio_control_text(widget, cr, title, 21. * u, mid, right - 22. * u, PANGO_ALIGN_LEFT);
+  }
+  else
+  {
+    const dt_bauhaus_combobox_data_t *d = &w->combobox;
+    const double x = *title && d->text_align == DT_BAUHAUS_COMBOBOX_ALIGN_RIGHT
+                     ? MIN(92. * u, .43 * right) : 0.;
+    cairo_set_source_rgb(cr, ink, ink, ink);
+    dt_studio_control_text(widget, cr, title, 0., mid, x - 8. * u,
+                           dt_studio_leading_labels(widget) ? PANGO_ALIGN_LEFT : PANGO_ALIGN_RIGHT);
+    // the same field as a Studio selector, button.ds-selector in chunk-studio.css
+    const double shade = (hover ? 74. : 65.) / 255;
+    cairo_set_source_rgb(cr, shade, shade, shade);
+    if(right > x) dt_gui_draw_rounded_rectangle(cr, right - x, 19. * u, x, mid - 9.5 * u);
+    cairo_set_source_rgb(cr, ink, ink, ink);
+    const gboolean listed = d->active >= 0 && d->active < d->entries->len;
+    const char *text = listed ? _combobox_entry(d, d->active)->label : d->text;
+    gchar *caption = listed ? dt_studio_value_title(text) : NULL;
+    dt_studio_control_text(widget, cr, caption ? caption : text, x + 8. * u, mid, right - x - STUDIO_CHOICE_INSET,
+                           d->text_align == DT_BAUHAUS_COMBOBOX_ALIGN_MIDDLE ? PANGO_ALIGN_CENTER : PANGO_ALIGN_LEFT);
+    g_free(caption);
+    const double arrow = right - 9. * u;
+    if(arrow - x > 5. * u)
+      dt_studio_mark_icon(cr, DS_CHOICE, round(arrow - 6. * u), round(mid - 6. * u),
+                          DT_PIXEL_APPLY_DPI(12), DT_PIXEL_APPLY_DPI(12), 0);
+  }
+  if(focus)
+  {
+    cairo_set_source_rgb(cr, 240. / 255, 144. / 255, 58. / 255);
+    cairo_rectangle(cr, 0, mid + 10. * u, right, u);
+    cairo_fill(cr);
+  }
+  g_free(title);
+  g_free(label);
+}
+
+static gboolean _studio_control_draw(GtkWidget *widget, cairo_t *cr)
+{
+  dt_bauhaus_widget_t *w = DT_BAUHAUS_WIDGET(widget);
+  const int width = gtk_widget_get_allocated_width(widget);
+  const int height = gtk_widget_get_allocated_height(widget);
+  const double right = width - w->margin.right - w->padding.right
+                       - (w->quad_paint ? _widget_get_quad_width(w) : 0.);
+  cairo_save(cr);
+  dt_studio_painted(widget, w->type == DT_BAUHAUS_SLIDER ? "ds-rail"
+                            : w->type == DT_BAUHAUS_COMBOBOX ? "ds-selector" : "ds-option");
+  if(w->type == DT_BAUHAUS_SLIDER)
+    _studio_draw(w, cr);
+  else
+    _studio_select_draw(w, cr, right);
+  if(w->quad_paint && w->show_quad)
+  {
+    const gboolean active = (w->quad_paint_flags & CPF_ACTIVE) != 0;
+    const double a = gtk_widget_is_sensitive(widget) ? 160. / 255 : .36;
+    if(active) cairo_set_source_rgb(cr, 240. / 255, 144. / 255, 58. / 255);
+    else cairo_set_source_rgb(cr, a, a, a);
+    const int size = MIN(height, DT_PIXEL_APPLY_DPI(15));
+    dt_studio_glyph(widget, cr, w->quad_paint, right + (_widget_get_quad_width(w) - size) / 2, (height - size) / 2,
+                    size, size, w->quad_paint_flags, w->quad_paint_data);
+  }
+  cairo_restore(cr);
+  return TRUE;
+}
+
 static gboolean _widget_draw(GtkWidget *widget,
                              cairo_t *crf)
 {
+  if(_studio_controls()) return _studio_control_draw(widget, crf);
   GtkAllocation allocation;
   gtk_widget_get_allocation(widget, &allocation);
   dt_bauhaus_widget_t *w = DT_BAUHAUS_WIDGET(widget);
@@ -3074,6 +3288,12 @@ static gboolean _widget_draw(GtkWidget *widget,
     }
     case DT_BAUHAUS_SLIDER:
     {
+      if(dt_studio_slider_active(widget))
+      {
+        cairo_translate(cr, -w->margin.left - w->padding.left, -w->margin.top - w->padding.top);
+        _studio_draw(w, cr);
+        break;
+      }
       // line for orientation
       _draw_baseline(w, cr, w3, h3);
 
@@ -3200,6 +3420,7 @@ static gint _natural_width(GtkWidget *widget,
 
       natural_size = MAX(natural_size, label_width + entry_width / PANGO_SCALE);
     }
+    if(!popup && _studio_controls()) natural_size += ceil(STUDIO_CHOICE_INSET);
   }
   else if(w->type == DT_BAUHAUS_TOGGLE)
   {
@@ -3246,6 +3467,14 @@ static void _widget_get_preferred_height(GtkWidget *widget,
 {
   dt_bauhaus_widget_t *w = (dt_bauhaus_widget_t *)widget;
   _margins_retrieve(w);
+  if(_studio_controls())
+  {
+    // a container that asks without a width, such as a notebook page, gets
+    // the height for the width the row has, or will have as laid out first
+    const int need = _studio_name_height(widget, gtk_widget_get_allocated_width(_studio_placed(widget)));
+    *natural_height = *minimum_height = MAX(DT_PIXEL_APPLY_DPI(24), need);
+    return;
+  }
 
   *minimum_height = w->margin.top + w->margin.bottom + w->padding.top + w->padding.bottom;
   if(w->show_label || w->type != DT_BAUHAUS_SLIDER)
@@ -3260,6 +3489,72 @@ static void _widget_get_preferred_height(GtkWidget *widget,
   }
 
   *natural_height = *minimum_height;
+}
+
+// the height a Studio name needs at width beyond the usual row, or 0
+static int _studio_name_height(GtkWidget *widget, const int width)
+{
+  dt_bauhaus_widget_t *w = DT_BAUHAUS_WIDGET(widget);
+  if(!w->show_label || width <= 1) return 0;
+  const double u = DT_PIXEL_APPLY_DPI(1.);
+  int need = 0;
+  if(w->type == DT_BAUHAUS_SLIDER)
+  {
+    if(!dt_studio_slider_active(widget)) return 0;
+    dt_studio_slider_t info;
+    _studio_slider_geometry(widget, width, &info);
+    need = dt_studio_slider_name_height(widget, info.x - 9. * u);
+  }
+  else
+  {
+    // the same name and room as _studio_select_draw()
+    const double right = width - w->margin.right - w->padding.right
+                         - (w->quad_paint ? _widget_get_quad_width(w) : 0.);
+    gchar *label = _build_label(w);
+    gchar *title = dt_studio_name_title(widget, dt_studio_compact_label(label));
+    double room = 0.;
+    if(w->type == DT_BAUHAUS_TOGGLE)
+      room = right - 22. * u;
+    else if(*title && w->combobox.text_align == DT_BAUHAUS_COMBOBOX_ALIGN_RIGHT)
+      room = MIN(92. * u, .43 * right) - 8. * u;
+    need = dt_studio_control_text_height(widget, title, room);
+    g_free(title);
+    g_free(label);
+  }
+  return need;
+}
+
+// a Studio name that needs more than two lines makes its row taller, in
+// the same layout pass where the container asks with a width
+static void _widget_get_preferred_height_for_width(GtkWidget *widget, gint width,
+                                                   gint *minimum_height, gint *natural_height)
+{
+  _widget_get_preferred_height(widget, minimum_height, natural_height);
+  if(!_studio_controls()) return;
+  const int need = _studio_name_height(widget, width);
+  if(need > *minimum_height) *minimum_height = *natural_height = need;
+}
+
+static gboolean _studio_resize(gpointer data)
+{
+  gtk_widget_queue_resize(GTK_WIDGET(data));
+  g_object_unref(data);
+  return G_SOURCE_REMOVE;
+}
+
+// the first layout has no width to measure a Studio name at; a row out
+// of view is laid out though never drawn, so correct its height once the
+// width is known, after the allocation that must not resize itself
+static void _widget_size_allocate(GtkWidget *widget, GtkAllocation *allocation)
+{
+  GTK_WIDGET_CLASS(dt_bh_parent_class)->size_allocate(widget, allocation);
+  if(_studio_controls() && allocation->height < _studio_name_height(widget, allocation->width))
+    g_idle_add(_studio_resize, g_object_ref(widget));
+}
+
+static GtkSizeRequestMode _widget_get_request_mode(GtkWidget *widget)
+{
+  return GTK_SIZE_REQUEST_HEIGHT_FOR_WIDTH;
 }
 
 static void _popup_hide()
@@ -3295,6 +3590,11 @@ static void _popup_show(GtkWidget *widget)
   // so there is nothing a popup could offer
   if(w->type == DT_BAUHAUS_TOGGLE) return;
 
+  if(_studio_controls())
+  {
+    _studio_popup(w);
+    return;
+  }
   if(bh->current) _popup_hide();
   bh->current = w;
   bh->keys_cnt = 0;
@@ -3566,9 +3866,11 @@ static void _widget_scroll(GtkEventControllerScroll *controller,
     // handle speed adjustment in mapping mode in dispatcher
     dt_shortcut_dispatcher(widget, (GdkEvent*)event, NULL);
   }
+  else if(dt_studio_slider_active(widget))
+    dt_studio_slider_scroll(widget, controller, dx, dy);
   else
   {
-    gtk_widget_grab_focus(widget);
+    if(!_studio_controls()) gtk_widget_grab_focus(widget);
 
     int magnitude_x = fabs(dx);
     int magnitude_y = fabs(dy);
@@ -3576,7 +3878,7 @@ static void _widget_scroll(GtkEventControllerScroll *controller,
     if(magnitude_x || magnitude_y)
     {
       dt_bauhaus_widget_t *w = (dt_bauhaus_widget_t *)widget;
-      _request_focus(w);
+      if(!_studio_controls()) _request_focus(w);
 
       if(w->type == DT_BAUHAUS_SLIDER)
       {
@@ -3615,6 +3917,10 @@ static void _widget_scroll(GtkEventControllerScroll *controller,
 static gboolean _widget_key_press(GtkWidget *widget, GdkEventKey *event)
 {
   dt_bauhaus_widget_t *w = (dt_bauhaus_widget_t *)widget;
+
+  if(dt_studio_slider_active(widget)
+     && dt_studio_slider_key(widget, dt_gdk_event_get_keyval(event), dt_gdk_event_get_state(event)))
+    return TRUE;
 
   int delta = -1;
   switch(dt_gdk_event_get_keyval(event))
@@ -4123,6 +4429,16 @@ static void _widget_button_press(GtkGestureSingle *gesture,
   gboolean passthrough_from_histogram =
     dt_gui_get_widget(gesture) != widget;
 
+  if(!passthrough_from_histogram && dt_gui_current_button(gesture) == GDK_BUTTON_PRIMARY
+     && !darktable.control->mapping_widget && dt_studio_slider_active(widget)
+     && !(n_press == 2 && dt_modifier_eq(gesture, GDK_CONTROL_MASK))
+     && !(w->quad_paint && w->show_quad && x > w->margin.left + w->padding.left + _widget_width(w)))
+  {
+    dt_studio_slider_press(widget, gesture, n_press, x, y);
+    dt_gui_claim(gesture);
+    return;
+  }
+
   if(!passthrough_from_histogram)
   {
     _request_focus(w);
@@ -4136,7 +4452,7 @@ static void _widget_button_press(GtkGestureSingle *gesture,
 
   if(w->quad_paint
      && !passthrough_from_histogram
-     && pos > 1.0f + INNER_PADDING / width)
+     && (_studio_controls() ? w->show_quad && pos > 1.f : pos > 1.0f + INNER_PADDING / width))
   {
     dt_bauhaus_widget_press_quad(widget);
   }
@@ -4197,6 +4513,8 @@ static void _widget_button_release(GtkGestureSingle *gesture,
 
   dt_gui_claim(gesture);
   if(w->type != DT_BAUHAUS_SLIDER) return;
+  if(dt_studio_slider_active(widget))
+    dt_studio_slider_release(widget, gesture, n_press, x, y);
 
   dt_bauhaus_slider_data_t *d = &w->slider;
   if(gtk_gesture_single_get_current_button(gesture) == GDK_BUTTON_PRIMARY)
@@ -4220,6 +4538,25 @@ static void _widget_motion(GtkEventControllerMotion *controller,
   dt_bauhaus_widget_t *w = DT_BAUHAUS_WIDGET(widget);
   dt_bauhaus_slider_data_t *d = &w->slider;
   dt_bauhaus_t *bh = darktable.bauhaus;
+
+  if(dt_studio_slider_active(widget))
+  {
+    dt_studio_slider_motion(widget, controller, x, y);
+    dt_bauhaus_static_hover_preview_t preview =
+      g_object_get_data(G_OBJECT(w), "dt-bauhaus-static-hover-preview");
+    if(preview && !(dt_gui_get_current_event_state(GTK_EVENT_CONTROLLER(controller)) & GDK_BUTTON1_MASK))
+    {
+      dt_studio_slider_t info;
+      dt_studio_slider_info(widget, &info);
+      const double radius = DT_PIXEL_APPLY_DPI(7);
+      if(x >= info.x && x <= info.x + info.width)
+      {
+        const float pos = CLAMP((x - info.x - radius) / MAX(1., info.width - 2. * radius), 0., 1.);
+        preview(widget, dt_studio_slider_value(widget, pos),
+                g_object_get_data(G_OBJECT(w), "dt-bauhaus-static-hover-preview-data"));
+      }
+    }
+  }
 
   const float width = _widget_width(w);
   const float pos = (x - w->margin.left - w->padding.left) / width;
@@ -4295,6 +4632,9 @@ static void dt_bh_class_init(DtBauhausWidgetClass *class)
   widget_class->key_press_event = _widget_key_press;
   widget_class->get_preferred_width = _widget_get_preferred_width;
   widget_class->get_preferred_height = _widget_get_preferred_height;
+  widget_class->get_preferred_height_for_width = _widget_get_preferred_height_for_width;
+  widget_class->get_request_mode = _widget_get_request_mode;
+  widget_class->size_allocate = _widget_size_allocate;
   // widget_class->measure = _widget_measure;
   G_OBJECT_CLASS(class)->finalize = _widget_finalize;
 }
@@ -4328,6 +4668,7 @@ static void dt_bh_init(DtBauhausWidget *w)
     dt_gui_connect_scroll(w, GTK_EVENT_CONTROLLER_SCROLL_BOTH_AXES
                              | GTK_EVENT_CONTROLLER_SCROLL_DISCRETE,
                           _widget_scroll, widget);
+  g_signal_connect(scroll_controller, "scroll-end", G_CALLBACK(dt_studio_slider_end), widget);
   // allows for capturing propagated events from other widgets
   gtk_event_controller_set_propagation_phase(scroll_controller, GTK_PHASE_BUBBLE);
 

@@ -1,38 +1,38 @@
 @import url("darktable.css");
 @import url("chunk-fonts.css");
 
-@define-color bg_color #212225;
-@define-color border_color #141518;
-@define-color fg_color #d9dcdf;
-@define-color disabled_fg_color #858990;
-@define-color plugin_bg_color #292b2e;
-@define-color plugin_label_color #b3b7bc;
-@define-color collapsible_bg_color #303237;
-@define-color field_bg #191a1e;
-@define-color field_active_bg #303237;
-@define-color field_selected_bg #395756;
-@define-color button_bg #383b3f;
-@define-color button_fg #c5c9ce;
-@define-color button_border #474a4e;
-@define-color button_hover_bg #51555a;
+@define-color bg_color #2d2d2d;
+@define-color border_color #191919;
+@define-color fg_color #c3c3c3;
+@define-color disabled_fg_color #808080;
+@define-color plugin_bg_color #2d2d2d;
+@define-color plugin_label_color #bdbdbd;
+@define-color collapsible_bg_color #313131;
+@define-color field_bg #232323;
+@define-color field_active_bg #313131;
+@define-color field_selected_bg #5a4533;
+@define-color button_bg #414141;
+@define-color button_fg #c3c3c3;
+@define-color button_border #4b4b4b;
+@define-color button_hover_bg #535353;
 @define-color button_hover_fg #ffffff;
-@define-color bauhaus_bg #17181a;
-@define-color bauhaus_fill #92979c;
-@define-color darkroom_bg_color #191919;
-@define-color lighttable_bg_color #1d1d1d;
-@define-color filmstrip_bg_color #171717;
-@define-color thumbnail_bg_color #303135;
-@define-color thumbnail_fg_color #b9bdc2;
-@define-color thumbnail_font_color #d6d9dd;
-@define-color thumbnail_selected_bg_color #505558;
-@define-color thumbnail_hover_bg_color #434548;
-@define-color culling_selected_border_color #80dbd1;
-@define-color develop_accent #80dbd1;
+@define-color bauhaus_bg #232323;
+@define-color bauhaus_fill #a0a0a1;
+@define-color darkroom_bg_color #2d2d2d;
+@define-color lighttable_bg_color #2d2d2d;
+@define-color filmstrip_bg_color #2d2d2d;
+@define-color thumbnail_bg_color #2d2d2d;
+@define-color thumbnail_fg_color #c3c3c3;
+@define-color thumbnail_font_color #c3c3c3;
+@define-color thumbnail_selected_bg_color #494949;
+@define-color thumbnail_hover_bg_color #414141;
+@define-color culling_selected_border_color #f0903a;
+@define-color develop_accent #f0903a;
 
 #view-label, #view-dropdown {
   font-size: 1.05em;
   font-weight: 600;
-  color: #a1a6ac;
+  color: #a0a0a0;
   padding: 0.4em 0.55em;
 }
 
@@ -81,7 +81,7 @@
 
 #basics-header-box {
   border-top: 1px solid @border_color;
-  background-color: #303236;
+  background-color: #2d2d2d;
   padding: 0.2em 0.4em;
 }
 
@@ -95,10 +95,10 @@
   border: none;
   padding: 0.25em 0.4em;
   font-weight: 600;
-  color: #a3a7ab;
+  color: #a0a0a0;
 }
 
-#quick-section:checked { color: #f0f2f4; }
+#quick-section:checked { color: #e0e0e0; }
 #quick-section:hover { color: @develop_accent; }
 
 #develop-library {
@@ -112,12 +112,12 @@
   border-radius: 3px;
 }
 
-#develop-library #develop-queue { background: #263f37; }
-#develop-library #develop-queue label { color: #acf1be; }
-#develop-library #develop-queue:hover { background: #335748; }
+#develop-library #develop-queue { background: #363636; }
+#develop-library #develop-queue label { color: #c3c3c3; }
+#develop-library #develop-queue:hover { background: #474747; }
 #develop-library #develop-receipt { background: transparent; border-color: transparent; padding: 2px 6px; }
-#develop-library #develop-receipt:hover { background: #353a3e; border-color: #52585c; }
-#develop-library #develop-receipt:hover label { color: #9be5dc; }
+#develop-library #develop-receipt:hover { background: #414141; border-color: #5a5a5a; }
+#develop-library #develop-receipt:hover label { color: #f0903a; }
 
 #develop-cursors button {
   padding: 0.25em;
@@ -129,7 +129,7 @@
 
 #develop-cursors button:hover {
   color: @develop_accent;
-  background-color: #353b3e;
+  background-color: #414141;
 }
 
 #develop-cursors .dt_bauhaus {
@@ -137,27 +137,23 @@
 }
 
 #develop-toolbar {
-  padding: 0.35em 0.55em;
+  padding: 2.25pt 4.5pt;
+  background: @bg_color;
 }
 
-#develop-toolbar button {
-  border: 1px solid transparent;
-  border-radius: 4px;
-  padding: 0.45em 0.8em;
-  margin: 0 0.12em;
-  color: @fg_color;
-  background-color: #303236;
+#develop-toolbar button.ds-tool-command {
+  border: none;
+  box-shadow: none;
+  margin: 0 0.75pt;
+  padding: 3pt 5.25pt;
+  color: #a0a0a0;
+  border-radius: 2.25pt;
+  background: transparent;
 }
-
-#develop-toolbar button:hover { background-color: #484b50; }
-#develop-toolbar button:disabled { color: @disabled_fg_color; }
-#develop-toolbar #develop-export {
-  background-color: @develop_accent;
-  color: #111c1c;
-  font-weight: 600;
-}
-#develop-toolbar #develop-export label { color: #111c1c; }
-#develop-toolbar #develop-export:hover { background-color: #a5eee6; }
+#develop-toolbar button.ds-tool-command label { font-size: 8.25pt; color: #969696; }
+#develop-toolbar button.ds-tool-command:hover { background: #3b3b3b; color: @fg_color; }
+#develop-toolbar button.ds-tool-command:hover label { color: @fg_color; }
+#develop-toolbar button.ds-tool-command:disabled { opacity: 0.45; }
 
 #splashscreen {
   background-color: #1a1c1f;

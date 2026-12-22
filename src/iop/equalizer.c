@@ -236,6 +236,9 @@ void gui_init(dt_iop_module_t *self)
 
   self->widget = dt_ui_label_new(_("this module will be removed in the future\nand is only here so you can "
                                    "switch it off\nand move to the new equalizer."));
+  // the notice wraps to the panel's width rather than losing its line ends
+  gtk_label_set_ellipsize(GTK_LABEL(self->widget), PANGO_ELLIPSIZE_NONE);
+  gtk_label_set_line_wrap(GTK_LABEL(self->widget), TRUE);
 }
 
 // clang-format off

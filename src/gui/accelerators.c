@@ -26,13 +26,17 @@
 #include "control/control.h"
 #include "gui/color_picker_proxy.h"
 #include "gui/gtk.h"
+#include "gui/studio_files.h"
 #include "gui/presets.h"
-#include "gui/studio.h"
+#include "gui/studio_private.h"
 #include "dtgtk/expander.h"
 #include "bauhaus/bauhaus.h"
 #include "develop/masks.h"
 
 #include <gtk/gtk.h>
+#ifdef _WIN32
+#include <gdk/gdkwin32.h>
+#endif
 #include <math.h>
 
 typedef struct dt_shortcut_t
@@ -1143,6 +1147,63 @@ void dt_shortcut_copy_lua(dt_action_t *action, gchar *preset_name)
   _shortcut_copy_lua(widget, &shortcut, preset_name);
 }
 
+#ifdef _WIN32
+// GDK can report an empty monitor list on a remote Windows display. Its
+// root coordinates then overflow, so place only that popup in native pixels.
+static gboolean _tooltip_place_on_windows(GtkWidget *content, GdkFrameClock *clock, gpointer data)
+{
+  const RECT *anchor = data;
+  GtkWidget *top = gtk_widget_get_ancestor(content, GTK_TYPE_WINDOW);
+  if(!top || gtk_window_get_window_type(GTK_WINDOW(top)) != GTK_WINDOW_POPUP)
+    return G_SOURCE_REMOVE;
+
+  HWND window = GDK_WINDOW_HWND(gtk_widget_get_window(top));
+  RECT rect;
+  MONITORINFO monitor = { .cbSize = sizeof(monitor) };
+  if(!GetWindowRect(window, &rect)
+     || !GetMonitorInfoW(MonitorFromRect(anchor, MONITOR_DEFAULTTONEAREST), &monitor))
+    return G_SOURCE_REMOVE;
+
+  const RECT work = monitor.rcWork;
+  const int width = rect.right - rect.left, height = rect.bottom - rect.top;
+  const int gap = 6 * gtk_widget_get_scale_factor(content);
+  const int x = anchor->left + (anchor->right - anchor->left - width) / 2;
+  const int y = anchor->bottom + gap + height <= work.bottom
+                  ? anchor->bottom + gap : anchor->top - height - gap;
+  SetWindowPos(window, NULL,
+               MAX(work.left, MIN(x, work.right - width)),
+               MAX(work.top, MIN(y, work.bottom - height)), 0, 0,
+               SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER);
+  return G_SOURCE_REMOVE;
+}
+
+static void _tooltip_windows_anchor(GtkWidget *content, GtkWidget *owner, int x, int y)
+{
+  GtkWidget *top = gtk_widget_get_ancestor(owner, GTK_TYPE_WINDOW);
+  int left, upper;
+  if(!top || !gtk_widget_translate_coordinates(owner, top, 0, 0, &left, &upper)) return;
+  POINT origin = { 0 };
+  if(!ClientToScreen(GDK_WINDOW_HWND(gtk_widget_get_window(top)), &origin)) return;
+
+  const int factor = gtk_widget_get_scale_factor(top);
+  const int w = gtk_widget_get_allocated_width(owner);
+  const int h = gtk_widget_get_allocated_height(owner);
+  RECT *anchor = g_new(RECT, 1);
+  anchor->left = origin.x + left * factor;
+  anchor->top = origin.y + upper * factor;
+  anchor->right = anchor->left + w * factor;
+  anchor->bottom = anchor->top + h * factor;
+  if(w > DT_PIXEL_APPLY_DPI(240) && x >= 0 && x < w)
+    anchor->left = anchor->right = anchor->left + x * factor;
+  if(h > DT_PIXEL_APPLY_DPI(80) && y >= 0 && y < h)
+  {
+    anchor->top += y * factor;
+    anchor->bottom = anchor->top + 20 * factor;
+  }
+  gtk_widget_add_tick_callback(content, _tooltip_place_on_windows, anchor, g_free);
+}
+#endif
+
 static void _tooltip_reposition(GtkWidget *widget,
                                 GdkRectangle *allocation,
                                 gpointer user_data)
@@ -1237,7 +1298,7 @@ gboolean dt_shortcut_tooltip_callback(GtkWidget *widget,
      || darktable.gui->hide_tooltips)
     return FALSE;
 
-#if !GTK_CHECK_VERSION(4, 0, 0)
+#if defined(_WIN32) || !GTK_CHECK_VERSION(4, 0, 0)
   // GTK anchors the tooltip to the widget it queried, which the code below may replace by its parent
   GtkWidget *const queried = widget;
   const gint queried_x = x, queried_y = y;
@@ -1415,7 +1476,12 @@ gboolean dt_shortcut_tooltip_callback(GtkWidget *widget,
     if(description    ) dt_util_str_cat(&markup_text, markup_text ? "\n\n%s" : "%s", description);
 
     GtkWidget *label = gtk_label_new(NULL);
+    dt_gui_add_class(label, "ds-hint");
     gtk_label_set_markup(GTK_LABEL(label), markup_text);
+    // without a monitor work area GTK can wrap a hint to the width of a single word
+    int width;
+    pango_layout_get_pixel_size(gtk_label_get_layout(GTK_LABEL(label)), &width, NULL);
+    gtk_widget_set_size_request(label, MIN(width, DT_PIXEL_APPLY_DPI(320)), -1);
     gtk_label_set_line_wrap(GTK_LABEL(label), TRUE);
     // Set a preferred width for tooltips that have no manual line breaks,
     // or that contain markup tags (which tend to produce long runs of text).
@@ -1437,7 +1503,12 @@ gboolean dt_shortcut_tooltip_callback(GtkWidget *widget,
 
   gtk_widget_show_all(vbox);
   gtk_tooltip_set_custom(tooltip, vbox);
-  g_signal_connect(G_OBJECT(vbox), "size-allocate", G_CALLBACK(_tooltip_reposition), widget);
+#ifdef _WIN32
+  if(!gdk_display_get_n_monitors(gtk_widget_get_display(queried)))
+    _tooltip_windows_anchor(vbox, queried, queried_x, queried_y);
+  else
+#endif
+    g_signal_connect(G_OBJECT(vbox), "size-allocate", G_CALLBACK(_tooltip_reposition), widget);
 #if !GTK_CHECK_VERSION(4, 0, 0)
   if(!keyboard_mode
      && dt_gui_get_session_type() == DT_GUI_SESSION_WAYLAND
@@ -1827,7 +1898,7 @@ typedef enum
   SHORTCUT_VIEW_COLUMNS
 } field_id;
 
-#define NUM_INSTANCES 5 // or 3, but change char relative[] = "-2" to "-1"
+#define NUM_INSTANCES 5
 const gchar *instance_label[/*NUM_INSTANCES*/]
   = { N_("preferred"),
       N_("first"),
@@ -1978,173 +2049,165 @@ static dt_shortcut_t *_find_edited_shortcut(GtkTreeModel *model,
   return g_sequence_get(data_ptr);
 }
 
-static void _element_editing_started(GtkCellRenderer *renderer,
-                                     GtkCellEditable *editable,
-                                     char *path,
-                                     gpointer data)
+// The tree owns focus and the filtered row. Resolve that same row again
+// after the popup closes so a filter change cannot edit a different command.
+typedef struct dt_shortcut_choice_t
 {
-  dt_shortcut_t *s = _find_edited_shortcut(data, path);
+  GtkTreeRowReference *row;
+  field_id field;
+  const dt_action_t *action;
+  int element;
+} dt_shortcut_choice_t;
 
-  GtkComboBox *combo_box = GTK_COMBO_BOX(editable);
-  GtkListStore *store = GTK_LIST_STORE(gtk_combo_box_get_model(combo_box));
-  gtk_list_store_clear(store);
+typedef struct DtShortcutCell
+{
+  GtkCellRendererText parent;
+  field_id field;
+} DtShortcutCell;
+typedef GtkCellRendererTextClass DtShortcutCellClass;
+G_DEFINE_TYPE(DtShortcutCell, dt_shortcut_cell, GTK_TYPE_CELL_RENDERER_TEXT)
 
-  int show_all = s->action->type != DT_ACTION_TYPE_FALLBACK;
-  for(const dt_action_element_def_t *element = _action_find_elements(s->action);
-      element && element->name ;
-      element++)
-    gtk_list_store_insert_with_values(store, NULL, -1, 0,
-                                      show_all++
-                                      ? _(element->name)
-                                      : _("(unchanged)"), -1);
-
-  gtk_combo_box_set_active(combo_box, s->element);
+static void _free_shortcut_choice(gpointer data)
+{
+  dt_shortcut_choice_t *choice = data;
+  gtk_tree_row_reference_free(choice->row);
+  g_free(choice);
 }
 
-static void _element_changed(GtkCellRendererCombo *combo,
-                             char *path_string,
-                             GtkTreeIter *new_iter,
-                             gpointer data)
+static void _shortcut_chosen(GtkWidget *view, int index, const char *label)
 {
-  dt_shortcut_t *s = _find_edited_shortcut(data, path_string);
-
-  GtkTreeModel *model = NULL;
-  g_object_get(combo, "model", &model, NULL);
-  GtkTreePath *path = gtk_tree_model_get_path(model, new_iter);
-  const gint new_index = gtk_tree_path_get_indices(path)[0];
+  dt_shortcut_choice_t *choice = g_object_get_data(G_OBJECT(view), "studio-shortcut");
+  if(!choice || index < 0 || !gtk_tree_row_reference_valid(choice->row)) return;
+  GtkTreeModel *model = gtk_tree_view_get_model(GTK_TREE_VIEW(view));
+  if(model != gtk_tree_row_reference_get_model(choice->row)) return;
+  GtkTreePath *path = gtk_tree_row_reference_get_path(choice->row);
+  if(!path) return;
+  char *key = gtk_tree_path_to_string(path);
   gtk_tree_path_free(path);
-
-  const dt_action_element_def_t *elements = _action_find_elements(s->action);
-  if(elements[s->element].effects != elements[new_index].effects)
+  dt_shortcut_t *s = _find_edited_shortcut(model, key);
+  g_free(key);
+  if(!s || s->action != choice->action || s->element != choice->element || !s->views) return;
+  if(choice->field == SHORTCUT_VIEW_ELEMENT)
   {
-    s->effect = _shortcut_default_effect(s);
+    const dt_action_element_def_t *elements = _action_find_elements(s->action);
+    if(!elements) return;
+    for(int i = 0; i <= index; i++)
+      if(!elements[i].name) return;
+    if(elements[s->element].effects != elements[index].effects)
+      s->effect = _shortcut_default_effect(s);
+    s->element = index;
   }
-  s->element = new_index;
-
+  else if(choice->field == SHORTCUT_VIEW_EFFECT)
+  {
+    s->effect = _shortcut_is_move(s) && (index == DT_ACTION_EFFECT_DEFAULT_UP
+                                       || index == DT_ACTION_EFFECT_DEFAULT_DOWN)
+                ? DT_ACTION_EFFECT_DEFAULT_MOVE : index;
+  }
+  else if(choice->field == SHORTCUT_VIEW_INSTANCE)
+    s->instance = (index + 1) / 2 * (index % 2 ? 1 : -1);
+  else return;
+  gtk_widget_queue_draw(view);
   dt_shortcuts_save(NULL, FALSE);
 }
 
-enum
+static GtkCellEditable *_open_shortcut_choice(GtkCellRenderer *cell, GdkEvent *event,
+                                               GtkWidget *view, const gchar *path,
+                                               const GdkRectangle *background, const GdkRectangle *area,
+                                               GtkCellRendererState flags)
 {
-  DT_ACTION_EFFECT_COLUMN_NAME,
-  DT_ACTION_EFFECT_COLUMN_SEPARATOR,
-  DT_ACTION_EFFECT_COLUMN_WEIGHT,
-};
-
-static gboolean _effects_separator_func(GtkTreeModel *model,
-                                        GtkTreeIter *iter,
-                                        gpointer data)
-{
-  gboolean is_separator;
-  gtk_tree_model_get(model, iter, DT_ACTION_EFFECT_COLUMN_SEPARATOR, &is_separator, -1);
-  return is_separator;
-}
-
-static void _effect_editing_started(GtkCellRenderer *renderer,
-                                    GtkCellEditable *editable,
-                                    char *path,
-                                    gpointer data)
-{
-  dt_shortcut_t *s = _find_edited_shortcut(data, path);
-
-  GtkComboBox *combo_box = GTK_COMBO_BOX(editable);
-  GtkListStore *store = GTK_LIST_STORE(gtk_combo_box_get_model(combo_box));
-  gtk_list_store_clear(store);
-
+  GtkTreeModel *model = gtk_tree_view_get_model(GTK_TREE_VIEW(view));
+  dt_shortcut_t *s = _find_edited_shortcut(model, path);
+  if(!s || !s->action || !s->views) return NULL;
+  const field_id field = ((DtShortcutCell *)cell)->field;
   const dt_action_element_def_t *elements = _action_find_elements(s->action);
-  int show_all = s->action->type != DT_ACTION_TYPE_FALLBACK;
-  int bold_move = _shortcut_is_move(s) ? DT_ACTION_EFFECT_DEFAULT_KEY : DT_ACTION_EFFECT_DEFAULT_DOWN + 1;
-  if(elements)
-    for(const gchar **effect = elements[s->element].effects;
-        *effect;
-        effect++, bold_move++)
-    {
-      gtk_list_store_insert_with_values
-        (store, NULL, -1,
-         DT_ACTION_EFFECT_COLUMN_NAME, show_all++ ? Q_(*effect) : _("(unchanged)"),
-         DT_ACTION_EFFECT_COLUMN_WEIGHT,
-         bold_move >  DT_ACTION_EFFECT_DEFAULT_KEY
-           && bold_move <= DT_ACTION_EFFECT_DEFAULT_DOWN
-           ? PANGO_WEIGHT_BOLD : PANGO_WEIGHT_NORMAL,
-           -1);
-    }
-
-  GList *cell = gtk_cell_layout_get_cells(GTK_CELL_LAYOUT(combo_box));
-  gtk_cell_layout_add_attribute(GTK_CELL_LAYOUT(combo_box), cell->data,
-                                "weight", DT_ACTION_EFFECT_COLUMN_WEIGHT);
-  g_list_free(cell);
-
-  if(ELEMENT_IS(selection, s, elements))
+  gboolean all = s->action->type != DT_ACTION_TYPE_FALLBACK;
+  GPtrArray *labels = g_ptr_array_new_with_free_func(g_free);
+  int selected = -1, separator = -1;
+  if(field == SHORTCUT_VIEW_ELEMENT && elements)
   {
-    gtk_combo_box_set_row_separator_func(combo_box, _effects_separator_func, NULL, NULL);
-
-    dt_introspection_type_enum_tuple_t *values
-      = g_hash_table_lookup(darktable.bauhaus->combo_introspection, s->action);
-    if(values)
+    for(int i = 0; elements[i].name; i++)
+      g_ptr_array_add(labels, g_strdup(all || i ? _(elements[i].name) : _("(unchanged)")));
+    selected = s->element;
+  }
+  else if(field == SHORTCUT_VIEW_EFFECT && elements)
+  {
+    const char **effects = elements[s->element].effects;
+    for(int i = 0; effects && effects[i]; i++)
+      g_ptr_array_add(labels, g_strdup(all || i ? Q_(effects[i]) : _("(unchanged)")));
+    if(ELEMENT_IS(selection, s, elements))
     {
-      // insert empty/separator row
-      gtk_list_store_insert_with_values(store, NULL, -1,
-                                        DT_ACTION_EFFECT_COLUMN_SEPARATOR, TRUE, -1);
-
-      for(; values->name; values++)
+      dt_introspection_type_enum_tuple_t *values =
+        g_hash_table_lookup(darktable.bauhaus->combo_introspection, s->action);
+      gchar **strings = g_hash_table_lookup(darktable.bauhaus->combo_list, s->action);
+      if(values || strings)
       {
-        const char *text = values->description ? values->description : values->name;
-        if(*text)
-          gtk_list_store_insert_with_values
-            (store, NULL, -1,
-            DT_ACTION_EFFECT_COLUMN_NAME,
-            Q_(text),
-            DT_ACTION_EFFECT_COLUMN_WEIGHT,
-            PANGO_WEIGHT_NORMAL,
-            -1);
+        separator = labels->len;
+        g_ptr_array_add(labels, g_strdup(_("options")));
       }
-    }
-    else
-    {
-      gchar **strings
-        = g_hash_table_lookup(darktable.bauhaus->combo_list, s->action);
-      if(strings)
-      {
-        // insert empty/separator row
-        gtk_list_store_insert_with_values(store, NULL, -1,
-                                          DT_ACTION_EFFECT_COLUMN_SEPARATOR, TRUE, -1);
-
-        while(*strings)
+      if(values)
+        for(; values->name; values++)
         {
-          gtk_list_store_insert_with_values(store, NULL, -1,
-                                            DT_ACTION_EFFECT_COLUMN_NAME, Q_(*(strings++)),
-                                            DT_ACTION_EFFECT_COLUMN_WEIGHT,
-                                            PANGO_WEIGHT_NORMAL,
-                                            -1);
+          const char *text = values->description ? values->description : values->name;
+          if(*text) g_ptr_array_add(labels, g_strdup(Q_(text)));
         }
-      }
+      else if(strings)
+        for(; *strings; strings++) g_ptr_array_add(labels, g_strdup(Q_(*strings)));
+    }
+    selected = s->effect == DT_ACTION_EFFECT_DEFAULT_MOVE ? 1 : s->effect;
+  }
+  else if(field == SHORTCUT_VIEW_INSTANCE)
+  {
+    for(int i = 0; i < NUM_INSTANCES; i++)
+      g_ptr_array_add(labels, g_strdup(_(instance_label[i])));
+    for(int i = (NUM_INSTANCES + 1) / 2; i <= 9; i++)
+    {
+      g_ptr_array_add(labels, g_strdup_printf("%+d", i));
+      g_ptr_array_add(labels, g_strdup_printf("%+d", -i));
+    }
+    selected = abs(s->instance) * 2 - (s->instance > 0);
+  }
+  if(labels->len)
+  {
+    dt_shortcut_choice_t *choice = g_new0(dt_shortcut_choice_t, 1);
+    GtkTreePath *row = gtk_tree_path_new_from_string(path);
+    choice->row = gtk_tree_row_reference_new(model, row);
+    gtk_tree_path_free(row);
+    choice->field = field;
+    choice->action = s->action;
+    choice->element = s->element;
+    g_object_set_data_full(G_OBJECT(view), "studio-shortcut", choice, _free_shortcut_choice);
+    gboolean *enabled = g_new(gboolean, labels->len);
+    for(int i = 0; i < labels->len; i++) enabled[i] = i != separator;
+    GtkWidget *popup = dt_studio_choices(view, NULL, (const char **)labels->pdata, enabled,
+                                         labels->len, selected, NULL, _shortcut_chosen);
+    g_free(enabled);
+    if(popup)
+    {
+      GdkRectangle rect = *area;
+      gtk_tree_view_convert_bin_window_to_widget_coords(GTK_TREE_VIEW(view), area->x, area->y,
+                                                        &rect.x, &rect.y);
+      gtk_popover_set_pointing_to(GTK_POPOVER(popup), &rect);
+      if(field == SHORTCUT_VIEW_EFFECT && _shortcut_is_move(s))
+        for(int i = DT_ACTION_EFFECT_DEFAULT_KEY + 1; i <= DT_ACTION_EFFECT_DEFAULT_DOWN; i++)
+          dt_studio_choice_emphasize(popup, i);
     }
   }
-
-  gtk_combo_box_set_active(combo_box, s->effect == -1 ? 1 : s->effect);
+  g_ptr_array_unref(labels);
+  return NULL;
 }
 
-static void _effect_changed(GtkCellRendererCombo *combo,
-                            char *path_string,
-                            GtkTreeIter *new_iter,
-                            gpointer data)
+static void dt_shortcut_cell_class_init(DtShortcutCellClass *klass)
 {
-  dt_shortcut_t *s = _find_edited_shortcut(data, path_string);
+  GTK_CELL_RENDERER_CLASS(klass)->start_editing = _open_shortcut_choice;
+}
 
-  GtkTreeModel *model = NULL;
-  g_object_get(combo, "model", &model, NULL);
-  GtkTreePath *path = gtk_tree_model_get_path(model, new_iter);
-  const gint new_index = s->effect = gtk_tree_path_get_indices(path)[0];
-  gtk_tree_path_free(path);
+static void dt_shortcut_cell_init(DtShortcutCell *cell) {}
 
-  if(_shortcut_is_move(s) &&
-     (new_index == DT_ACTION_EFFECT_DEFAULT_UP
-      || new_index == DT_ACTION_EFFECT_DEFAULT_DOWN))
-    s->effect = DT_ACTION_EFFECT_DEFAULT_MOVE;
-  else
-    s->effect = new_index;
-
-  dt_shortcuts_save(NULL, FALSE);
+static GtkCellRenderer *_shortcut_cell(field_id field)
+{
+  DtShortcutCell *cell = g_object_new(dt_shortcut_cell_get_type(), NULL);
+  cell->field = field;
+  return GTK_CELL_RENDERER(cell);
 }
 
 static void _speed_edited(GtkCellRendererText *cell,
@@ -2153,21 +2216,6 @@ static void _speed_edited(GtkCellRendererText *cell,
                           gpointer data)
 {
   _find_edited_shortcut(data, path_string)->speed = atof(new_text);
-
-  dt_shortcuts_save(NULL, FALSE);
-}
-
-static void _instance_edited(GtkCellRendererText *cell,
-                             const gchar *path_string,
-                             const gchar *new_text,
-                             gpointer data)
-{
-  dt_shortcut_t *s = _find_edited_shortcut(data, path_string);
-
-  if(!(s->instance = atoi(new_text)))
-    for(int i = 0; i < NUM_INSTANCES; i++)
-      if(!strcmp(instance_label[i], new_text))
-        s->instance = (i + 1) / 2 * (i % 2 ? 1 : -1);
 
   dt_shortcuts_save(NULL, FALSE);
 }
@@ -2825,7 +2873,7 @@ static void _restore_clicked(GtkButton *button, gpointer user_data)
                                      "  - as at startup\n"
                                      "  - as when opening this dialog\n"));
   gtk_widget_set_halign(label, GTK_ALIGN_START);
-  GtkWidget *clear = gtk_check_button_new_with_label
+  GtkWidget *clear = dt_studio_check_new
     (_("clear all newer shortcuts\n"
        "(instead of just restoring changed ones)"));
   dt_gui_dialog_add(GTK_DIALOG(dialog), label, clear);
@@ -2936,20 +2984,19 @@ static void _export_clicked(GtkButton *button, gpointer user_data)
 
   if(resp != GTK_RESPONSE_OK) return;
 
-  GtkFileChooserNative *chooser = gtk_file_chooser_native_new(
+  dt_studio_file_t *chooser = dt_studio_file_new(
         _("select file to export"), GTK_WINDOW(win), GTK_FILE_CHOOSER_ACTION_SAVE,
         _("_export"), _("_cancel"));
 
-  gtk_file_chooser_set_do_overwrite_confirmation(GTK_FILE_CHOOSER(chooser), TRUE);
-  dt_conf_get_folder_to_file_chooser("ui_last/export_path", GTK_FILE_CHOOSER(chooser));
-  gtk_file_chooser_set_current_name(GTK_FILE_CHOOSER(chooser), "shortcutsrc");
-  if(gtk_native_dialog_run(GTK_NATIVE_DIALOG(chooser)) == GTK_RESPONSE_ACCEPT)
+  dt_studio_file_restore("ui_last/export_path", chooser);
+  dt_studio_file_set_name(chooser, "shortcutsrc");
+  if(dt_studio_file_run(chooser) == GTK_RESPONSE_ACCEPT)
   {
-    gchar *filename = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(chooser));
+    gchar *filename = dt_studio_file_get_filename(chooser);
 
     _shortcuts_save(filename, id);
     g_free(filename);
-    dt_conf_set_folder_from_file_chooser("ui_last/export_path", GTK_FILE_CHOOSER(chooser));
+    dt_studio_file_remember("ui_last/export_path", chooser);
   }
   g_object_unref(chooser);
 }
@@ -2998,7 +3045,7 @@ static void _import_clicked(GtkButton *button, gpointer user_data)
   gtk_grid_attach(GTK_GRID(device_grid), dt_ui_label_new(_("id when loaded")), 1, 1, 1, 1);
 
 
-  GtkWidget *clear = gtk_check_button_new_with_label(_("clear device first"));
+  GtkWidget *clear = dt_studio_check_new(_("clear device first"));
 
   g_signal_connect(combo_dev, "changed", G_CALLBACK(_import_export_dev_changed),
                    combo_from_id);
@@ -3022,15 +3069,15 @@ static void _import_clicked(GtkButton *button, gpointer user_data)
 
   if(resp != GTK_RESPONSE_OK) return;
 
-  GtkFileChooserNative *chooser = gtk_file_chooser_native_new(
+  dt_studio_file_t *chooser = dt_studio_file_new(
         _("select file to import"), GTK_WINDOW(win), GTK_FILE_CHOOSER_ACTION_OPEN,
         _("_import"), _("_cancel"));
-  gtk_file_chooser_set_select_multiple(GTK_FILE_CHOOSER(chooser), FALSE);
+  dt_studio_file_multiple(chooser, FALSE);
 
-  dt_conf_get_folder_to_file_chooser("ui_last/import_path", GTK_FILE_CHOOSER(chooser));
-  if(gtk_native_dialog_run(GTK_NATIVE_DIALOG(chooser)) == GTK_RESPONSE_ACCEPT)
+  dt_studio_file_restore("ui_last/import_path", chooser);
+  if(dt_studio_file_run(chooser) == GTK_RESPONSE_ACCEPT)
   {
-    gchar *filename = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(chooser));
+    gchar *filename = dt_studio_file_get_filename(chooser);
 
     if(wipe && from_id != DT_ALL_DEVICES)
     {
@@ -3063,7 +3110,7 @@ static void _import_clicked(GtkButton *button, gpointer user_data)
     _shortcuts_load(filename, from_id, to_id, wipe && from_id == DT_ALL_DEVICES, FALSE);
 
     g_free(filename);
-    dt_conf_set_folder_from_file_chooser("ui_last/import_path", GTK_FILE_CHOOSER(chooser));
+    dt_studio_file_remember("ui_last/import_path", chooser);
   }
   g_object_unref(chooser);
 
@@ -3240,7 +3287,7 @@ GtkWidget *dt_shortcuts_prefs(GtkWidget *widget)
                                          _visible_shortcuts, NULL, NULL);
 
   GtkTreeView *shortcuts_view =
-    GTK_TREE_VIEW(gtk_tree_view_new_with_model(filtered_shortcuts));
+    GTK_TREE_VIEW(dt_studio_tree_new_with_model(filtered_shortcuts));
   g_object_unref(G_OBJECT(filtered_shortcuts));
   gtk_tree_view_set_search_column(shortcuts_view, 0); // fake column for _search_func
   gtk_tree_view_set_search_equal_func(shortcuts_view, _search_func, shortcuts_view, NULL);
@@ -3277,21 +3324,10 @@ GtkWidget *dt_shortcuts_prefs(GtkWidget *widget)
 
   GtkCellRenderer *renderer = NULL;
 
-  renderer = gtk_cell_renderer_combo_new();
-  GtkListStore *elements = gtk_list_store_new(1, G_TYPE_STRING);
-  g_object_set(renderer, "model", elements, "text-column", 0, "has-entry", FALSE, NULL);
-  g_signal_connect(renderer, "editing-started" ,
-                   G_CALLBACK(_element_editing_started), filtered_shortcuts);
-  g_signal_connect(renderer, "changed", G_CALLBACK(_element_changed), filtered_shortcuts);
-  _add_prefs_column(shortcuts_view, renderer, _("element"), SHORTCUT_VIEW_ELEMENT);
-
-  renderer = gtk_cell_renderer_combo_new();
-  GtkListStore *effects = gtk_list_store_new(3, G_TYPE_STRING, G_TYPE_BOOLEAN, G_TYPE_INT);
-  g_object_set(renderer, "model", effects, "text-column", 0, "has-entry", FALSE, NULL);
-  g_signal_connect(renderer, "editing-started" ,
-                   G_CALLBACK(_effect_editing_started), filtered_shortcuts);
-  g_signal_connect(renderer, "changed", G_CALLBACK(_effect_changed), filtered_shortcuts);
-  _add_prefs_column(shortcuts_view, renderer, _("effect"), SHORTCUT_VIEW_EFFECT);
+  _add_prefs_column(shortcuts_view, _shortcut_cell(SHORTCUT_VIEW_ELEMENT),
+                    _("element"), SHORTCUT_VIEW_ELEMENT);
+  _add_prefs_column(shortcuts_view, _shortcut_cell(SHORTCUT_VIEW_EFFECT),
+                    _("effect"), SHORTCUT_VIEW_EFFECT);
 
   renderer = gtk_cell_renderer_spin_new();
   g_object_set(renderer, "adjustment", gtk_adjustment_new(1, -1000, 1000, .01, 1, 10),
@@ -3300,15 +3336,8 @@ GtkWidget *dt_shortcuts_prefs(GtkWidget *widget)
   dt_gui_commit_on_focus_loss(renderer, NULL);
   _add_prefs_column(shortcuts_view, renderer, _("speed"), SHORTCUT_VIEW_SPEED);
 
-  renderer = gtk_cell_renderer_combo_new();
-  GtkListStore *instances = gtk_list_store_new(1, G_TYPE_STRING);
-  for(int i = 0; i < NUM_INSTANCES; i++)
-    gtk_list_store_insert_with_values(instances, NULL, -1, 0, _(instance_label[i]), -1);
-  for(char relative[] = "-2"; (relative[0] ^= '+' ^ '-') == '-' || ++relative[1] <= '9'; )
-    gtk_list_store_insert_with_values(instances, NULL, -1, 0, relative, -1);
-  g_object_set(renderer, "model", instances, "text-column", 0, "has-entry", FALSE, NULL);
-  g_signal_connect(renderer, "edited", G_CALLBACK(_instance_edited), filtered_shortcuts);
-  _add_prefs_column(shortcuts_view, renderer, _("instance"), SHORTCUT_VIEW_INSTANCE);
+  _add_prefs_column(shortcuts_view, _shortcut_cell(SHORTCUT_VIEW_INSTANCE),
+                    _("instance"), SHORTCUT_VIEW_INSTANCE);
 
   // Adding the shortcuts treeview to its containers
   GtkWidget *scroll = dt_gui_scroll_wrap(GTK_WIDGET(shortcuts_view));
@@ -3343,7 +3372,7 @@ GtkWidget *dt_shortcuts_prefs(GtkWidget *widget)
   _add_actions_to_tree(NULL, darktable.control->actions, _selected_action, &found_iter);
 
   GtkTreeView *actions_view =
-    GTK_TREE_VIEW(gtk_tree_view_new_with_model(GTK_TREE_MODEL(_actions_store)));
+    GTK_TREE_VIEW(dt_studio_tree_new_with_model(GTK_TREE_MODEL(_actions_store)));
   g_object_unref(_actions_store);
   gtk_tree_view_set_search_column(actions_view, 1); // fake column for _search_func
   gtk_tree_view_set_search_equal_func(actions_view, _search_func, actions_view, NULL);
@@ -3422,7 +3451,7 @@ GtkWidget *dt_shortcuts_prefs(GtkWidget *widget)
   g_signal_connect(G_OBJECT(container), "notify::position",
                    G_CALLBACK(_resize_shortcuts_view), container);
 
-  GtkWidget *btn_fallbacks = gtk_check_button_new_with_label(_("enable fallbacks"));
+  GtkWidget *btn_fallbacks = dt_studio_check_new(_("enable fallbacks"));
   gtk_widget_set_tooltip_text(btn_fallbacks, _("enables default meanings for additional buttons, modifiers or moves\n"
                                                "when used in combination with a base shortcut"));
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(btn_fallbacks),
@@ -5198,13 +5227,28 @@ gboolean dt_shortcut_dispatcher(GtkWidget *w,
         if(dt_gui_osx_edit_command(focused_widget, event))
           return TRUE;
 
+        const guint key = dt_gdk_event_get_keyval(event);
+        const gboolean tab = key == GDK_KEY_Tab || key == GDK_KEY_KP_Tab || key == GDK_KEY_ISO_Left_Tab;
+        // the window handles button activation and focus traversal after this
+        // dispatcher. Otherwise Space advances the photo, Return reaches no
+        // button and Tab hides the tools
+        if((tab || GTK_IS_BUTTON(focused_widget)) && dt_studio_active()
+           && w == dt_studio_instance()->window && !_sc.action && !darktable.control->mapping_widget
+           && focused_widget != dt_ui_center(darktable.gui->ui) && gtk_widget_get_mapped(focused_widget))
+        {
+          const guint mods = _key_modifiers_clean(dt_gdk_event_get_state(event));
+          if((tab && !(mods & ~GDK_SHIFT_MASK))
+             || (!mods && (key == GDK_KEY_space || key == GDK_KEY_KP_Space
+                           || key == GDK_KEY_Return || key == GDK_KEY_KP_Enter
+                           || key == GDK_KEY_ISO_Enter || key == GDK_KEY_Up || key == GDK_KEY_Down
+                           || key == GDK_KEY_Left || key == GDK_KEY_Right)))
+            return FALSE;
+        }
+
         if(gtk_widget_event(focused_widget, event))
           return TRUE;
 
-        if((GTK_IS_ENTRY(focused_widget) || GTK_IS_TREE_VIEW(focused_widget)) &&
-           (dt_gdk_event_get_keyval(event) == GDK_KEY_Tab ||
-            dt_gdk_event_get_keyval(event) == GDK_KEY_KP_Tab ||
-            dt_gdk_event_get_keyval(event) == GDK_KEY_ISO_Left_Tab))
+        if(tab && (GTK_IS_ENTRY(focused_widget) || GTK_IS_TREE_VIEW(focused_widget)))
           return FALSE;
       }
     }

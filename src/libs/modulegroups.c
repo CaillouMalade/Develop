@@ -32,7 +32,7 @@
 #include "gui/accelerators.h"
 #include "gui/gtk.h"
 #include "gui/presets.h"
-#include "gui/studio.h"
+#include "gui/studio_private.h"
 #include "libs/lib.h"
 #include "libs/lib_api.h"
 #include <glib-2.0/gio/gio.h>
@@ -265,9 +265,14 @@ static gboolean _scroll_to_first_match(gpointer user_data)
 static void _text_entry_changed_callback(GtkEntry *entry, dt_lib_module_t *self)
 {
   DT_GUARD_GUI_UPDATE();
+  const gchar *text = gtk_entry_get_text(entry);
+  if(text && *text)
+  {
+    dt_lib_modulegroups_t *d = self->data;
+    d->force_show_module = NULL;
+  }
   _lib_modulegroups_update_iop_visibility(self);
 
-  const gchar *text = gtk_entry_get_text(entry);
   if(text && text[0] != '\0')
     g_idle_add(_scroll_to_first_match, NULL);
 }
@@ -922,6 +927,10 @@ static void _lib_modulegroups_update_iop_visibility(dt_lib_module_t *self)
   if(d->current == DT_MODULEGROUP_BASICS && !d->basics_show) d->current = DT_MODULEGROUP_ACTIVE_PIPE;
   _basics_hide(self);
 
+  // a history change or new image can retire the selected extra instance
+  if(d->force_show_module && !g_list_find(darktable.develop->iop, d->force_show_module))
+    d->force_show_module = NULL;
+
   // if we have a module to force or still have none selected, set d-current to active pipe
   // note: DT_MODULEGROUP_NONE ("all modules", reached by clicking the active group
   // button again or restored from conf) is a real group state and must be kept;
@@ -953,6 +962,7 @@ static void _lib_modulegroups_update_iop_visibility(dt_lib_module_t *self)
   }
   DT_LEAVE_GUI_UPDATE();
 
+  const dt_studio_t *studio = dt_studio_instance();
   // hide deprecated message. it will be shown after if needed
   gtk_widget_set_visible(d->deprecated, FALSE);
 
@@ -978,6 +988,14 @@ static void _lib_modulegroups_update_iop_visibility(dt_lib_module_t *self)
       {
         if(dt_dev_gui_module() == module) dt_iop_request_focus(NULL);
         if(w) gtk_widget_hide(w);
+        continue;
+      }
+
+      // enabling a tool refreshes the active group while Studio borrows
+      // its container. Keep the drawer scoped to its selected instance
+      if(dt_studio_active() && studio->drawer_tool)
+      {
+        if(w) gtk_widget_set_visible(w, dt_studio_tool_active(module));
         continue;
       }
 
@@ -1162,8 +1180,9 @@ static void _lib_modulegroups_switch_to(dt_lib_module_t *self, const int group)
     gtk_entry_set_text(GTK_ENTRY(d->text_entry), "");
 
 update_group:
-  /* update visibility, this must be reached even if we don't switch */
-  d->force_show_module = NULL;
+  // an ungrouped tool has no tab. Keep its explicit selection until
+  // the next group or search, otherwise the dock hides it before painting
+  if(group != DT_MODULEGROUP_INVALID || dt_studio_active()) d->force_show_module = NULL;
   _lib_modulegroups_update_iop_visibility(self);
 }
 
@@ -4422,16 +4441,16 @@ static void _manage_show_window(dt_lib_module_t *self)
   // presets settings (search + quick access + full active)
   vb = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
   gtk_widget_set_name(vb, "modulegroups-top-boxes");
-  d->edit_search_cb = gtk_check_button_new_with_label(_("show search line"));
+  d->edit_search_cb = dt_studio_check_new(_("show search line"));
   g_signal_connect(G_OBJECT(d->edit_search_cb), "toggled",
                    G_CALLBACK(_manage_editor_search_toggle), self);
   gtk_box_pack_start(GTK_BOX(vb), d->edit_search_cb, FALSE, TRUE, 0);
-  d->basics_chkbox = gtk_check_button_new_with_label(_("show quick access panel"));
+  d->basics_chkbox = dt_studio_check_new(_("show quick access panel"));
   g_signal_connect(G_OBJECT(d->basics_chkbox), "toggled",
                    G_CALLBACK(_manage_editor_basics_toggle), self);
   gtk_box_pack_start(GTK_BOX(vb), d->basics_chkbox, FALSE, TRUE, 0);
   d->edit_full_active_cb =
-    gtk_check_button_new_with_label(_("show all history modules in active group"));
+    dt_studio_check_new(_("show all history modules in active group"));
   gtk_widget_set_tooltip_text(
       d->edit_full_active_cb,
       _("show modules that are present in the history stack,"
@@ -4445,7 +4464,7 @@ static void _manage_show_window(dt_lib_module_t *self)
   // presets settings (autoapply)
   vb = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
   hb2 = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
-  d->edit_autoapply_chkbox = gtk_check_button_new_with_label(_("auto-apply this preset"));
+  d->edit_autoapply_chkbox = dt_studio_check_new(_("auto-apply this preset"));
   gtk_widget_set_sensitive(d->edit_autoapply_chkbox, FALSE); // always readonly. change are done with the button...
   gtk_box_pack_start(GTK_BOX(hb2), d->edit_autoapply_chkbox, FALSE, TRUE, 0);
   d->edit_autoapply_btn = dtgtk_button_new_full(dtgtk_cairo_paint_preferences, 0, NULL,

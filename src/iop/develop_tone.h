@@ -1,7 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 
-// shared by developcurve.c and developlevels.c
-
 #pragma once
 
 #include "bauhaus/bauhaus.h"
@@ -18,6 +16,18 @@ static inline const dt_iop_order_iccprofile_info_t *
 dt_develop_tone_profile(const dt_iop_order_iccprofile_info_t *profile)
 {
   return profile && dt_is_valid_colormatrix(profile->matrix_in[0][0]) ? profile : NULL;
+}
+
+// four overlapping bands in stops relative to middle gray. The weights
+// sum to one, so setting all four equally gives a uniform exposure shift
+static inline float dt_develop_tone_bands(const float ev, const float black, const float shadow,
+                                          const float highlight, const float white)
+{
+  const float low = CLAMPF((ev + 5.f) / 3.f, 0.f, 1.f);
+  const float mid = CLAMPF((ev + 2.f) / 3.f, 0.f, 1.f);
+  const float high = CLAMPF((ev - 1.f) / 3.f, 0.f, 1.f);
+  return .015f * (black * (1.f - low) + shadow * (low - mid)
+                  + highlight * (mid - high) + white * high);
 }
 
 // a new press is a new edit, even when two points share a channel

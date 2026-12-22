@@ -42,7 +42,7 @@ typedef struct dt_studio_optics_t
   GtkWidget *orient[4], *model, *crop, *structure[3], *fit[3], *guides, *done;
   // lens
   GtkWidget *enable, *camera, *lens_name, *method, *corrections, *applied, *geometry;
-  GtkWidget *tca, *scale, *choose, *profile_row[2], *applied_row, *tca_row, *scale_row;
+  GtkWidget *tca, *scale, *choose, *profile_row[2], *applied_row, *tca_row;
 } dt_studio_optics_t;
 
 static gboolean _listed(const char *id, const char **list, const int n)
@@ -176,7 +176,7 @@ static void _pick(GtkButton *item, dt_studio_optics_t *t)
   if(!dt_studio_can_edit() || image != darktable.develop->image_storage.id
      || !_is_combo(native) || !_usable(native) || pos >= dt_bauhaus_combobox_length(native))
     return;
-  if(dt_bauhaus_combobox_get(native) != pos) dt_bauhaus_combobox_set(native, pos);
+  if(dt_bauhaus_combobox_get(native) != pos) dt_studio_choose(native, pos);
   _after(t);
 }
 
@@ -473,11 +473,10 @@ static GtkWidget *_lens(dt_studio_optics_t *t)
   t->scale = _button(_("auto scale"), _("scale the image to fill the frame after correction"),
                      G_CALLBACK(_autoscale), t);
   gtk_widget_set_name(t->scale, "studio-lens-autoscale");
-  t->scale_row = _row(_("scale"), t->scale);
   t->choose = _button(_("choose camera and lens"), _("open the full tool to pick another camera or lens"),
                       G_CALLBACK(_profile), t);
   gtk_widget_set_name(t->choose, "studio-lens-choose");
-  dt_gui_box_add(rows, t->tca_row, t->scale_row, t->note, t->choose);
+  dt_gui_box_add(rows, t->tca_row, t->scale, t->note, t->choose);
   return rows;
 }
 
@@ -521,7 +520,7 @@ static void _update_lens(dt_studio_optics_t *t)
   dt_studio_mark(t->tca, "ds-on", tca_on);
 
   GtkWidget *scale = _native("lens", method == OPTICS_LENS_EMBEDDED ? "image scale" : "scale");
-  gtk_widget_set_visible(t->scale_row, present && method >= 0 && !vignette && scale);
+  gtk_widget_set_visible(t->scale, present && method >= 0 && !vignette && scale);
   gtk_widget_set_sensitive(t->scale, edit && _usable(scale));
 
   gtk_widget_set_visible(t->choose, present && lensfun);

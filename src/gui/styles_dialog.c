@@ -24,6 +24,7 @@
 #include "control/control.h"
 #include "develop/imageop.h"
 #include "gui/gtk.h"
+#include "gui/studio_private.h"
 #include "gui/draw.h"
 #include "gui/presets.h"
 #include "gui/styles.h"
@@ -571,7 +572,7 @@ static gboolean _gui_styles_dialog_run(const gboolean edit,
   if(edit)
   {
     snprintf(title, sizeof(title), "%s \"%s\"", _("edit style"), name);
-    sd->duplicate = gtk_check_button_new_with_label(_("duplicate style"));
+    sd->duplicate = dt_studio_check_new(_("duplicate style"));
     gtk_widget_set_tooltip_text
       (sd->duplicate,
        _("creates a duplicate of the style before applying changes"));
@@ -633,20 +634,20 @@ static gboolean _gui_styles_dialog_run(const gboolean edit,
   dt_gui_dialog_add(dialog, sd->name, sd->description, scroll);
 
   /* create the list of items */
-  sd->items = GTK_TREE_VIEW(gtk_tree_view_new());
+  sd->items = GTK_TREE_VIEW(dt_studio_tree_new());
   GtkListStore *liststore = gtk_list_store_new(
     DT_STYLE_ITEMS_NUM_COLS, G_TYPE_BOOLEAN, G_TYPE_BOOLEAN,
     GDK_TYPE_PIXBUF, G_TYPE_BOOLEAN, G_TYPE_STRING,
     GDK_TYPE_PIXBUF, G_TYPE_INT, G_TYPE_INT);
 
-  sd->items_new = GTK_TREE_VIEW(gtk_tree_view_new());
+  sd->items_new = GTK_TREE_VIEW(dt_studio_tree_new());
   GtkListStore *liststore_new = gtk_list_store_new
     (DT_STYLE_ITEMS_NUM_COLS, G_TYPE_BOOLEAN, G_TYPE_STRING,
      GDK_TYPE_PIXBUF, G_TYPE_BOOLEAN, G_TYPE_STRING,
      GDK_TYPE_PIXBUF, G_TYPE_INT, G_TYPE_INT);
 
   /* enabled */
-  GtkCellRenderer *renderer = gtk_cell_renderer_toggle_new();
+  GtkCellRenderer *renderer = dt_studio_check_cell_new();
   gtk_cell_renderer_toggle_set_activatable(GTK_CELL_RENDERER_TOGGLE(renderer), TRUE);
   g_object_set_data(G_OBJECT(renderer), "column", (gint *)DT_STYLE_ITEMS_COL_ENABLED);
   g_signal_connect(renderer, "toggled", G_CALLBACK(_gui_styles_item_toggled), sd);
@@ -656,7 +657,7 @@ static gboolean _gui_styles_dialog_run(const gboolean edit,
                                               DT_STYLE_ITEMS_COL_ENABLED, NULL);
 
   /* auto-init */
-  renderer = gtk_cell_renderer_toggle_new();
+  renderer = dt_studio_check_cell_new();
   gtk_cell_renderer_toggle_set_activatable(GTK_CELL_RENDERER_TOGGLE(renderer), TRUE);
   g_object_set_data(G_OBJECT(renderer), "column", (gint *)DT_STYLE_ITEMS_COL_AUTOINIT);
   g_signal_connect(renderer, "toggled",
@@ -668,7 +669,7 @@ static gboolean _gui_styles_dialog_run(const gboolean edit,
   if(edit)
   {
     /* include */
-    renderer = gtk_cell_renderer_toggle_new();
+    renderer = dt_studio_check_cell_new();
     gtk_cell_renderer_toggle_set_activatable(GTK_CELL_RENDERER_TOGGLE(renderer), TRUE);
     g_object_set_data(G_OBJECT(renderer), "column", (gint *)DT_STYLE_ITEMS_COL_ENABLED);
     g_signal_connect(renderer, "toggled", G_CALLBACK(_gui_styles_item_new_toggled), sd);
@@ -677,7 +678,7 @@ static gboolean _gui_styles_dialog_run(const gboolean edit,
                                                 "active", DT_STYLE_ITEMS_COL_ENABLED, NULL);
 
     /* auto-init */
-    renderer = gtk_cell_renderer_toggle_new();
+    renderer = dt_studio_check_cell_new();
     gtk_cell_renderer_toggle_set_activatable(GTK_CELL_RENDERER_TOGGLE(renderer), TRUE);
     g_object_set_data(G_OBJECT(renderer), "column", (gint *)DT_STYLE_ITEMS_COL_AUTOINIT);
     g_signal_connect(renderer, "toggled",
@@ -691,7 +692,7 @@ static gboolean _gui_styles_dialog_run(const gboolean edit,
   /* update */
   if(edit && dt_is_valid_imgid(imgid))
   {
-    renderer = gtk_cell_renderer_toggle_new();
+    renderer = dt_studio_check_cell_new();
     gtk_cell_renderer_toggle_set_activatable(GTK_CELL_RENDERER_TOGGLE(renderer), TRUE);
     g_object_set_data(G_OBJECT(renderer), "column", (gint *)DT_STYLE_ITEMS_COL_UPDATE);
     g_signal_connect(renderer, "toggled", G_CALLBACK(_gui_styles_update_toggled), sd);
@@ -937,6 +938,7 @@ static gboolean _preview_draw(GtkWidget *widget,
                               cairo_t *cr,
                               gpointer user_data)
 {
+  dt_studio_painted(widget, "ds-canvas");
   _preview_data_t *data = (_preview_data_t *)user_data;
 
   if(dt_is_valid_imgid(data->imgid) && !data->first_draw && !data->surface)

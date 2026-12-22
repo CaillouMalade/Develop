@@ -19,12 +19,14 @@
 #include <assert.h>
 #include <stdlib.h>
 #include <string.h>
+#include <gtk/gtk-a11y.h>
 
 #include "common/darktable.h"
 #include "common/math.h"
 #include "develop/develop.h"
 #include "gradientslider.h"
 #include "gui/gtk.h"
+#include "gui/studio_private.h"
 #include "gui/accelerators.h"
 #include "bauhaus/bauhaus.h"
 
@@ -414,6 +416,7 @@ static void _gradient_slider_enter(GtkEventControllerMotion *controller,
   GtkDarktableGradientSlider *gslider = DTGTK_GRADIENT_SLIDER(widget);
   gtk_widget_set_state_flags(widget, GTK_STATE_FLAG_PRELIGHT, TRUE);
   gslider->is_entered = TRUE;
+  gslider->active = _get_active_marker_from_screen(widget, x, y);
   gtk_widget_queue_draw(widget);
 }
 
@@ -431,6 +434,163 @@ static void _gradient_slider_leave(GtkEventControllerMotion *controller,
   }
 }
 
+typedef struct dt_range_cursor_t
+{
+  double origin, previous;
+} dt_range_cursor_t;
+
+static dt_range_cursor_t *_range_cursor(GtkWidget *widget)
+{
+  dt_range_cursor_t *cursor = g_object_get_data(G_OBJECT(widget), "develop-cursor");
+  if(!cursor)
+  {
+    cursor = g_new0(dt_range_cursor_t, 1);
+    g_object_set_data_full(G_OBJECT(widget), "develop-cursor", cursor, g_free);
+  }
+  return cursor;
+}
+
+static void _set_marker_value(GtkWidget *widget, const int k, const double value)
+{
+  if(!gtk_widget_get_mapped(widget) || !gtk_widget_is_sensitive(widget) || !isfinite(value)) return;
+  GtkDarktableGradientSlider *s = DTGTK_GRADIENT_SLIDER(widget);
+  if(k < 0 || k >= s->positions || s->is_dragging) return;
+  const double v = s->scale_callback(widget, value, GRADIENT_SLIDER_SET);
+  if(!isfinite(v) || fabs(v - s->position[k]) < 1e-7) return;
+  _slider_move(widget, k, CLAMP(v, 0., 1.), v < s->position[k] ? MOVE_LEFT : MOVE_RIGHT);
+  s->do_reset = FALSE;
+  gtk_widget_queue_draw(widget);
+  g_signal_emit_by_name(widget, "value-changed");
+}
+
+static void _precise_change(GtkWidget *range, GtkWidget *widget)
+{
+  const int k = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(range), "develop-index"));
+  _set_marker_value(widget, k, dt_studio_range_get(range));
+}
+
+// The keyboard and accessibility clients operate on the same edge. Use
+// the module's units, including non-linear channel and preview scales.
+typedef GtkWidgetAccessible DtSpanAccessible;
+typedef GtkWidgetAccessibleClass DtSpanAccessibleClass;
+static void _span_interface(AtkValueIface *iface);
+G_DEFINE_TYPE_WITH_CODE(DtSpanAccessible, dt_span_accessible, GTK_TYPE_WIDGET_ACCESSIBLE,
+                        G_IMPLEMENT_INTERFACE(ATK_TYPE_VALUE, _span_interface))
+
+static GtkDarktableGradientSlider *_span_owner(AtkValue *a)
+{
+  GtkWidget *widget = gtk_accessible_get_widget(GTK_ACCESSIBLE(a));
+  if(!widget) return NULL;
+  GtkDarktableGradientSlider *s = DTGTK_GRADIENT_SLIDER(widget);
+  return s->positions > 0 && s->scale_callback ? s : NULL;
+}
+
+static void _span_read(AtkValue *a, double *value, char **text)
+{
+  GtkDarktableGradientSlider *s = _span_owner(a);
+  const int k = s ? MAX(0, _get_active_marker(s)) : 0;
+  const double v = s ? dtgtk_gradient_slider_multivalue_get_value(s, k) : 0.;
+  if(value) *value = v;
+  if(text)
+  {
+    if(!s) *text = NULL;
+    else if(s->positions == 1) *text = g_strdup_printf("%.6g", v);
+    else *text = g_strdup_printf(_("handle %d of %d, %.6g"), k + 1, s->positions, v);
+  }
+}
+
+static AtkRange *_span_range(AtkValue *a)
+{
+  GtkDarktableGradientSlider *s = _span_owner(a);
+  if(!s) return NULL;
+  const double lo = s->scale_callback(GTK_WIDGET(s), 0., GRADIENT_SLIDER_GET);
+  const double hi = s->scale_callback(GTK_WIDGET(s), 1., GRADIENT_SLIDER_GET);
+  return atk_range_new(MIN(lo, hi), MAX(lo, hi), NULL);
+}
+
+static double _span_increment(AtkValue *a)
+{
+  GtkDarktableGradientSlider *s = _span_owner(a);
+  if(!s) return 0.;
+  const int k = MAX(0, _get_active_marker(s));
+  const double p = s->position[k];
+  const double q = p + s->increment <= 1. ? p + s->increment : MAX(0., p - s->increment);
+  return fabs(s->scale_callback(GTK_WIDGET(s), q, GRADIENT_SLIDER_GET)
+              - dtgtk_gradient_slider_multivalue_get_value(s, k));
+}
+
+static void _span_write(AtkValue *a, double value)
+{
+  GtkDarktableGradientSlider *s = _span_owner(a);
+  if(s) _set_marker_value(GTK_WIDGET(s), MAX(0, _get_active_marker(s)), value);
+}
+
+static void _span_notify(GtkWidget *widget, gpointer data)
+{
+  if(!gtk_widget_get_mapped(widget)) return;
+  AtkObject *obj = gtk_widget_get_accessible(widget);
+  double value;
+  gchar *text = NULL;
+  _span_read(ATK_VALUE(obj), &value, &text);
+  g_signal_emit_by_name(obj, "value-changed", value, text);
+  g_free(text);
+}
+
+static void _span_interface(AtkValueIface *iface)
+{
+  iface->get_value_and_text = _span_read;
+  iface->get_range = _span_range;
+  iface->get_increment = _span_increment;
+  iface->set_value = _span_write;
+}
+
+static void dt_span_accessible_class_init(DtSpanAccessibleClass *klass) {}
+static void dt_span_accessible_init(DtSpanAccessible *obj) {}
+
+static void _precise_open(GtkWidget *widget, const gint k)
+{
+  GtkDarktableGradientSlider *s = DTGTK_GRADIENT_SLIDER(widget);
+  if(k < 0 || k >= s->positions) return;
+  void (*editor)(GtkWidget *, int) = g_object_get_data(G_OBJECT(widget), "develop-marker-editor");
+  if(editor)
+  {
+    editor(widget, k);
+    return;
+  }
+  const double min = s->scale_callback(widget, 0., GRADIENT_SLIDER_GET);
+  const double max = s->scale_callback(widget, 1., GRADIENT_SLIDER_GET);
+  const double reset = s->scale_callback(widget, s->resetvalue[k], GRADIENT_SLIDER_GET);
+  const char *name = s->positions == 1 ? _("center") : k == 0 ? _("black") : k == 1 ? _("midtones") : _("white");
+  if(!isfinite(min) || !isfinite(max) || max <= min) return;
+  GtkWidget *range = dt_studio_range_new(min, max, MAX(.0001, (max - min) * s->increment), reset, name);
+  dt_studio_range_set(range, dtgtk_gradient_slider_multivalue_get_value(s, k));
+  g_object_set_data(G_OBJECT(range), "develop-index", GINT_TO_POINTER(k));
+  g_signal_connect_object(range, "value-changed", G_CALLBACK(_precise_change), widget, 0);
+  GtkWidget *field = dt_studio_range_field(range);
+  gchar *title = dt_studio_title(name);
+  GtkWidget *row = dt_studio_value_row(dt_studio_label(title, "ds-param", 1.), range, field);
+  g_free(title);
+  GtkWidget *popover = dt_studio_popover(widget, row);
+  const GdkRectangle point = { _scale_to_screen(widget, s->position[k]), 0, 1, gtk_widget_get_allocated_height(widget) };
+  gtk_popover_set_pointing_to(GTK_POPOVER(popover), &point);
+  gtk_widget_grab_focus(field);
+  gtk_editable_select_region(GTK_EDITABLE(field), 0, -1);
+}
+
+static void _range_reset(GtkWidget *widget, GtkDarktableGradientSlider *s)
+{
+  s->is_dragging = FALSE;
+  if(s->timeout_handle) g_source_remove(s->timeout_handle);
+  s->timeout_handle = 0;
+  s->is_changed = FALSE;
+  s->do_reset = TRUE;
+  s->selected = s->positions == 1 ? 0 : -1;
+  for(int k = 0; k < s->positions; k++) s->position[k] = s->resetvalue[k];
+  gtk_widget_queue_draw(widget);
+  g_signal_emit_by_name(widget, "value-changed");
+  g_signal_emit_by_name(widget, "value-reset");
+}
+
 static void _gradient_slider_button_pressed(GtkGestureSingle *gesture,
                                             gint n_press,
                                             gdouble x,
@@ -439,18 +599,21 @@ static void _gradient_slider_button_pressed(GtkGestureSingle *gesture,
 {
   GtkWidget *widget = dt_gui_get_widget(gesture);
   GtkDarktableGradientSlider *gslider = DTGTK_GRADIENT_SLIDER(widget);
-  const guint button = gtk_gesture_single_get_current_button(gesture);
+  const guint button = dt_gui_current_button(gesture);
+  if(dt_studio_instance() && n_press == 1 && gslider->positions == 1
+     && (button == GDK_BUTTON_SECONDARY
+         || (button == GDK_BUTTON_PRIMARY
+             && x >= gtk_widget_get_allocated_width(widget) - gslider->margin_right + DT_PIXEL_APPLY_DPI(15))))
+  {
+    _precise_open(widget, 0);
+    dt_gui_claim(gesture);
+    return;
+  }
 
   // reset slider on double click
   if(button == GDK_BUTTON_PRIMARY && n_press == 2 && gslider->is_resettable)
   {
-    gslider->is_dragging = FALSE;
-    gslider->do_reset = TRUE;
-    gslider->selected = -1;
-    for(int k = 0; k < gslider->positions; k++) gslider->position[k] = gslider->resetvalue[k];
-    gtk_widget_queue_draw(widget);
-    g_signal_emit_by_name(G_OBJECT(widget), "value-changed");
-    g_signal_emit_by_name(G_OBJECT(widget), "value-reset");
+    _range_reset(widget, gslider);
   }
   else if((button == GDK_BUTTON_PRIMARY || button == GDK_BUTTON_SECONDARY) && n_press == 1)
   {
@@ -464,7 +627,12 @@ static void _gradient_slider_button_pressed(GtkGestureSingle *gesture,
       gslider->selected = lselected;
       gslider->do_reset = FALSE;
 
-      const gdouble newposition = _get_position_from_screen(widget, x);
+      const double old = gslider->position[lselected];
+      const gboolean within = fabs(_scale_to_screen(widget, old) - x) <= DT_PIXEL_APPLY_DPI(7);
+      const gdouble newposition = within ? old : _get_position_from_screen(widget, x);
+      dt_range_cursor_t *cursor = _range_cursor(widget);
+      cursor->previous = x;
+      cursor->origin = newposition;
       const gint direction = gslider->position[gslider->selected] <= newposition ? MOVE_RIGHT : MOVE_LEFT;
 
       _slider_move(widget, gslider->selected, newposition, direction);
@@ -514,7 +682,15 @@ static void _gradient_slider_motion(GtkEventControllerMotion *controller,
   {
     assert(gslider->timeout_handle > 0);
 
-    const gdouble newposition = _get_position_from_screen(widget, x);
+    dt_range_cursor_t *cursor = _range_cursor(widget);
+    const guint state = dt_gui_get_current_event_state(GTK_EVENT_CONTROLLER(controller));
+    const gboolean fine = state & (GDK_SHIFT_MASK | GDK_CONTROL_MASK | GDK_META_MASK);
+    const double width = MAX(1., gtk_widget_get_allocated_width(widget) - gslider->margin_left - gslider->margin_right);
+    const double offset = (x - cursor->previous) / width * (fine ? .1 : 1.);
+    cursor->origin = CLAMP(cursor->origin + offset, 0., 1.);
+    cursor->previous = x;
+    const double step = MAX(1e-9, gslider->increment * (fine ? .1 : 1.));
+    const double newposition = CLAMP(round(cursor->origin / step) * step, 0., 1.);
     const gint direction = gslider->position[gslider->selected] <= newposition ? MOVE_RIGHT : MOVE_LEFT;
 
     _slider_move(widget, gslider->selected, newposition, direction);
@@ -533,7 +709,6 @@ static void _gradient_slider_motion(GtkEventControllerMotion *controller,
     }
   }
 
-  if(gslider->selected != -1) gtk_widget_grab_focus(widget);
 }
 
 static void _gradient_slider_button_released(GtkGestureSingle *gesture,
@@ -547,7 +722,7 @@ static void _gradient_slider_button_released(GtkGestureSingle *gesture,
   const gint selected = _get_active_marker(gslider);
 
   if(gtk_gesture_single_get_current_button(gesture) == GDK_BUTTON_PRIMARY
-     && selected != -1 && gslider->do_reset == FALSE)
+     && gslider->is_dragging && selected != -1 && !gslider->do_reset)
   {
     // do not move the marker to x here: press and motion already did, and
     // when the sequence is cancelled (e.g. claimed by an ancestor's gesture)
@@ -576,8 +751,6 @@ static void _gradient_slider_scroll(GtkEventControllerScroll *controller,
   const gint selected = _get_active_marker(gslider);
   if(selected == -1) return;
 
-  gtk_widget_grab_focus(widget);
-
   // the DISCRETE proxy already accumulated smooth deltas into unit steps
   const int delta_y = (int)dy;
   if(delta_y == 0) return;
@@ -596,6 +769,25 @@ static gboolean _gradient_slider_key_pressed(GtkEventControllerKey *controller,
   GtkWidget *widget = dt_gui_get_widget(controller);
   GtkDarktableGradientSlider *gslider = DTGTK_GRADIENT_SLIDER(widget);
 
+  if(keyval == GDK_KEY_Return || keyval == GDK_KEY_KP_Enter)
+  {
+    _precise_open(widget, MAX(0, _get_active_marker(gslider)));
+    return TRUE;
+  }
+  if(keyval == GDK_KEY_BackSpace && gslider->is_resettable)
+  {
+    _range_reset(widget, gslider);
+    return TRUE;
+  }
+  if(keyval == GDK_KEY_Tab || keyval == GDK_KEY_ISO_Left_Tab)
+  {
+    const int next = _get_active_marker(gslider) + (state & GDK_SHIFT_MASK ? -1 : 1);
+    if(next < 0 || next >= gslider->positions) return FALSE;
+    gslider->selected = next;
+    gtk_widget_queue_draw(widget);
+    _span_notify(widget, NULL);
+    return TRUE;
+  }
   int handled = FALSE;
   float delta = -gslider->increment;
   switch(keyval)
@@ -614,8 +806,8 @@ static gboolean _gradient_slider_key_pressed(GtkEventControllerKey *controller,
 
   if(!handled) return FALSE;
 
-  const gint selected = _get_active_marker(gslider);
-  if(selected == -1) return TRUE;
+  const gint selected = MAX(0, _get_active_marker(gslider));
+  gslider->selected = selected;
 
   return _gradient_slider_add_delta_internal(widget, delta, state, selected);
 }
@@ -624,6 +816,7 @@ static void _gradient_slider_class_init(GtkDarktableGradientSliderClass *klass)
 {
   GtkWidgetClass *widget_class = (GtkWidgetClass *)klass;
 
+  gtk_widget_class_set_accessible_type(widget_class, dt_span_accessible_get_type());
   widget_class->get_preferred_height = _gradient_slider_get_preferred_height;
   widget_class->get_preferred_width = _gradient_slider_get_preferred_width;
   widget_class->draw = _gradient_slider_draw;
@@ -676,6 +869,7 @@ static void _gradient_slider_init(GtkDarktableGradientSlider *gslider)
                           | GTK_EVENT_CONTROLLER_SCROLL_DISCRETE,
                         _gradient_slider_scroll, NULL);
   dt_gui_connect_key(widget, _gradient_slider_key_pressed, NULL);
+  g_signal_connect(widget, "value-changed", G_CALLBACK(_span_notify), NULL);
 
   gslider->css_metrics_valid = FALSE;
   g_signal_connect(G_OBJECT(widget), "style-updated",
@@ -692,6 +886,12 @@ static void _gradient_slider_get_preferred_height(GtkWidget *widget,
   GtkStateFlags state = gtk_widget_get_state_flags(widget);
 
   GtkBorder margin, border, padding;
+  if(dt_studio_instance())
+  {
+    const GtkDarktableGradientSlider *s = DTGTK_GRADIENT_SLIDER(widget);
+    *min_height = *nat_height = DT_PIXEL_APPLY_DPI(s->positions == 4 ? 30 : 24);
+    return;
+  }
   int css_min_height;
   gtk_style_context_get(context, state, "min-height", &css_min_height, NULL);
   gtk_style_context_get_margin(context, state, &margin);
@@ -813,13 +1013,82 @@ static void _draw_gradient_marker(cairo_t *cr,
   cairo_restore(cr);
 }
 
+// The single control is the fill-light center. Preserve the range sampler's
+// extrema even when the sampled mean and the editing handle coincide.
+static void _studio_center(GtkWidget *widget, cairo_t *cr, int width, int height)
+{
+  GtkDarktableGradientSlider *s = DTGTK_GRADIENT_SLIDER(widget);
+  const double u = DT_PIXEL_APPLY_DPI(1.);
+  const double mid = round(.5 * height);
+  int left = 0;
+  const dt_studio_t *studio = dt_studio_instance();
+  if(studio && studio->sidebar && gtk_widget_is_ancestor(widget, studio->sidebar))
+    gtk_widget_translate_coordinates(widget, studio->sidebar, 0, 0, &left, NULL);
+  const double field = MAX(0., MIN(240. * u - left, width - 40. * u));
+  const double start = MAX(0., MIN(92. * u - left, .46 * field));
+  const double track = MAX(1., field - start - 8. * u);
+  s->margin_left = start + 7. * u;
+  s->margin_right = width - start - track + 7. * u;
+  cairo_set_source_rgb(cr, 195. / 255, 195. / 255, 195. / 255);
+  gchar *label = dt_studio_title(_("center"));
+  dt_studio_control_text(widget, cr, label, 0, mid, start - 8. * u, PANGO_ALIGN_RIGHT);
+  g_free(label);
+  cairo_save(cr);
+  cairo_translate(cr, start, 0.);
+  cairo_pattern_t *gradient = cairo_pattern_create_linear(0., 0., 1., 0.);
+  for(const GList *node = s->colors; node; node = node->next)
+  {
+    const _gradient_slider_stop_t *stop = node->data;
+    cairo_pattern_add_color_stop_rgba(gradient, stop->position, stop->color.red, stop->color.green,
+                                      stop->color.blue, stop->color.alpha);
+  }
+  dt_studio_rail(widget, cr, track, s->position[0], -1., s->is_dragging || gtk_widget_has_visible_focus(widget),
+                 s->colors ? gradient : NULL);
+  cairo_pattern_destroy(gradient);
+  cairo_restore(cr);
+  if(isfinite(s->picker[0]))
+  {
+    const int x = _scale_to_screen(widget, CLAMP(s->picker[0], 0., 1.));
+    const int a = _scale_to_screen(widget, CLAMP(s->picker[1], 0., 1.));
+    const int b = _scale_to_screen(widget, CLAMP(s->picker[2], 0., 1.));
+    cairo_set_source_rgb(cr, 240. / 255, 144. / 255, 58. / 255);
+    cairo_rectangle(cr, a, mid + 7. * u, MAX(u, b - a), u);
+    cairo_rectangle(cr, x, mid + 5. * u, u, 5. * u);
+    cairo_fill(cr);
+  }
+  cairo_set_source_rgb(cr, 35. / 255, 35. / 255, 35. / 255);
+  dt_gui_draw_rounded_rectangle(cr, 40. * u, 18. * u, field, mid - 9. * u);
+  cairo_set_source_rgb(cr, 195. / 255, 195. / 255, 195. / 255);
+  char text[32];
+  g_snprintf(text, sizeof(text), "%.3f", dtgtk_gradient_slider_get_value(s));
+  dt_studio_control_text(widget, cr, text, field + 2. * u, mid, 34. * u, PANGO_ALIGN_RIGHT);
+}
+
+static void _studio_marker(cairo_t *cr, const int x, const int y, gboolean filled, gboolean active, gboolean hover)
+{
+  const double u = DT_PIXEL_APPLY_DPI(1.);
+  dt_studio_handle(cr, x, y, 14. * u, 10. * u, active, hover);
+  if(!filled)
+  {
+    cairo_set_source_rgb(cr, 35. / 255, 35. / 255, 35. / 255);
+    dt_gui_draw_rounded_rectangle(cr, 10. * u, 6. * u, x - 5. * u, y - 3. * u);
+  }
+}
+
 static gboolean _gradient_slider_draw(GtkWidget *widget,
                                       cairo_t *cr)
 {
   g_return_val_if_fail(DTGTK_IS_GRADIENT_SLIDER(widget), FALSE);
   GtkDarktableGradientSlider *gslider = DTGTK_GRADIENT_SLIDER(widget);
 
-  assert(gslider->position > 0);
+  assert(gslider->positions > 0);
+  const gboolean studio = dt_studio_instance() != NULL;
+  if(studio) dt_studio_painted(widget, "ds-span");
+  if(studio && gslider->positions == 1)
+  {
+    _studio_center(widget, cr, gtk_widget_get_allocated_width(widget), gtk_widget_get_allocated_height(widget));
+    return TRUE;
+  }
 
   GtkStyleContext *context = gtk_widget_get_style_context(widget);
   GtkStateFlags state = gtk_widget_get_state_flags(widget);
@@ -840,8 +1109,11 @@ static gboolean _gradient_slider_draw(GtkWidget *widget,
   int starty = margin.top;
   int cwidth = allocation.width - margin.left - margin.right;
   int cheight = allocation.height - margin.top - margin.bottom;
-  gtk_render_background(context, cr, startx, starty, cwidth, cheight);
-  gtk_render_frame(context, cr, startx, starty, cwidth, cheight);
+  if(!studio)
+  {
+    gtk_render_background(context, cr, startx, starty, cwidth, cheight);
+    gtk_render_frame(context, cr, startx, starty, cwidth, cheight);
+  }
 
   // then we draw the content
   startx += padding.left + border.left;
@@ -851,7 +1123,7 @@ static gboolean _gradient_slider_draw(GtkWidget *widget,
 
   const dt_bauhaus_marker_shape_t shape = _marker_shape();
   const double marker_border_width = _marker_border_width();
-  const int hpad = _marker_h_padding(widget, shape);
+  const int hpad = studio ? DT_PIXEL_APPLY_DPI(7) : _marker_h_padding(widget, shape);
 
   // the two edges of a range slider are told apart by inverting one pair of
   // theme colors rather than by size: the range handles are filled with the
@@ -878,7 +1150,8 @@ static gboolean _gradient_slider_draw(GtkWidget *widget,
   // widget but for a pixel top and bottom
   _update_css_metrics(widget);
   const int y1 = DT_PIXEL_APPLY_DPI(1);
-  const int gheight = CLAMP(gslider->css_bar_height > 0
+  const int gheight = studio ? DT_PIXEL_APPLY_DPI(gslider->positions == 4 ? 6 : 3)
+                      : CLAMP(gslider->css_bar_height > 0
                             ? gslider->css_bar_height
                             : cheight - 2 * y1, 1, cheight);
   const int gtop = starty + (cheight - gheight) / 2;
@@ -1009,6 +1282,19 @@ static gboolean _gradient_slider_draw(GtkWidget *widget,
     const GdkRGBA *m_border = filled ? &c_bg : &accent;
 
     cairo_set_antialias(cr, CAIRO_ANTIALIAS_DEFAULT);
+
+    if(studio)
+    {
+      const gboolean active = k == gslider->pinned
+                              || (k == gslider->selected && (gslider->is_dragging || gtk_widget_has_visible_focus(widget)));
+      if(gslider->positions == 4)
+      {
+        if(mk & 0x04) _studio_marker(cr, vx, gtop - DT_PIXEL_APPLY_DPI(6), filled, active, hovered);
+        if(mk & 0x02) _studio_marker(cr, vx, gtop + gheight + DT_PIXEL_APPLY_DPI(6), filled, active, hovered);
+      }
+      else _studio_marker(cr, vx, cheight / 2 + starty, filled, active, hovered);
+      continue;
+    }
 
     if(mk & 0x04) /* upper handle, flush with the widget's top edge */
     {

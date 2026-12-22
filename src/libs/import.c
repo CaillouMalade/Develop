@@ -32,6 +32,7 @@
 #include "dtgtk/button.h"
 #include "gui/accelerators.h"
 #include "gui/gtk.h"
+#include "gui/studio_files.h"
 #include "gui/draw.h"
 #include "gui/import_metadata.h"
 #include "gui/studio_private.h"
@@ -1474,7 +1475,7 @@ static void _set_places_list(GtkWidget *places_paned,
   dt_lib_import_t *d = self->data;
   d->placesModel = gtk_list_store_new(DT_PLACES_NUM_COLS, G_TYPE_STRING,
                                       G_TYPE_STRING, G_TYPE_INT);
-  d->placesView = gtk_tree_view_new_with_model(GTK_TREE_MODEL(d->placesModel));
+  d->placesView = dt_studio_tree_new_with_model(GTK_TREE_MODEL(d->placesModel));
 
   GtkWidget *places_top_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
   GtkWidget *places_header = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
@@ -1537,7 +1538,7 @@ static void _set_folders_list(GtkWidget *places_paned, dt_lib_module_t* self)
   dt_lib_import_t *d = self->data;
   GtkTreeStore *store = gtk_tree_store_new(DT_FOLDER_NUM_COLS, G_TYPE_STRING,
                                            G_TYPE_STRING, G_TYPE_BOOLEAN);
-  d->from.folderview = GTK_TREE_VIEW(gtk_tree_view_new());
+  d->from.folderview = GTK_TREE_VIEW(dt_studio_tree_new());
   GtkWidget *w = dt_gui_scroll_wrap(GTK_WIDGET(d->from.folderview));
   gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(w), GTK_POLICY_AUTOMATIC,
                                  GTK_POLICY_ALWAYS);
@@ -1874,16 +1875,14 @@ static void _lib_import_select_folder(GtkWidget *widget,
   dt_lib_import_t *d = self->data;
   GtkWidget *win = dt_ui_main_window(darktable.gui->ui);
 
-  GtkFileChooserNative *filechooser = gtk_file_chooser_native_new(
+  dt_studio_file_t *filechooser = dt_studio_file_new(
       _("select directory"), GTK_WINDOW(win),
       GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER, _("_open"), _("_cancel"));
 
-  // run the native dialog
-  dt_conf_get_folder_to_file_chooser("ui_last/import_last_place",
-                                     GTK_FILE_CHOOSER(filechooser));
-  if(gtk_native_dialog_run(GTK_NATIVE_DIALOG(filechooser)) == GTK_RESPONSE_ACCEPT)
+  dt_studio_file_restore("ui_last/import_last_place", filechooser);
+  if(dt_studio_file_run(filechooser) == GTK_RESPONSE_ACCEPT)
   {
-    char *dirname = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(filechooser));
+    char *dirname = dt_studio_file_get_filename(filechooser);
     _add_custom_place(dirname, self);
     g_free(dirname);
   }
@@ -1907,7 +1906,7 @@ static void _set_files_list(GtkWidget *rbox, dt_lib_module_t* self)
                                         dtgtk_cairo_paint_eye);
 
   // Create the treview with list model data store
-  d->from.treeview = GTK_TREE_VIEW(gtk_tree_view_new());
+  d->from.treeview = GTK_TREE_VIEW(dt_studio_tree_new());
   d->from.w = dt_gui_scroll_wrap(GTK_WIDGET(d->from.treeview));
   gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(d->from.w),
                                  d->from.studio ? GTK_POLICY_AUTOMATIC : GTK_POLICY_NEVER,
@@ -1986,18 +1985,18 @@ static void _browse_basedir_clicked(GtkWidget *widget,
     topwindow = dt_ui_main_window(darktable.gui->ui);
   }
 
-  GtkFileChooserNative *filechooser = gtk_file_chooser_native_new(
+  dt_studio_file_t *filechooser = dt_studio_file_new(
       _("select directory"), GTK_WINDOW(topwindow),
       GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER, _("_open"), _("_cancel"));
 
   gchar *old = g_strdup(gtk_entry_get_text(basedir));
   char *c = g_strstr_len(old, -1, "$");
   if(c) *c = '\0';
-  if(*old && g_path_is_absolute(old)) gtk_file_chooser_set_current_folder(GTK_FILE_CHOOSER(filechooser), old);
+  if(*old && g_path_is_absolute(old)) dt_studio_file_set_folder(filechooser, old);
   g_free(old);
-  if(dt_gui_native_dialog_run(GTK_NATIVE_DIALOG(filechooser)) == GTK_RESPONSE_ACCEPT)
+  if(dt_studio_file_run(filechooser) == GTK_RESPONSE_ACCEPT)
   {
-    gchar *dir = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(filechooser));
+    gchar *dir = dt_studio_file_get_filename(filechooser);
 
     // dir can now contain '\': on Windows it's the path separator,
     // on other platforms it can be part of a regular folder name.
@@ -2098,13 +2097,13 @@ static void _destination_changed(GtkEntry *entry, GtkWidget *button)
 static void _choose_source(GtkButton *button, dt_lib_module_t *self)
 {
   dt_lib_import_t *d = self->data;
-  GtkFileChooserNative *chooser = gtk_file_chooser_native_new(
+  dt_studio_file_t *chooser = dt_studio_file_new(
     _("choose a source folder or card"), GTK_WINDOW(d->from.dialog),
     GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER, _("_open"), _("_cancel"));
-  if(d->from.source_path) gtk_file_chooser_set_current_folder(GTK_FILE_CHOOSER(chooser), d->from.source_path);
-  if(dt_gui_native_dialog_run(GTK_NATIVE_DIALOG(chooser)) == GTK_RESPONSE_ACCEPT)
+  if(d->from.source_path) dt_studio_file_set_folder(chooser, d->from.source_path);
+  if(dt_studio_file_run(chooser) == GTK_RESPONSE_ACCEPT)
   {
-    gchar *path = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(chooser));
+    gchar *path = dt_studio_file_get_filename(chooser);
     if(path)
     {
       g_free(d->from.source_path);
@@ -2171,9 +2170,8 @@ static GtkWidget *_import_destination(dt_lib_module_t *self)
   for(int i = 1; i < 5; i++)
     gtk_entry_set_width_chars(GTK_ENTRY(gtk_grid_get_child_at(grid, 1, i)), 8);
   _update_layout(self);
-  GtkWidget *advanced = gtk_expander_new(NULL);
-  gtk_expander_set_label_widget(GTK_EXPANDER(advanced), _import_heading(_("naming and subfolders")));
-  gtk_container_add(GTK_CONTAINER(advanced), GTK_WIDGET(grid));
+  GtkWidget *advanced = dt_studio_fold(_import_heading(_("naming and subfolders")),
+                                       GTK_WIDGET(grid), FALSE, NULL);
   return dt_gui_vbox(_import_heading(_("import to")), directory, original, advanced,
                      _import_heading(_("after import")),
                      _import_option("ui_last/import_keep_open", NULL, self));
@@ -2244,11 +2242,10 @@ static void _studio_import_dialog(dt_lib_module_t *self, GtkWidget *win)
   d->from.list_mode = dt_studio_button(DS_ALL, 16, NULL, _("file list"), G_CALLBACK(_import_view), self);
   gtk_widget_set_name(d->from.grid_mode, "studio-grid-mode");
   gtk_widget_set_name(d->from.list_mode, "studio-list-mode");
-  d->from.size = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 110, 330, 5);
-  gtk_scale_set_draw_value(GTK_SCALE(d->from.size), FALSE);
   // leave room for several choices next to the settings on a narrow display
   const int available = width - DT_PIXEL_APPLY_DPI(330);
-  gtk_range_set_value(GTK_RANGE(d->from.size), CLAMP(available / (3. * darktable.gui->dpi_factor), 132., 211.));
+  const double initial = CLAMP(available / (3. * darktable.gui->dpi_factor), 132., 211.);
+  d->from.size = dt_studio_range_new(110, 330, 5, initial, _("thumbnail size"));
   gtk_widget_set_size_request(d->from.size, DT_PIXEL_APPLY_DPI(106), -1);
   gtk_widget_set_tooltip_text(d->from.size, _("thumbnail size"));
   GtkWidget *top = dt_gui_hbox(d->from.grid_mode, d->from.list_mode,
@@ -2256,7 +2253,7 @@ static void _studio_import_dialog(dt_lib_module_t *self, GtkWidget *win)
   gtk_widget_set_name(top, "studio-import-bar");
   d->from.list = dt_gui_vbox();
   _set_files_list(d->from.list, self);
-  d->from.grid = dt_studio_import_grid(d->from.treeview, GTK_RANGE(d->from.size),
+  d->from.grid = dt_studio_import_grid(d->from.treeview, d->from.size,
                                        DT_IMPORT_FILENAME, DT_IMPORT_UI_FILENAME, DT_IMPORT_UI_EXISTS);
   d->from.stack = gtk_stack_new();
   gtk_stack_set_homogeneous(GTK_STACK(d->from.stack), FALSE);

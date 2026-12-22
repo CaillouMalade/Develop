@@ -34,6 +34,7 @@
 #include "dtgtk/paint.h"
 #include "gui/accelerators.h"
 #include "gui/gtk.h"
+#include "gui/studio_private.h"
 #include "libs/lib.h"
 #include <gdk/gdkkeysyms.h>
 #include <gtk/gtk.h>
@@ -474,8 +475,6 @@ static void _pastemode_combobox_changed(GtkWidget *widget,
   dt_conf_set_int("plugins/lighttable/copy_metadata/pastemode", mode);
 }
 
-#define ellipsize_button(button) gtk_label_set_ellipsize(GTK_LABEL(gtk_bin_get_child(GTK_BIN(button))), PANGO_ELLIPSIZE_END);
-
 void gui_init(dt_lib_module_t *self)
 {
   dt_lib_image_t *d = malloc(sizeof(dt_lib_image_t));
@@ -594,10 +593,11 @@ void gui_init(dt_lib_module_t *self)
                                                                N_("metadata"));
   line = -1;
 #define META_FLAG_BUTTON(label, item, left, tooltip) {            \
-  GtkWidget *flag = gtk_check_button_new_with_label(_(label));    \
+  GtkWidget *flag = dt_studio_check_new(_(label));                \
   d->item##_flag = flag;                                          \
   gtk_widget_set_tooltip_text(flag, tooltip);                     \
-  ellipsize_button(flag);                                         \
+  gtk_label_set_ellipsize(GTK_LABEL(dt_studio_check_label(flag)), \
+                          PANGO_ELLIPSIZE_END);                   \
   gtk_grid_attach(grid, flag, left, !left ? ++line : line, 3, 1); \
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(flag),           \
     dt_conf_get_bool("plugins/lighttable/copy_metadata/" #item)); \
@@ -666,7 +666,6 @@ void gui_init(dt_lib_module_t *self)
   d->imageid = 0;
   _image_preference_changed(NULL, self); // update delete button label/tooltip
 }
-#undef ellipsize_button
 
 void gui_reset(dt_lib_module_t *self)
 {

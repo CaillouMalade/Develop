@@ -35,6 +35,7 @@
 #include "dtgtk/drawingarea.h"
 #include "gui/accelerators.h"
 #include "gui/color_picker_proxy.h"
+#include "gui/studio_private.h"
 #include <stdlib.h>
 
 // this is the version of the modules parameters,
@@ -135,9 +136,7 @@ typedef struct dt_iop_retouch_gui_data_t
   GtkWidget *bt_showmask, *bt_suppress;                                   // suppress & show masks
 
   GtkWidget *wd_bar; // wavelet decompose bar
-  GtkLabel *lbl_num_scales;
-  GtkLabel *lbl_curr_scale;
-  GtkLabel *lbl_merge_from_scale;
+  GtkWidget *count_rail, *current_rail, *merge_rail;
   float wdbar_mouse_x, wdbar_mouse_y;
   int curr_scale; // scale box under mouse
   gboolean is_dragging;
@@ -1138,19 +1137,15 @@ static void rt_colorpick_color_set_callback(GtkColorButton *widget,
 #define RT_WDBAR_INSET 0.2f
 #define lw DT_PIXEL_APPLY_DPI(1.0f)
 
-static void rt_update_wd_bar_labels(const dt_iop_retouch_params_t *p,
-                                    dt_iop_retouch_gui_data_t *g)
+static void _sync_scales(const dt_iop_retouch_params_t *p,
+                         dt_iop_retouch_gui_data_t *g)
 {
-  char text[256];
-
-  snprintf(text, sizeof(text), "%i", p->curr_scale);
-  gtk_label_set_text(g->lbl_curr_scale, text);
-
-  snprintf(text, sizeof(text), "%i", p->num_scales);
-  gtk_label_set_text(g->lbl_num_scales, text);
-
-  snprintf(text, sizeof(text), "%i", p->merge_from_scale);
-  gtk_label_set_text(g->lbl_merge_from_scale, text);
+  DT_ENTER_GUI_UPDATE();
+  dt_studio_range_set_count(g->count_rail, RETOUCH_MAX_SCALES, p->num_scales);
+  dt_studio_range_set_count(g->current_rail, RETOUCH_MAX_SCALES + 1, p->curr_scale);
+  dt_studio_range_set_count(g->merge_rail, p->num_scales, p->merge_from_scale);
+  DT_LEAVE_GUI_UPDATE();
+  gtk_widget_queue_draw(g->wd_bar);
 }
 
 static void rt_num_scales_update(const int _num_scales,
@@ -1170,9 +1165,9 @@ static void rt_num_scales_update(const int _num_scales,
   if(p->num_scales < p->merge_from_scale)
     p->merge_from_scale = p->num_scales;
 
-  rt_update_wd_bar_labels(p, g);
+  _sync_scales(p, g);
 
-  dt_dev_add_history_item(darktable.develop, self, TRUE);
+  dt_dev_add_history_item_target(darktable.develop, self, TRUE, g->count_rail);
 }
 
 static void rt_curr_scale_update(const int _curr_scale, dt_iop_module_t *self)
@@ -1207,9 +1202,9 @@ static void rt_curr_scale_update(const int _curr_scale, dt_iop_module_t *self)
   }
   dt_iop_gui_leave_critical_section(self);
 
-  rt_update_wd_bar_labels(p, g);
+  _sync_scales(p, g);
 
-  dt_dev_add_history_item(darktable.develop, self, TRUE);
+  dt_dev_add_history_item_target(darktable.develop, self, TRUE, g->current_rail);
 }
 
 static void rt_merge_from_scale_update(const int _merge_from_scale,
@@ -1225,9 +1220,34 @@ static void rt_merge_from_scale_update(const int _merge_from_scale,
 
   p->merge_from_scale = merge_from_scale;
 
-  rt_update_wd_bar_labels(p, g);
+  _sync_scales(p, g);
 
-  dt_dev_add_history_item(darktable.develop, self, TRUE);
+  dt_dev_add_history_item_target(darktable.develop, self, TRUE, g->merge_rail);
+}
+
+static void _scale_changed(GtkWidget *widget, dt_iop_module_t *self)
+{
+  DT_GUARD_GUI_UPDATE();
+  dt_iop_retouch_gui_data_t *g = self->gui_data;
+  if(!g || !gtk_widget_get_mapped(widget) || darktable.develop->requested_id != self->dev->image_storage.id)
+    return;
+  const int value = dt_studio_range_get(widget);
+  if(widget == g->count_rail) rt_num_scales_update(value, self);
+  else if(widget == g->current_rail) rt_curr_scale_update(value, self);
+  else if(widget == g->merge_rail) rt_merge_from_scale_update(value, self);
+}
+
+static GtkWidget *_scale_row(dt_iop_module_t *self, GtkWidget **track, const char *name, const char *id)
+{
+  const int upper = RETOUCH_MAX_SCALES + 1;
+  gchar *title = dt_studio_title(name);
+  *track = dt_studio_range_new(0, upper, 1, 0, title);
+  gtk_widget_set_name(*track, id);
+  GtkWidget *row = dt_studio_value_row(dt_studio_label(title, "ds-param", 1.),
+                                       *track, dt_studio_range_field(*track));
+  g_signal_connect(*track, "value-changed", G_CALLBACK(_scale_changed), self);
+  g_free(title);
+  return row;
 }
 
 static void rt_wdbar_leave_notify(GtkEventControllerMotion *controller, dt_iop_module_t *self)
@@ -1240,6 +1260,25 @@ static void rt_wdbar_leave_notify(GtkEventControllerMotion *controller, dt_iop_m
   g->lower_margin = g->upper_margin = FALSE;
 
   gtk_widget_queue_draw(g->wd_bar);
+}
+
+static void _wdbar_position(GtkWidget *widget, double x, double y, dt_iop_module_t *self);
+
+static gboolean _wdbar_key(GtkEventControllerKey *controller, guint key, guint code,
+                           GdkModifierType state, dt_iop_module_t *self)
+{
+  const int step = key == GDK_KEY_Right || key == GDK_KEY_Up ? 1
+                   : key == GDK_KEY_Left || key == GDK_KEY_Down ? -1 : 0;
+  if(!step || DT_IN_GUI_UPDATE()) return FALSE;
+  dt_iop_retouch_params_t *p = self->params;
+  if(state & GDK_SHIFT_MASK)
+    rt_num_scales_update(p->num_scales + step, self);
+  else if(state & GDK_CONTROL_MASK)
+    rt_merge_from_scale_update(p->merge_from_scale + step, self);
+  else
+    rt_curr_scale_update(p->curr_scale + step, self);
+  gtk_widget_queue_draw(dt_gui_get_widget(controller));
+  return TRUE;
 }
 
 static void rt_wdbar_button_press(GtkGestureSingle *gesture, gint n_press, gdouble x, gdouble y, dt_iop_module_t *self)
@@ -1256,8 +1295,11 @@ static void rt_wdbar_button_press(GtkGestureSingle *gesture, gint n_press, gdoub
   const int inset = round(RT_WDBAR_INSET * allocation.height);
   const float box_w = (allocation.width - 2.0f * inset) / (float)RETOUCH_NO_SCALES;
 
-  if(gtk_gesture_single_get_current_button(gesture) == GDK_BUTTON_PRIMARY)
+  if(dt_gui_current_button(gesture) == GDK_BUTTON_PRIMARY)
   {
+    gtk_widget_grab_focus(widget);
+    // a stylus or a tap may arrive without a preceding hover event
+    _wdbar_position(widget, x, y, self);
     if(g->lower_margin) // bottom slider
     {
       if(g->lower_cursor) // is over the arrow?
@@ -1312,15 +1354,16 @@ static void rt_wdbar_scrolled(GtkEventControllerScroll *controller, gdouble dx, 
   gtk_widget_queue_draw(g->wd_bar);
 }
 
-static void rt_wdbar_motion_notify(GtkEventControllerMotion *controller,
-                                    gdouble x,
-                                    gdouble y,
-                                    dt_iop_module_t *self)
+static void rt_wdbar_motion_notify(GtkEventControllerMotion *controller, gdouble x, gdouble y,
+                                   dt_iop_module_t *self)
+{
+  _wdbar_position(dt_gui_get_widget(controller), x, y, self);
+}
+
+static void _wdbar_position(GtkWidget *widget, double x, double y, dt_iop_module_t *self)
 {
   dt_iop_retouch_gui_data_t *g = self->gui_data;
   dt_iop_retouch_params_t *p = self->params;
-  GtkWidget *widget = dt_gui_get_widget(controller);
-
   GtkAllocation allocation;
   gtk_widget_get_allocation(widget, &allocation);
   const int inset = round(RT_WDBAR_INSET * allocation.height);
@@ -1380,6 +1423,7 @@ static gboolean rt_wdbar_draw(GtkWidget *widget,
                               cairo_t *crf,
                               const dt_iop_module_t *self)
 {
+  dt_studio_painted(widget, "ds-graph");
   dt_iop_retouch_gui_data_t *g = self->gui_data;
   dt_iop_retouch_params_t *p = self->params;
 
@@ -1390,7 +1434,7 @@ static gboolean rt_wdbar_draw(GtkWidget *widget,
   GdkRGBA active      = {.35, .35, .35, 1};
   GdkRGBA merge_from  = {.5, .5, .5, 1};
   GdkRGBA residual    = {.8, .8, .8, 1};
-  GdkRGBA shapes      = {.75, .5, .0, 1};
+  GdkRGBA shapes      = {240. / 255, 144. / 255, 58. / 255, 1};
   GdkRGBA color;
 
   float middle;
@@ -1412,7 +1456,6 @@ static gboolean rt_wdbar_draw(GtkWidget *widget,
 
   // geometry
   const int inset = round(RT_WDBAR_INSET * allocation.height);
-  const int mk = 2 * inset;
   const float sh = 3.0f * lw + inset;
   const float box_w = (allocation.width - 2.0f * inset) / (float)RETOUCH_NO_SCALES;
   const float box_h = allocation.height - 2.0f * sh;
@@ -1495,37 +1538,15 @@ static gboolean rt_wdbar_draw(GtkWidget *widget,
     cairo_stroke(cr);
   }
 
-  /* render control points handles */
-
-  // draw number of scales arrow (bottom arrow)
-  middle = box_w * (0.5f + (float)p->num_scales);
-  if(g->lower_cursor || g->is_dragging == DT_IOP_RETOUCH_WDBAR_DRAG_BOTTOM)
-  {
-    cairo_set_source_rgb(cr, 0.67, 0.67, 0.67);
-    dtgtk_cairo_paint_solid_triangle(cr, middle, box_h + 5.0f * lw,
-                                     mk, mk, CPF_DIRECTION_UP, NULL);
-  }
-  else
-  {
-    cairo_set_source_rgb(cr, 0.54, 0.54, 0.54);
-    dtgtk_cairo_paint_triangle(cr, middle, box_h + 5.0f * lw, mk, mk,
-                               CPF_DIRECTION_UP, NULL);
-  }
-
-  // draw merge scales arrow (top arrow)
-  middle = box_w * (0.5f + (float)p->merge_from_scale);
-  if(g->upper_cursor || g->is_dragging == DT_IOP_RETOUCH_WDBAR_DRAG_TOP)
-  {
-    cairo_set_source_rgb(cr, 0.67, 0.67, 0.67);
-    dtgtk_cairo_paint_solid_triangle(cr, middle, 3.0f * lw, mk, mk,
-                                     CPF_DIRECTION_DOWN, NULL);
-  }
-  else
-  {
-    cairo_set_source_rgb(cr, 0.54, 0.54, 0.54);
-    dtgtk_cairo_paint_triangle(cr, middle, 3.0f * lw, mk, mk,
-                               CPF_DIRECTION_DOWN, NULL);
-  }
+  // align both grips with the scale centers used for hit testing
+  const double grip = MIN(2. * inset, DT_PIXEL_APPLY_DPI(14.));
+  const double top = sh * .5;
+  dt_studio_handle(cr, inset + box_w * (.5 + p->num_scales), allocation.height - top,
+                   grip, MIN(sh, DT_PIXEL_APPLY_DPI(10.)),
+                   g->is_dragging == DT_IOP_RETOUCH_WDBAR_DRAG_BOTTOM, g->lower_cursor);
+  dt_studio_handle(cr, inset + box_w * (.5 + p->merge_from_scale), top,
+                   grip, MIN(sh, DT_PIXEL_APPLY_DPI(10.)),
+                   g->is_dragging == DT_IOP_RETOUCH_WDBAR_DRAG_TOP, g->upper_cursor);
 
   /* push mem surface into widget */
   cairo_destroy(cr);
@@ -2317,7 +2338,7 @@ void gui_update(dt_iop_module_t *self)
   g_free(str);
 
   // update wavelet decompose labels
-  rt_update_wd_bar_labels(p, g);
+  _sync_scales(p, g);
 
   // update selected shape label
   rt_display_selected_shapes_lbl(g);
@@ -2429,7 +2450,8 @@ void gui_init(dt_iop_module_t *self)
 
   // shapes toolbar
   g->label_form = GTK_LABEL(gtk_label_new("-1"));
-  GtkWidget *hbox_shapes = dt_gui_hbox(dt_ui_label_new(_("shapes:")), g->label_form);
+  GtkWidget *hbox_shapes = dt_gui_hbox(dt_ui_label_new(_("shapes")), g->label_form);
+  gtk_widget_set_margin_start(GTK_WIDGET(g->label_form), DT_PIXEL_APPLY_DPI(6));
   gtk_widget_set_tooltip_text
     (hbox_shapes,
      _("to add a shape select an algorithm and a shape type and click on the image.\n"
@@ -2464,7 +2486,7 @@ void gui_init(dt_iop_module_t *self)
      dtgtk_cairo_paint_masks_circle, hbox_shapes);
 
   // algorithm toolbar
-  GtkWidget *hbox_algo = dt_gui_hbox(dt_ui_label_new(_("algorithms:")));
+  GtkWidget *hbox_algo = dt_gui_hbox(dt_ui_label_new(_("algorithm")));
 
   g->bt_blur = dt_iop_togglebutton_new(
       self, N_("tools"), N_("activate blur tool"), NULL,
@@ -2495,33 +2517,18 @@ void gui_init(dt_iop_module_t *self)
   gtk_widget_set_tooltip_text(g->bt_clone, dt_buf_printf(b, "%s\n%s\n%s", _("activate cloning tool"), c, s));
   gtk_widget_set_tooltip_text(g->bt_heal , dt_buf_printf(b, "%s\n%s\n%s", _("activate healing tool"), c, s));
 
-  // wavelet decompose bar labels
-  GtkWidget *grid_wd_labels = gtk_grid_new();
-  gtk_grid_set_column_homogeneous(GTK_GRID(grid_wd_labels), FALSE);
-
-  gtk_grid_attach(GTK_GRID(grid_wd_labels),
-                  dt_ui_label_new(_("scales:")), 0, 0, 1, 1);
-  g->lbl_num_scales = GTK_LABEL(dt_ui_label_new(NULL));
-  gtk_label_set_width_chars(g->lbl_num_scales, 2);
-  gtk_grid_attach(GTK_GRID(grid_wd_labels),
-                  GTK_WIDGET(g->lbl_num_scales), 1, 0, 1, 1);
-
-  gtk_grid_attach(GTK_GRID(grid_wd_labels),
-                  dt_ui_label_new(_("current:")), 0, 1, 1, 1);
-  g->lbl_curr_scale = GTK_LABEL(dt_ui_label_new(NULL));
-  gtk_label_set_width_chars(g->lbl_curr_scale, 2);
-  gtk_grid_attach(GTK_GRID(grid_wd_labels),
-                  GTK_WIDGET(g->lbl_curr_scale), 1, 1, 1, 1);
-
-  gtk_grid_attach(GTK_GRID(grid_wd_labels),
-                  dt_ui_label_new(_("merge from:")), 0, 2, 1, 1);
-  g->lbl_merge_from_scale = GTK_LABEL(dt_ui_label_new(NULL));
-  gtk_label_set_width_chars(g->lbl_merge_from_scale, 2);
-  gtk_grid_attach(GTK_GRID(grid_wd_labels),
-                  GTK_WIDGET(g->lbl_merge_from_scale), 1, 2, 1, 1);
+  GtkWidget *count = _scale_row(self, &g->count_rail, _("scales"), "studio-wavelet-count");
+  GtkWidget *current = _scale_row(self, &g->current_rail, _("current"), "studio-wavelet-current");
+  GtkWidget *merge = _scale_row(self, &g->merge_rail, _("merge from"), "studio-wavelet-merge");
 
   // wavelet decompose bar
   g->wd_bar = gtk_drawing_area_new();
+  dt_gui_add_class(g->wd_bar, "ds-graph");
+  gtk_widget_set_can_focus(g->wd_bar, TRUE);
+  dt_gui_connect_key(g->wd_bar, _wdbar_key, self);
+  atk_object_set_name(gtk_widget_get_accessible(g->wd_bar), _("wavelet scales"));
+  atk_object_set_description(gtk_widget_get_accessible(g->wd_bar),
+    _("arrows select a scale, shift changes the count, ctrl changes the first merged scale"));
 
   gtk_widget_set_tooltip_text
     (g->wd_bar,
@@ -2610,9 +2617,11 @@ void gui_init(dt_iop_module_t *self)
                                       dt_gui_hbox(dt_gui_expand(gslider), g->bt_auto_levels));
 
   // shapes selected (label)
-  GtkWidget *label1 = gtk_label_new(_("shape selected:"));
+  GtkWidget *label1 = gtk_label_new(_("selected shape"));
   gtk_label_set_ellipsize(GTK_LABEL(label1), PANGO_ELLIPSIZE_START);
   g->label_form_selected = GTK_LABEL(gtk_label_new("-1"));
+  gtk_widget_set_margin_start(GTK_WIDGET(g->label_form_selected), DT_PIXEL_APPLY_DPI(6));
+  gtk_label_set_ellipsize(g->label_form_selected, PANGO_ELLIPSIZE_END);
   GtkWidget *hbox_shape_sel = dt_gui_hbox(label1, g->label_form_selected);
   gtk_widget_set_tooltip_text
     (hbox_shape_sel,
@@ -2632,7 +2641,7 @@ void gui_init(dt_iop_module_t *self)
                   .blue  = p->fill_color[2],
                   .alpha = 1.0 };
 
-  g->colorpick = gtk_color_button_new_with_rgba(&color);
+  g->colorpick = dt_studio_swatch_new(&color);
   gtk_color_chooser_set_use_alpha(GTK_COLOR_CHOOSER(g->colorpick), FALSE);
   gtk_color_button_set_title(GTK_COLOR_BUTTON(g->colorpick), _("select fill color"));
   gtk_widget_set_tooltip_text(g->colorpick, _("select fill color"));
@@ -2682,7 +2691,7 @@ void gui_init(dt_iop_module_t *self)
     (dt_ui_section_label_new(C_("section", "retouch tools")),
      hbox_shapes, hbox_algo,
      dt_ui_section_label_new(C_("section", "wavelet decompose")),
-     grid_wd_labels, g->wd_bar,
+     count, current, merge, g->wd_bar,
      dt_gui_hbox(scale_start, dt_gui_expand(scale_middle), dt_gui_expand(scale_end)),
      g->vbox_preview_scale,
      dt_ui_section_label_new(C_("section", "shapes")),

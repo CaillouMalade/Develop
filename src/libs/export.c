@@ -89,6 +89,7 @@ typedef struct dt_lib_export_t
     GtkWidget *folder, *path, *disk, *quality, *quality_row, *scale, *value;
     GtkWidget *pixels, *dimensions, *summary, *overwrite, *style, *width, *height;
     GtkWidget *choices[10];
+    GtkWidget *names[5];
     int nchoices;
     gboolean updating;
   } output;
@@ -234,6 +235,12 @@ void gui_update(dt_lib_module_t *self)
   gtk_widget_set_sensitive(GTK_WIDGET(d->batch_export_button), batch);
   gtk_widget_set_sensitive(GTK_WIDGET(d->pending_button), batch);
   gchar *label = g_strdup_printf(ngettext("export %d image", "export %d images", count), count);
+  if(dt_studio_active())
+  {
+    gchar *title = dt_studio_title(label);
+    g_free(label);
+    label = title;
+  }
   gtk_button_set_label(d->export_button, label);
   g_free(label);
 
@@ -1291,7 +1298,7 @@ static void _update_style_label(dt_lib_export_t *d, const char *name)
   // We use the string "none" to indicate that we don't apply any style to the export
   char *localized_style = name[0]
     ? dt_util_localize_segmented_name(name, TRUE)
-    : g_strdup(_("none"));
+    : dt_studio_active() ? dt_studio_title(_("none")) : g_strdup(_("none"));
 
   // Use only the leaf part of the segmented style name in the tooltip
   char *leaf = strrchr(localized_style, '|');
@@ -1573,12 +1580,8 @@ static GtkWidget *_output_title(const char *label, const char *style)
 
 static GtkWidget *_output_section(const char *label, GtkWidget *content, gboolean expanded)
 {
-  GtkWidget *section = gtk_expander_new(NULL);
-  gtk_expander_set_label_widget(GTK_EXPANDER(section), _output_title(label, "ds-heading"));
-  gtk_expander_set_expanded(GTK_EXPANDER(section), expanded);
   dt_gui_add_class(content, "ds-output-options");
-  gtk_container_add(GTK_CONTAINER(section), content);
-  return section;
+  return dt_studio_fold(_output_title(label, "ds-heading"), content, expanded, NULL);
 }
 
 static GtkWidget *_output_row(const char *label, GtkWidget *field)
@@ -1628,16 +1631,9 @@ static void _output_options(GtkButton *button, dt_lib_module_t *self)
 static GtkWidget *_output_choice(dt_lib_module_t *self, const char *label, GtkWidget *source)
 {
   dt_lib_export_t *d = self->data;
-  GtkWidget *text = dt_studio_label("", NULL, 0.);
-  gtk_label_set_ellipsize(GTK_LABEL(text), PANGO_ELLIPSIZE_END);
-  gtk_widget_set_hexpand(text, TRUE);
-  GtkWidget *button = gtk_button_new();
-  gtk_widget_set_focus_on_click(button, FALSE);
-  dt_gui_add_class(button, "ds-text");
-  gtk_container_add(GTK_CONTAINER(button), dt_gui_hbox(text, dt_studio_icon(DS_DOWN, 12)));
+  GtkWidget *button = dt_studio_selector("studio-output-choice", label, NULL,
+                                         G_CALLBACK(_output_options), self);
   g_object_set_data(G_OBJECT(button), "source", source);
-  g_object_set_data(G_OBJECT(button), "caption", text);
-  g_signal_connect(button, "clicked", G_CALLBACK(_output_options), self);
   g_assert(d->output.nchoices < G_N_ELEMENTS(d->output.choices));
   d->output.choices[d->output.nchoices++] = button;
   return _output_row(label, button);
@@ -1689,8 +1685,7 @@ static void _output_quality(GtkWidget *widget, dt_lib_module_t *self)
 {
   dt_lib_export_t *d = self->data;
   if(d->output.updating) return;
-  const int value = widget == d->output.scale ? gtk_range_get_value(GTK_RANGE(widget))
-                                              : gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(widget));
+  const int value = round(dt_studio_range_get(widget));
   dt_bauhaus_slider_set(d->output.quality, value);
   _output_update(self);
 }
@@ -1717,7 +1712,12 @@ static void _output_save(GtkButton *button, dt_lib_module_t *self)
   gtk_entry_set_activates_default(GTK_ENTRY(name), TRUE);
   gtk_dialog_set_default_response(GTK_DIALOG(dialog), GTK_RESPONSE_ACCEPT);
   GtkWidget *warning = dt_studio_label("", NULL, 0.);
-  dt_gui_dialog_add(GTK_DIALOG(dialog), name, warning);
+  gchar *title_text = dt_studio_title(_("recipe name"));
+  GtkWidget *caption = dt_studio_label(title_text, "ds-settings-title", 0.);
+  gtk_label_set_mnemonic_widget(GTK_LABEL(caption), name);
+  atk_object_set_name(gtk_widget_get_accessible(name), title_text);
+  g_free(title_text);
+  dt_gui_dialog_add(GTK_DIALOG(dialog), caption, name, warning);
   gtk_widget_show_all(dialog);
   while(dt_gui_dialog_run(GTK_DIALOG(dialog)) == GTK_RESPONSE_ACCEPT)
   {
@@ -1891,9 +1891,8 @@ static void _output_update(dt_lib_module_t *self)
   {
     GtkWidget *button = d->output.choices[i];
     GtkWidget *source = g_object_get_data(G_OBJECT(button), "source");
-    GtkWidget *caption = g_object_get_data(G_OBJECT(button), "caption");
     gchar *text = dt_studio_title(dt_bauhaus_combobox_get_text(source));
-    gtk_label_set_text(GTK_LABEL(caption), text);
+    dt_studio_selector_set(button, text);
     gtk_widget_set_tooltip_text(button, text);
     gtk_widget_set_sensitive(button, gtk_widget_get_sensitive(source));
     g_free(text);
@@ -1927,8 +1926,7 @@ static void _output_update(dt_lib_module_t *self)
   {
     gtk_widget_set_visible(d->output.quality_row, jpeg);
     const int value = dt_bauhaus_slider_get(d->output.quality);
-    gtk_range_set_value(GTK_RANGE(d->output.scale), value);
-    gtk_spin_button_set_value(GTK_SPIN_BUTTON(d->output.value), value);
+    dt_studio_range_set(d->output.scale, value);
   }
   gtk_widget_set_visible(d->output.pixels, pixels);
   gtk_widget_set_visible(d->output.dimensions, !pixels);
@@ -2027,12 +2025,12 @@ static GtkWidget *_output_recipes(dt_lib_module_t *self)
 {
   dt_lib_export_t *d = self->data;
   GtkTreeModel *model = gtk_tree_view_get_model(GTK_TREE_VIEW(d->batch_treeview));
-  GtkTreeView *list = GTK_TREE_VIEW(gtk_tree_view_new_with_model(model));
+  GtkTreeView *list = GTK_TREE_VIEW(dt_studio_tree_new_with_model(model));
   gtk_widget_set_name(GTK_WIDGET(list), "studio-recipes");
   gtk_tree_view_set_headers_visible(list, FALSE);
   g_signal_connect(list, "row-activated", G_CALLBACK(_output_load), self);
   gtk_tree_selection_set_mode(gtk_tree_view_get_selection(list), GTK_SELECTION_NONE);
-  GtkCellRenderer *tick = gtk_cell_renderer_toggle_new();
+  GtkCellRenderer *tick = dt_studio_check_cell_new();
   g_signal_connect(tick, "toggled", G_CALLBACK(_batch_export_toggled_callback), self);
   gtk_tree_view_append_column(list, gtk_tree_view_column_new_with_attributes(
     "", tick, "active", DT_EXPORT_BATCH_COL_ACTIVE, NULL));
@@ -2053,7 +2051,7 @@ static GtkWidget *_output_recipes(dt_lib_module_t *self)
   gtk_widget_set_halign(save, GTK_ALIGN_END);
   gtk_widget_set_hexpand(save, TRUE);
   gchar *label = dt_studio_title(_("only export pending images"));
-  d->output.pending = gtk_check_button_new_with_label(label);
+  d->output.pending = dt_studio_check_new(label);
   g_free(label);
   gtk_widget_set_tooltip_text(d->output.pending, _("skip current deliveries for each checked disk recipe"));
   GtkWidget *edit = dt_studio_text_button(_("use current settings"), _("uncheck all recipes"),
@@ -2104,15 +2102,13 @@ static GtkWidget *_output_format(dt_lib_module_t *self)
   {
     const int min = dt_bauhaus_slider_get_hard_min(d->output.quality);
     const int max = dt_bauhaus_slider_get_hard_max(d->output.quality);
-    d->output.scale = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, min, max, 1.);
-    gtk_widget_set_hexpand(d->output.scale, TRUE);
-    gtk_scale_set_draw_value(GTK_SCALE(d->output.scale), FALSE);
-    d->output.value = gtk_spin_button_new_with_range(min, max, 1.);
+    d->output.scale = dt_studio_range_new(min, max, 1., dt_bauhaus_slider_get_default(d->output.quality),
+                                          _("JPEG quality"));
+    d->output.value = dt_studio_range_field(d->output.scale);
     gtk_widget_set_name(d->output.value, "studio-output-quality");
-    gtk_entry_set_width_chars(GTK_ENTRY(d->output.value), 3);
     g_signal_connect(d->output.scale, "value-changed", G_CALLBACK(_output_quality), self);
-    g_signal_connect(d->output.value, "value-changed", G_CALLBACK(_output_quality), self);
-    d->output.quality_row = _output_row(_("quality"), dt_gui_hbox(d->output.scale, d->output.value));
+    d->output.quality_row = dt_studio_value_row(_output_title(_("quality"), "ds-param"),
+                                                d->output.scale, d->output.value);
     dt_gui_box_add(options, d->output.quality_row);
   }
 
@@ -2130,6 +2126,32 @@ static GtkWidget *_output_format(dt_lib_module_t *self)
   return _output_section(_("format and size"), options, TRUE);
 }
 
+// Studio capitalizes names as its own panels do; the translated text keeps
+// its words, and lighttable shows it unchanged
+static void _output_case(GtkWidget *advanced, dt_lib_module_t *self)
+{
+  dt_lib_export_t *d = self->data;
+  const gboolean studio = dt_studio_active();
+  for(size_t i = 0; i < G_N_ELEMENTS(d->output.names); i++)
+  {
+    GtkLabel *name = GTK_LABEL(d->output.names[i]);
+    if(!name) continue;
+    if(!g_object_get_data(G_OBJECT(name), "studio-plain"))
+      g_object_set_data_full(G_OBJECT(name), "studio-plain", g_strdup(gtk_label_get_text(name)), g_free);
+    const char *plain = g_object_get_data(G_OBJECT(name), "studio-plain");
+    gchar *text = studio ? dt_studio_title(plain) : g_strdup(plain);
+    gtk_label_set_text(name, text);
+    g_free(text);
+  }
+  if(!d->style_name || !*d->style_name)
+  {
+    gchar *none = studio ? dt_studio_title(_("none")) : g_strdup(_("none"));
+    gtk_label_set_text(GTK_LABEL(d->style), none);
+    g_free(none);
+  }
+  gui_update(self);
+}
+
 static void _output_panel(dt_lib_module_t *self)
 {
   dt_lib_export_t *d = self->data;
@@ -2137,6 +2159,13 @@ static void _output_panel(dt_lib_module_t *self)
   d->output.back = dt_studio_text_button(_("back to export"), NULL, G_CALLBACK(_output_settings), self);
   gtk_widget_set_no_show_all(d->output.back, TRUE);
   GtkWidget *advanced = dt_gui_vbox(d->output.back, classic);
+  // the Studio theme draws the full settings like the Studio page, and the
+  // export there is the primary action, as the footer export is on that page
+  gtk_widget_set_name(advanced, "studio-native-export");
+  g_object_set_data(G_OBJECT(advanced), "studio-leading-labels", GINT_TO_POINTER(TRUE));
+  g_signal_connect(advanced, "map", G_CALLBACK(_output_case), self);
+  dt_gui_add_class(GTK_WIDGET(d->export_button), "ds-text");
+  dt_gui_add_class(GTK_WIDGET(d->export_button), "ds-output-primary");
   GtkWidget *recipes = _output_recipes(self);
   GtkWidget *location = _output_location(self);
   GtkWidget *format = _output_format(self);
@@ -2149,6 +2178,7 @@ static void _output_panel(dt_lib_module_t *self)
                                           G_CALLBACK(_output_settings), self);
   gtk_widget_set_name(more, "studio-full-export");
   gtk_widget_set_name(d->output.back, "studio-return-export");
+  gtk_label_set_xalign(GTK_LABEL(gtk_bin_get_child(GTK_BIN(d->output.back))), .5f);
   GtkWidget *extras = dt_gui_hbox(metadata, more);
   gtk_box_set_spacing(GTK_BOX(extras), DT_PIXEL_APPLY_DPI(6));
   dt_gui_add_class(extras, "ds-output-extras");
@@ -2188,6 +2218,8 @@ static void _output_panel(dt_lib_module_t *self)
   gtk_widget_set_no_show_all(self->widget, TRUE);
   // the main action stays outside the scroll area at high display scales
   g_object_set_data(G_OBJECT(self->widget), "studio-output-action", d->output.current);
+  g_object_set_data(G_OBJECT(self->widget), "studio-output-full", more);
+  g_object_set_data(G_OBJECT(self->widget), "studio-output-back", d->output.back);
   g_signal_connect_object(d->output.panel, "map", G_CALLBACK(gtk_widget_show), d->output.current, G_CONNECT_SWAPPED);
   g_signal_connect_object(d->output.panel, "unmap", G_CALLBACK(gtk_widget_hide), d->output.current, G_CONNECT_SWAPPED);
   g_signal_connect(d->output.panel, "map", G_CALLBACK(_output_open), self);
@@ -2440,7 +2472,7 @@ void gui_init(dt_lib_module_t *self)
 //  dt_gui_add_help_link(styles, "bottom_panel_styles");
   GtkBox *style_box = (GtkBox*)gtk_box_new(GTK_ORIENTATION_HORIZONTAL,0);
   gtk_widget_set_tooltip_text(GTK_WIDGET(style_box), _("temporary style to use while exporting"));
-  GtkWidget *styles_label = gtk_label_new(_("style"));
+  GtkWidget *styles_label = d->output.names[3] = gtk_label_new(_("style"));
   gtk_box_pack_start(style_box, styles_label, FALSE, FALSE, 0);
   GtkWidget *current_style = gtk_label_new("");
   gtk_widget_set_halign(current_style,GTK_ALIGN_END);
@@ -2468,11 +2500,11 @@ void gui_init(dt_lib_module_t *self)
                                  GDK_KEY_e, GDK_CONTROL_MASK));
 
   self->widget = dt_gui_vbox
-    (dt_ui_section_label_new(C_("section", "storage options")),
+    (d->output.names[0] = dt_ui_section_label_new(C_("section", "storage options")),
      d->storage, d->storage_extra_container,
-     dt_ui_section_label_new(C_("section", "format options")),
+     d->output.names[1] = dt_ui_section_label_new(C_("section", "format options")),
      d->format, d->format_extra_container,
-     dt_ui_section_label_new(C_("section", "global options")),
+     d->output.names[2] = dt_ui_section_label_new(C_("section", "global options")),
      d->dimensions_type, d->px_size, d->print_size, d->scale, d->size_in_px,
      d->upscale, d->high_quality, d->export_masks,
      d->profile, d->pq_peak, d->intent,
@@ -2486,11 +2518,12 @@ void gui_init(dt_lib_module_t *self)
                                  GTK_BOX(self->widget),
                                  DT_ACTION(self));
   gtk_widget_set_tooltip_text(d->cs.expander, _("choose one or more saved presets to run as export recipes"));
+  d->output.names[4] = d->cs.label;
   GtkListStore *store = gtk_list_store_new(DT_EXPORT_BATCH_NUM_COLS,
                                            G_TYPE_BOOLEAN,
                                            G_TYPE_STRING);
   GtkTreeModel *model = GTK_TREE_MODEL(store);
-  GtkWidget *view = gtk_tree_view_new_with_model(model);
+  GtkWidget *view = dt_studio_tree_new_with_model(model);
   g_object_unref(model);
   gtk_tree_view_set_headers_visible(GTK_TREE_VIEW(view), FALSE);
   gtk_tree_selection_set_mode(gtk_tree_view_get_selection
@@ -2498,7 +2531,7 @@ void gui_init(dt_lib_module_t *self)
 
   GtkTreeViewColumn *column = gtk_tree_view_column_new();
   gtk_tree_view_append_column(GTK_TREE_VIEW(view), column);
-  GtkCellRenderer *renderer = gtk_cell_renderer_toggle_new();
+  GtkCellRenderer *renderer = dt_studio_check_cell_new();
   g_signal_connect(renderer, "toggled", G_CALLBACK(_batch_export_toggled_callback), self);
   gtk_tree_view_column_pack_start(column, renderer, FALSE);
   gtk_tree_view_column_add_attribute(column, renderer, "active", DT_EXPORT_BATCH_COL_ACTIVE);

@@ -28,6 +28,7 @@
 #include "dtgtk/button.h"
 #include "gui/accelerators.h"
 #include "gui/gtk.h"
+#include "gui/studio_files.h"
 #include "gui/hist_dialog.h"
 #include "libs/lib.h"
 #include "libs/lib_api.h"
@@ -109,10 +110,10 @@ static void load_button_clicked(GtkWidget *widget, dt_lib_module_t *self)
     return;
   const gboolean act_on_one = g_list_is_singleton(imgs); // list length == 1?
   GtkWidget *win = dt_ui_main_window(darktable.gui->ui);
-  GtkFileChooserNative *filechooser = gtk_file_chooser_native_new(
+  dt_studio_file_t *filechooser = dt_studio_file_new(
           _("open sidecar file"), GTK_WINDOW(win), GTK_FILE_CHOOSER_ACTION_OPEN,
           _("_open"), _("_cancel"));
-  gtk_file_chooser_set_select_multiple(GTK_FILE_CHOOSER(filechooser), FALSE);
+  dt_studio_file_multiple(filechooser, FALSE);
 
   if(act_on_one)
   {
@@ -123,22 +124,20 @@ static void load_button_clicked(GtkWidget *widget, dt_lib_module_t *self)
     {
       char pathname[PATH_MAX] = { 0 };
       dt_image_film_roll_directory(img, pathname, sizeof(pathname));
-      gtk_file_chooser_set_current_folder(GTK_FILE_CHOOSER(filechooser), pathname);
+      dt_studio_file_set_folder(filechooser, pathname);
     }
     else
     {
       // handle situation where there's some problem with cache/film_id
       // i guess that's impossible, but better safe than sorry ;)
-      dt_conf_get_folder_to_file_chooser("ui_last/import_path",
-                                         GTK_FILE_CHOOSER(filechooser));
+      dt_studio_file_restore("ui_last/import_path", filechooser);
     }
     dt_image_cache_read_release(img);
   }
   else
   {
     // multiple images, use "last import" preference
-    dt_conf_get_folder_to_file_chooser("ui_last/import_path",
-                                       GTK_FILE_CHOOSER(filechooser));
+    dt_studio_file_restore("ui_last/import_path", filechooser);
   }
 
   GtkFileFilter *filter;
@@ -146,16 +145,16 @@ static void load_button_clicked(GtkWidget *widget, dt_lib_module_t *self)
   gtk_file_filter_add_pattern(filter, "*.xmp");
   gtk_file_filter_add_pattern(filter, "*.XMP");
   gtk_file_filter_set_name(filter, _("XMP sidecar files"));
-  gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(filechooser), filter);
+  dt_studio_file_add_filter(filechooser, filter);
 
   filter = GTK_FILE_FILTER(gtk_file_filter_new());
   gtk_file_filter_add_pattern(filter, "*");
   gtk_file_filter_set_name(filter, _("all files"));
-  gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(filechooser), filter);
+  dt_studio_file_add_filter(filechooser, filter);
 
-  if(gtk_native_dialog_run(GTK_NATIVE_DIALOG(filechooser)) == GTK_RESPONSE_ACCEPT)
+  if(dt_studio_file_run(filechooser) == GTK_RESPONSE_ACCEPT)
   {
-    gchar *dtfilename = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(filechooser));
+    gchar *dtfilename = dt_studio_file_get_filename(filechooser);
     if(dt_history_load_and_apply_on_list(dtfilename, imgs) != 0)
     {
       GtkWidget *dialog
@@ -181,8 +180,7 @@ static void load_button_clicked(GtkWidget *widget, dt_lib_module_t *self)
     if(!act_on_one)
     {
       //remember last import path if applying history to multiple images
-      dt_conf_set_folder_from_file_chooser("ui_last/import_path",
-                                           GTK_FILE_CHOOSER(filechooser));
+      dt_studio_file_remember("ui_last/import_path", filechooser);
     }
     g_free(dtfilename);
   }

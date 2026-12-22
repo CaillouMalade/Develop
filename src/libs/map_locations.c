@@ -23,6 +23,7 @@
 #include "control/control.h"
 #include "gui/accelerators.h"
 #include "gui/gtk.h"
+#include "gui/studio_private.h"
 #include "libs/lib.h"
 #include <glib-2.0/gio/gio.h>
 #include <glib-2.0/gio/gmenu.h>
@@ -935,7 +936,7 @@ void gui_init(dt_lib_module_t *self)
 
   self->widget =  gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
 
-  GtkTreeView *view = GTK_TREE_VIEW(gtk_tree_view_new());
+  GtkTreeView *view = GTK_TREE_VIEW(dt_studio_tree_new());
   d->view = GTK_WIDGET(view);
   gtk_box_pack_start(GTK_BOX(self->widget), dt_ui_resize_wrap(d->view, 100, "plugins/map/heightlocationwindow"), TRUE, TRUE, 0);
   gtk_tree_view_set_headers_visible(view, FALSE);
@@ -998,8 +999,8 @@ void gui_init(dt_lib_module_t *self)
   gtk_box_pack_start(hbox, d->new_button, TRUE, TRUE, 0);
 
   dt_conf_set_bool("plugins/map/showalllocations", FALSE);
-  d->show_all_button = gtk_check_button_new_with_label(_("show all"));
-  gtk_label_set_ellipsize(GTK_LABEL(gtk_bin_get_child(GTK_BIN(d->show_all_button))), PANGO_ELLIPSIZE_END);
+  d->show_all_button = dt_studio_check_new(_("show all"));
+  gtk_label_set_ellipsize(GTK_LABEL(dt_studio_check_label(d->show_all_button)), PANGO_ELLIPSIZE_END);
   gtk_widget_set_tooltip_text(d->show_all_button,
                               _("show all locations which are on the visible map"));
   gtk_box_pack_end(hbox, d->show_all_button, FALSE, FALSE, 8);

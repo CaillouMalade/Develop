@@ -4929,7 +4929,7 @@ void gui_init(dt_iop_module_t *self)
   GtkWidget *box_lf = self->widget = dt_gui_vbox(
     dt_gui_hbox(dt_gui_expand(g->camera_model), g->find_camera_button),
     dt_gui_hbox(dt_gui_expand(g->lens_model), g->find_lens_button),
-    dt_gui_hbox(g->focal_length, g->aperture, g->distance));
+    g->focal_length, g->aperture, g->distance);
 
 #if 0
   // if unambiguous info is there, use it.

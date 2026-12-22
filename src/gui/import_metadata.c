@@ -24,6 +24,7 @@
 #include "gui/import_metadata.h"
 #include "gui/preferences.h"
 #include "gui/gtk.h"
+#include "gui/studio_private.h"
 
 /*
     Metadata are displayed in a grid which follows this layout:
@@ -440,7 +441,7 @@ static void _fill_metadata_grid(dt_import_metadata_t *metadata)
                      G_CALLBACK(_import_metadata_changed), metadata);
     dt_gui_connect_click_all(labelev, _import_metadata_reset_cb, NULL, metadata_entry);
 
-    GtkWidget *metadata_imported = gtk_check_button_new();
+    GtkWidget *metadata_imported = dt_studio_check_new(NULL);
     g_object_set_data(G_OBJECT(metadata_imported), "tagname", md->tagname);
     _set_up_toggle_button(metadata_imported, flag & DT_METADATA_FLAG_IMPORTED,
                           metadata_name, i + DT_META_META_VALUE, metadata);
@@ -513,7 +514,7 @@ void dt_import_metadata_init(dt_import_metadata_t *metadata)
                    G_CALLBACK(_import_tags_changed), metadata);
   dt_gui_connect_click_all(labelev, _import_metadata_reset_cb, NULL, entry);
 
-  GtkWidget *tags_imported = gtk_check_button_new();
+  GtkWidget *tags_imported = dt_studio_check_new(NULL);
   _set_up_toggle_button(tags_imported, dt_conf_get_bool("ui_last/import_last_tags_imported"),
                         "tags", metadata->num_grid_rows + DT_META_TAGS_HEADER, metadata);
   g_signal_connect(GTK_TOGGLE_BUTTON(tags_imported), "toggled",

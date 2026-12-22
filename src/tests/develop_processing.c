@@ -6,6 +6,7 @@
 #include "common/darktable.h"
 #include "common/math.h"
 #include "common/iop_profile.h"
+#include "develop/blend.h"
 #include "develop/develop.h"
 #include "develop/imageop.h"
 #include "develop/tiling.h"
@@ -330,8 +331,66 @@ static gboolean _test_detail(dt_test_image_t *t)
   return TRUE;
 }
 
+// test each end of the ramp as well as the three transitions. A control
+// that moves its own band correctly can still reverse one of its neighbors
+static gboolean _test_hdr(dt_test_image_t *t)
+{
+  const char *band[] = { "black", "shadow", "highlight", "white" };
+  const gboolean layer = dt_iop_module_is(t->module, "developlayer");
+  for(int i = 0; i < PIXELS; i++)
+  {
+    const float x = .18f * exp2f((i % WIDTH) / 16.f - 8.f);
+    for(int c = 0; c < 3; c++) t->in[4 * i + c] = x;
+    t->in[4 * i + 3] = (i % 7) / 7.f;
+  }
+  for(int b = 0; b < 4; b++)
+    for(int sign = -1; sign <= 1; sign += 2)
+    {
+      _reset(t);
+      if(layer)
+      {
+        *FIELD(int, "number") = 1;
+        *FIELD(gboolean, "filled") = TRUE;
+      }
+      SET(band[b], 50.f * sign);
+      VERIFY(_render(t));
+      for(int x = 0; x < WIDTH; x++)
+      {
+        const float ev = x / 16.f - 8.f;
+        const float stop = log2f(t->out[4 * x] / t->in[4 * x]);
+        const float center = 3.f * b - 5.f;
+        VERIFY(stop * sign >= -.0001f && stop * sign <= .7501f);
+        if(x) VERIFY(t->out[4 * x] > t->out[4 * (x - 1)]);
+        if(ev == center) VERIFY(fabsf(stop - .75f * sign) < .0001f);
+        if((b && ev <= center - 3.f) || (b < 3 && ev >= center + 3.f))
+          VERIFY(fabsf(stop) < .0001f);
+      }
+    }
+  VERIFY(_tiles(t));
+  _reset(t);
+  return TRUE;
+}
+
 static gboolean _test_layer(dt_test_image_t *t)
 {
+  // replay an older opacity and mask mode while the editor owns the current settings
+  dt_iop_module_t *m = t->module;
+  dt_develop_blend_params_t earlier = *m->default_blendop_params, rendered;
+  earlier.opacity = 42.f;
+  dt_dev_pixelpipe_iop_t piece = t->piece;
+  piece.blendop_data = &rendered;
+  dt_pthread_mutex_lock(&m->dev->history_mutex);
+  const float saved = m->blend_params->opacity;
+  GHashTable *masks = m->raster_mask.source.masks;
+  const gboolean offered = g_hash_table_contains(masks, GINT_TO_POINTER(BLEND_RASTER_ID));
+  earlier.mask_mode = offered ? DEVELOP_MASK_DISABLED : DEVELOP_MASK_ENABLED;
+  dt_iop_commit_params(m, t->params, &earlier, t->pipe, &piece);
+  const float current = m->blend_params->opacity;
+  const gboolean still_offered = g_hash_table_contains(masks, GINT_TO_POINTER(BLEND_RASTER_ID));
+  dt_pthread_mutex_unlock(&m->dev->history_mutex);
+  VERIFY(saved != earlier.opacity && rendered.opacity == earlier.opacity && current == saved);
+  VERIFY(rendered.mask_mode == earlier.mask_mode && still_offered == offered);
+
   _flat(t, .4f, .2f, .1f);
   VERIFY(FIELD(int, "number") && FIELD(gboolean, "filled"));
   *FIELD(int, "number") = 1;
@@ -342,19 +401,7 @@ static gboolean _test_layer(dt_test_image_t *t)
   *FIELD(gboolean, "filled") = TRUE;
   VERIFY(_render(t));
   VERIFY(t->out[0] > .45f && fabsf(t->out[0] - t->out[2]) < .00001f);
-  const char *band[] = { "black", "shadow", "highlight", "white" };
-  const float input[] = { .005625f, .045f, .36f, 2.88f };
-  for(int b = 0; b < 4; b++)
-  {
-    _reset(t);
-    _flat(t, input[b], input[b], input[b]);
-    SET(band[b], -50.f);
-    VERIFY(_render(t));
-    VERIFY(t->out[0] < .6f * input[b]);
-    SET(band[b], 50.f);
-    VERIFY(_render(t));
-    VERIFY(t->out[0] > 1.68f * input[b]);
-  }
+  VERIFY(_test_hdr(t));
   _noise(t, FALSE);
   SET("clarity", 30.f);
   SET("structure", 30.f);
@@ -382,6 +429,7 @@ gboolean dt_test_develop_processing(void)
   } checks[] = {
     { "developdetail", _test_detail },
     { "developlayer", _test_layer },
+    { "develophdr", _test_hdr },
     { "developcolor", _test_color },
     { "developcurve", _test_curve },
     { "developlevels", _test_levels }

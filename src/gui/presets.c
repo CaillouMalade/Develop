@@ -25,7 +25,9 @@
 #include "develop/develop.h"
 #include "develop/imageop.h"
 #include "gui/accelerators.h"
+#include "gui/studio_private.h"
 #include "gui/gtk.h"
+#include "gui/studio_files.h"
 #include "gui/guides.h"
 #include "gui/presets.h"
 #include <glib-2.0/gio/gio.h>
@@ -368,21 +370,19 @@ static void _edit_preset_response(GtkDialog *dialog,
     const gchar *name = gtk_entry_get_text(g->name);
 
     // ask for destination directory
-    GtkFileChooserNative *filechooser = gtk_file_chooser_native_new(
+    dt_studio_file_t *filechooser = dt_studio_file_new(
           _("select directory"), GTK_WINDOW(dialog), GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER,
           _("_select as output destination"), _("_cancel"));
-    dt_conf_get_folder_to_file_chooser("ui_last/export_path",
-                                       GTK_FILE_CHOOSER(filechooser));
+    dt_studio_file_restore("ui_last/export_path", filechooser);
 
     // save if accepted
-    if(gtk_native_dialog_run(GTK_NATIVE_DIALOG(filechooser)) == GTK_RESPONSE_ACCEPT)
+    if(dt_studio_file_run(filechooser) == GTK_RESPONSE_ACCEPT)
     {
-      char *filedir = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(filechooser));
+      char *filedir = dt_studio_file_get_filename(filechooser);
       dt_presets_save_to_file(g->old_id, name, filedir);
       dt_control_log(_("preset %s was successfully exported"), name);
       g_free(filedir);
-      dt_conf_set_folder_from_file_chooser("ui_last/export_path",
-                                           GTK_FILE_CHOOSER(filechooser));
+      dt_studio_file_remember("ui_last/export_path", filechooser);
     }
 
     g_object_unref(GTK_WIDGET(filechooser));
@@ -535,7 +535,7 @@ static void _presets_show_edit_dialog(dt_gui_presets_edit_dialog_t *g,
                               _("description or further information"));
 
   g->autoinit
-      = GTK_CHECK_BUTTON(gtk_check_button_new_with_label
+      = GTK_CHECK_BUTTON(dt_studio_check_new
                          (_("reset all module parameters to their default values")));
   gtk_widget_set_tooltip_text
     (GTK_WIDGET(g->autoinit),
@@ -543,10 +543,10 @@ static void _presets_show_edit_dialog(dt_gui_presets_edit_dialog_t *g,
        " which may be automatically set based on image metadata"));
 
   g->autoapply
-      = GTK_CHECK_BUTTON(gtk_check_button_new_with_label
+      = GTK_CHECK_BUTTON(dt_studio_check_new
                          (_("auto apply this preset to matching images")));
   g->filter
-      = GTK_CHECK_BUTTON(gtk_check_button_new_with_label
+      = GTK_CHECK_BUTTON(dt_studio_check_new
                          (_("only show this preset for matching images")));
   gtk_widget_set_tooltip_text(GTK_WIDGET(g->filter),
                               _("be very careful with this option. "
@@ -688,7 +688,7 @@ static void _presets_show_edit_dialog(dt_gui_presets_edit_dialog_t *g,
   for(int i = 0; i < 5; i++)
   {
     g->format_btn[i] =
-      gtk_check_button_new_with_label(_(_gui_presets_format_value_str[i]));
+      dt_studio_check_new(_(_gui_presets_format_value_str[i]));
     g_signal_connect(g->format_btn[i], "toggled", G_CALLBACK(_format_toggled), g);
   }
 
@@ -1198,12 +1198,16 @@ static int _menuitem_manage_quick_presets_sort(gconstpointer a, gconstpointer b)
 {
   const dt_iop_module_so_t *ma = (dt_iop_module_so_t *)a;
   const dt_iop_module_so_t *mb = (dt_iop_module_so_t *)b;
-  gchar *s1 = g_utf8_normalize(ma->name(), -1, G_NORMALIZE_ALL);
+  gchar *na = dt_studio_module_title(ma->op, ma->name());
+  gchar *nb = dt_studio_module_title(mb->op, mb->name());
+  gchar *s1 = g_utf8_normalize(na, -1, G_NORMALIZE_ALL);
   gchar *sa = g_utf8_casefold(s1, -1);
   g_free(s1);
-  s1 = g_utf8_normalize(mb->name(), -1, G_NORMALIZE_ALL);
+  s1 = g_utf8_normalize(nb, -1, G_NORMALIZE_ALL);
   gchar *sb = g_utf8_casefold(s1, -1);
   g_free(s1);
+  g_free(na);
+  g_free(nb);
   const int res = g_strcmp0(sa, sb);
   g_free(sa);
   g_free(sb);
@@ -1231,7 +1235,7 @@ static void _menuitem_manage_quick_presets(GSimpleAction *action,
   GtkCellRenderer *renderer;
   GtkTreeModel *model;
 
-  GtkWidget *view = gtk_tree_view_new();
+  GtkWidget *view = dt_studio_tree_new();
   gtk_widget_set_name(view, "quick-presets-manager-list");
   gtk_tree_view_set_headers_visible(GTK_TREE_VIEW(view), FALSE);
   gtk_tree_selection_set_mode(gtk_tree_view_get_selection
@@ -1247,7 +1251,7 @@ static void _menuitem_manage_quick_presets(GSimpleAction *action,
   col = gtk_tree_view_column_new();
   gtk_tree_view_append_column(GTK_TREE_VIEW(view), col);
 
-  renderer = gtk_cell_renderer_toggle_new();
+  renderer = dt_studio_check_cell_new();
   g_signal_connect(renderer, "toggled",
                    G_CALLBACK(_menuitem_manage_quick_presets_toggle), view);
   gtk_tree_view_column_pack_start(col, renderer, TRUE);
@@ -1272,7 +1276,9 @@ static void _menuitem_manage_quick_presets(GSimpleAction *action,
     if(dt_dev_modulegroups_is_visible(darktable.develop, iop->op))
     {
       // create top entry
-      gchar *iopname = g_markup_escape_text(iop->name(), -1);
+      gchar *title = dt_studio_module_title(iop->op, iop->name());
+      gchar *iopname = g_markup_escape_text(title, -1);
+      g_free(title);
       gtk_tree_store_insert_with_values(treestore, &toplevel, NULL,
                                         -1, 0, iopname, 1, FALSE, 2, FALSE, -1);
       g_free(iopname);
@@ -1284,8 +1290,15 @@ static void _menuitem_manage_quick_presets(GSimpleAction *action,
       for(const GList *l = names; l; l = g_list_next(l))
       {
         nb++;
-        const char *name = ((dt_presets_name_t *)l->data)->name;
-        gchar *presetname = g_markup_escape_text(name, -1);
+        const dt_presets_name_t *preset = l->data;
+        const char *name = preset->name;
+        // label built-in presets as the quick presets menu does; the toggle
+        // still matches the stored name kept in column 4
+        gchar *label = preset->writeprotect
+          ? dt_util_localize_segmented_name(name, TRUE)
+          : g_strdup(name);
+        gchar *presetname = g_markup_escape_text(label, -1);
+        g_free(label);
         // is this preset part of the list ?
         gchar *txt = g_strdup_printf("ꬹ%s|%sꬹ", iop->op, name);
         const gboolean inlist = (config && strstr(config, txt));
@@ -1386,8 +1399,16 @@ void dt_gui_favorite_presets_menu_show(GtkWidget *favorite_presets_button)
             write_protect
             ? dt_util_localize_segmented_name(name, TRUE)
             : g_strdup(name);
-          gchar *tt = g_markup_printf_escaped("%s %s %s",
-                                              iop->name(), iop->multi_name, local_name);
+          // GMenu labels are plain text, so escaping would show "&amp;" in mapped titles
+          gchar *title = dt_studio_module_title(iop->so->op, iop->name());
+          // a first instance renamed by applying a preset stores "_builtin_<preset>",
+          // which only a second or hand-named instance should show
+          gchar *instance = dt_util_localize_segmented_name(dt_iop_get_instance_name(iop), FALSE);
+          gchar *tt = *instance
+            ? g_strdup_printf("%s %s %s", title, instance, local_name)
+            : g_strdup_printf("%s %s", title, local_name);
+          g_free(instance);
+          g_free(title);
           gchar *tt_unm = dt_str_unmnemonic(tt);
           GMenuItem *mi = g_menu_item_new(tt_unm, NULL);
           g_menu_item_set_action_and_target_value(mi,
@@ -1410,7 +1431,10 @@ void dt_gui_favorite_presets_menu_show(GtkWidget *favorite_presets_button)
 
   GMenu *submenu = g_menu_new();
   g_menu_append_section(menu, NULL, G_MENU_MODEL(submenu));
-  g_menu_append(submenu, _("manage quick presets list..."), "favorites.manage");
+  gchar *manage = dt_studio_instance() ? dt_studio_tool_title(N_("manage quick presets list..."))
+                                       : g_strdup(_("manage quick presets list..."));
+  g_menu_append(submenu, manage, "favorites.manage");
+  g_free(manage);
 
   // popup the menu
   GtkWidget *popover_menu = dt_gui_popover_menu_from_model(GTK_WIDGET(favorite_presets_button), menu);

@@ -16,6 +16,7 @@
     along with darktable.  If not, see <http://www.gnu.org/licenses/>.
 */
 #include "togglebutton.h"
+#include "gui/studio_private.h"
 #include "bauhaus/bauhaus.h"
 #include "button.h"
 #include "gui/accelerators.h"
@@ -39,6 +40,7 @@ static void dtgtk_togglebutton_init(GtkDarktableToggleButton *slider)
 
 static gboolean _togglebutton_draw(GtkWidget *widget, cairo_t *cr)
 {
+  dt_studio_painted(widget, "ds-glyph");
   g_return_val_if_fail(widget != NULL, FALSE);
   g_return_val_if_fail(DTGTK_IS_TOGGLEBUTTON(widget), FALSE);
 
@@ -124,7 +126,8 @@ static gboolean _togglebutton_draw(GtkWidget *widget, cairo_t *cr)
     void *icon_data = DTGTK_TOGGLEBUTTON(widget)->icon_data;
 
     if(cwidth > 0 && cheight > 0)
-      DTGTK_TOGGLEBUTTON(widget)->icon(cr, startx, starty, cwidth, cheight, flags, icon_data);
+      dt_studio_glyph(widget, cr, DTGTK_TOGGLEBUTTON(widget)->icon, startx, starty, cwidth, cheight,
+                      flags, icon_data);
   }
 
   return FALSE;

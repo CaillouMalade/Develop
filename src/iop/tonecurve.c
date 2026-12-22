@@ -34,6 +34,7 @@
 #include "develop/imageop_gui.h"
 #include "dtgtk/drawingarea.h"
 #include "dtgtk/paint.h"
+#include "gui/studio_private.h"
 #include "gui/draw.h"
 #include "gui/gtk.h"
 #include "gui/presets.h"
@@ -1303,6 +1304,7 @@ void gui_init(dt_iop_module_t *self)
   //gtk_widget_set_tooltip_text(GTK_WIDGET(g->area), _("double click to reset curve"));
 
   gtk_widget_set_can_focus(GTK_WIDGET(g->area), TRUE);
+  dt_gui_add_class(GTK_WIDGET(g->area), "ds-graph");
   g_signal_connect(G_OBJECT(g->area), "draw", G_CALLBACK(dt_iop_tonecurve_draw), self);
   gtk_widget_add_events(GTK_WIDGET(g->area),
                         GDK_POINTER_MOTION_MASK | GDK_BUTTON_PRESS_MASK
@@ -1373,6 +1375,7 @@ static gboolean dt_iop_tonecurve_draw(GtkWidget *widget,
                                       cairo_t *crf,
                                       dt_iop_module_t *self)
 {
+  dt_studio_painted(widget, "ds-graph");
   dt_iop_tonecurve_gui_data_t *g = self->gui_data;
   dt_iop_tonecurve_params_t *p = self->params;
   dt_iop_tonecurve_global_data_t *gd = self->global_data;
@@ -1659,11 +1662,7 @@ static gboolean dt_iop_tonecurve_draw(GtkWidget *widget,
     const float x = to_log(tonecurve[k].x, g->loglogscale, ch, g->semilog, 0),
                 y = to_log(tonecurve[k].y, g->loglogscale, ch, g->semilog, 1);
 
-    cairo_arc(cr, x * width, -y * height, DT_PIXEL_APPLY_DPI(4), 0, 2. * M_PI);
-    set_color(cr, darktable.bauhaus->graph_fg);
-    cairo_stroke_preserve(cr);
-    set_color(cr, darktable.bauhaus->graph_bg);
-    cairo_fill(cr);
+    dt_studio_point(cr, x * width, -y * height, FALSE);
   }
 
   // draw selected cursor
@@ -1711,8 +1710,7 @@ static gboolean dt_iop_tonecurve_draw(GtkWidget *widget,
     const float x = to_log(tonecurve[g->selected].x, g->loglogscale, ch, g->semilog, 0),
                 y = to_log(tonecurve[g->selected].y, g->loglogscale, ch, g->semilog, 1);
 
-    cairo_arc(cr, x * width, -y * height, DT_PIXEL_APPLY_DPI(6), 0, 2. * M_PI);
-    cairo_fill(cr);
+    dt_studio_point(cr, x * width, -y * height, TRUE);
   }
 
   cairo_destroy(cr);

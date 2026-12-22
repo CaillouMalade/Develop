@@ -29,6 +29,7 @@
 #include "dtgtk/drawingarea.h"
 #include "dtgtk/expander.h"
 #include "dtgtk/paint.h"
+#include "gui/studio_private.h"
 #include "gui/accelerators.h"
 #include "gui/gtk.h"
 #include "gui/presets.h"
@@ -1342,6 +1343,7 @@ void gui_reset(dt_iop_module_t *self)
 
 static gboolean dt_iop_tonecurve_draw(GtkWidget *widget, cairo_t *crf, dt_iop_module_t *self)
 {
+  dt_studio_painted(widget, "ds-graph");
   dt_iop_filmic_gui_data_t *g = self->gui_data;
   dt_iop_filmic_params_t *p = self->params;
   dt_iop_filmic_nodes_t *nodes_data = malloc(sizeof(dt_iop_filmic_nodes_t));
@@ -1410,10 +1412,7 @@ static gboolean dt_iop_tonecurve_draw(GtkWidget *widget, cairo_t *crf, dt_iop_mo
     const float x = (rescale) ? powf(2.0f, (double)a * nodes_data->x[k] + b) + d : nodes_data->x[k];
     const float y = powf(nodes_data->y[k], 1.0f / gamma);
 
-    cairo_arc(cr, x * width, (1.0 - y) * (double)height, DT_PIXEL_APPLY_DPI(3), 0, 2. * M_PI);
-    cairo_stroke_preserve(cr);
-    cairo_fill(cr);
-    cairo_stroke(cr);
+    dt_studio_point(cr, x * width, (1.0 - y) * (double)height, FALSE);
   }
   free(nodes_data);
   nodes_data = NULL;
@@ -1459,6 +1458,7 @@ void gui_init(dt_iop_module_t *self)
   g->area = GTK_DRAWING_AREA(dtgtk_drawing_area_new_with_aspect_ratio(0.618));
   gtk_widget_set_tooltip_text(GTK_WIDGET(g->area),
                               _("read-only graph, use the parameters below to set the nodes"));
+  dt_gui_add_class(GTK_WIDGET(g->area), "ds-graph");
   g_signal_connect(G_OBJECT(g->area), "draw", G_CALLBACK(dt_iop_tonecurve_draw), self);
 
   // grey_point_source slider
@@ -1589,7 +1589,7 @@ void gui_init(dt_iop_module_t *self)
   g_signal_connect(G_OBJECT(g->interpolator), "value-changed", G_CALLBACK(interpolator_callback), self);
 
   // Preserve color
-  g->preserve_color = gtk_check_button_new_with_label(_("preserve the chrominance"));
+  g->preserve_color = dt_studio_check_new(_("preserve the chrominance"));
   gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON(g->preserve_color), p->preserve_color);
   gtk_widget_set_tooltip_text(g->preserve_color,
                               _("ensure the original color are preserved.\n"

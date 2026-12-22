@@ -4132,7 +4132,7 @@
     <type>string</type>
     <default>auto</default>
     <shortdescription>browser placement</shortdescription>
-    <longdescription>choose a right browser, bottom filmstrip or automatic placement beside the viewer</longdescription>
+    <longdescription>use a bottom filmstrip with adaptive or fixed height, or put the browser on the right</longdescription>
   </dtconfig>
   <dtconfig common="yes">
     <name>ui_last/develop_shortcuts_version</name>
@@ -4152,9 +4152,9 @@
     <name>ui_last/theme</name>
     <type>string</type>
     <default>develop</default>
-    <shortdescription>darktable theme</shortdescription>
+    <shortdescription>theme</shortdescription>
     <longdescription><![CDATA[the shade around your photo affects how you see its colors and tones while editing. grey is recommended because it's the most neutral – it doesn't push your eye in any direction\n\n<b>grey:</b> best for accurate color work\n\n<b>dark:</b> less distracting around your image\n\n<b>darker:</b> good for dimly-lit rooms]]></longdescription>
-    <welcomescreen pagenum="6" questionnum="1" options="darktable-elegant-grey|grey,darktable-elegant-dark|dark,darktable-elegant-darker|darker"/>
+    <welcomescreen pagenum="6" questionnum="1" options="develop|Develop,darktable-elegant-grey|grey,darktable-elegant-dark|dark,darktable-elegant-darker|darker"/>
   </dtconfig>
   <dtconfig prefs="misc" section="interface">
     <name>ui_last/display_profile_source</name>

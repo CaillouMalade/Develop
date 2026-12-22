@@ -70,8 +70,8 @@ static gboolean _shapes(dt_iop_module_t *module)
 
 static gchar *_name(const dt_iop_module_t *module)
 {
-  return dt_studio_title(module && module->multi_name[0] ? module->multi_name
-                         : module ? _("adjustment layer") : _("image layer"));
+  if(module && module->multi_name[0]) return dt_studio_title(module->multi_name);
+  return dt_studio_tool_title(module ? N_("adjustment layer") : N_("image layer"));
 }
 
 static void _select(dt_studio_t *s, dt_iop_module_t *module)
@@ -108,10 +108,7 @@ void dt_studio_layer_new(dt_studio_t *s, const gboolean filled)
 
   // creation also names the instance and saves the mask group. Include
   // the native duplicate's history records in the same undo snapshot
-  gpointer previous = dev->gui_gesture;
-  dev->gui_gesture = s->layers;
-  dt_dev_undo_start_record(dev);
-  dev->gui_gesture = previous;
+  dt_studio_begin_record(s->layers);
   dt_iop_module_t *m = last;
   if(number || last->enabled || last->multi_priority || last->multi_name_hand_edited
      || memcmp(last->params, last->default_params, last->params_size)
@@ -141,17 +138,41 @@ void dt_studio_layer_new(dt_studio_t *s, const gboolean filled)
 static void _create(GtkButton *button, gpointer data)
 {
   GtkWidget *popup = gtk_widget_get_ancestor(GTK_WIDGET(button), GTK_TYPE_POPOVER);
-  if(popup) gtk_popover_popdown(GTK_POPOVER(popup));
+  if(popup)
+  {
+    const dt_imgid_t image = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(popup), "studio-image"));
+    gtk_popover_popdown(GTK_POPOVER(popup));
+    if(!dt_studio_can_edit() || image != darktable.develop->image_storage.id) return;
+  }
   dt_studio_layer_new(dt_studio_instance(), GPOINTER_TO_INT(data));
 }
 
-void dt_studio_layer_options(GtkGestureSingle *gesture, int n, double x, double y, dt_studio_t *s)
+static void _layer_options(GtkButton *anchor, gpointer unused)
 {
+  if(!dt_studio_can_edit()) return;
   GtkWidget *body = dt_gui_vbox(
     dt_studio_text_button(_("new empty layer"), _("paint the areas to adjust"), G_CALLBACK(_create), NULL),
     dt_studio_text_button(_("new filled layer"), _("adjust the entire image"), G_CALLBACK(_create),
                           GINT_TO_POINTER(TRUE)));
-  dt_studio_popover(dt_gui_get_widget(gesture), body);
+  GtkWidget *popup = dt_studio_popover(GTK_WIDGET(anchor), body);
+  g_object_set_data(G_OBJECT(popup), "studio-image", GINT_TO_POINTER(darktable.develop->image_storage.id));
+}
+
+static void _layer_secondary(GtkGestureSingle *gesture, int n, double x, double y, gpointer unused)
+{
+  _layer_options(GTK_BUTTON(dt_gui_get_widget(gesture)), NULL);
+}
+
+GtkWidget *dt_studio_layer_add_button(GtkWidget *add)
+{
+  GtkWidget *options = dt_studio_button(DS_DOWN, 12, NULL, _("new layer options"),
+                                        G_CALLBACK(_layer_options), NULL);
+  gtk_widget_set_name(options, "studio-add-layer-options");
+  dt_gui_add_class(options, "ds-text");
+  dt_gui_connect_click_secondary(add, _layer_secondary, NULL, NULL);
+  GtkWidget *group = dt_gui_hbox(add, options);
+  dt_gui_add_class(group, "ds-layer-add");
+  return group;
 }
 
 static void _choose(GtkButton *button, dt_studio_layer_id_t *id)
@@ -183,6 +204,7 @@ static void _toggle(GtkButton *button, dt_studio_layer_id_t *id)
 // may have no reusable drawn-mask cache, so leave their miniature unfilled
 static gboolean _thumbnail(GtkWidget *widget, cairo_t *cr, dt_studio_layer_id_t *id)
 {
+  dt_studio_painted(widget, "ds-canvas");
   dt_iop_module_t *m = _resolve(*id);
   if(!m) return FALSE;
   const int width = gtk_widget_get_allocated_width(widget);
@@ -239,17 +261,43 @@ static gboolean _thumbnail(GtkWidget *widget, cairo_t *cr, dt_studio_layer_id_t 
   return FALSE;
 }
 
+static gboolean _title(GtkWidget *widget, cairo_t *cr, gpointer user_data)
+{
+  const int width = gtk_widget_get_allocated_width(widget);
+  const int height = gtk_widget_get_allocated_height(widget);
+  PangoLayout *layout = gtk_widget_create_pango_layout(
+    widget, g_object_get_data(G_OBJECT(widget), "layer-title"));
+  dt_studio_fit_layout(widget, layout, width, height);
+  GdkRGBA color;
+  GtkStyleContext *context = gtk_widget_get_style_context(widget);
+  gtk_style_context_get_color(context, gtk_style_context_get_state(context), &color);
+  gdk_cairo_set_source_rgba(cr, &color);
+  int h;
+  pango_layout_get_pixel_size(layout, NULL, &h);
+  cairo_move_to(cr, 0., round((height - h) / 2.));
+  pango_cairo_show_layout(cr, layout);
+  g_object_unref(layout);
+  dt_studio_painted(widget, "ds-canvas");
+  return FALSE;
+}
+
 static GtkWidget *_layer_row(dt_studio_t *s, dt_iop_module_t *module)
 {
   dt_studio_layer_id_t *id = g_new(dt_studio_layer_id_t, 1);
   *id = _id(module);
   const gboolean active = dt_studio_layer_current(s) == module;
   gchar *name = _name(module);
-  GtkWidget *text = dt_studio_label(name, "ds-layer-title", 0.f);
-  g_free(name);
-  gtk_label_set_ellipsize(GTK_LABEL(text), PANGO_ELLIPSIZE_END);
+  // drawn rather than a label: a long name takes two smaller lines in the
+  // thumbnail's height, fitted at paint time so no allocation can cut it
+  GtkWidget *text = gtk_drawing_area_new();
+  dt_gui_add_class(text, "ds-layer-title");
+  gtk_widget_set_size_request(text, DT_PIXEL_APPLY_DPI(24), DT_PIXEL_APPLY_DPI(24));
+  g_object_set_data_full(G_OBJECT(text), "layer-title", g_strdup(name), g_free);
+  g_signal_connect(text, "draw", G_CALLBACK(_title), NULL);
   gtk_widget_set_hexpand(text, TRUE);
   GtkWidget *select = gtk_button_new();
+  atk_object_set_name(gtk_widget_get_accessible(select), name);
+  g_free(name);
   gtk_widget_set_focus_on_click(select, FALSE);
   g_signal_connect(select, "clicked", G_CALLBACK(_choose), id);
   dt_gui_add_class(select, "ds-text");
@@ -352,9 +400,9 @@ void dt_studio_layers_build(dt_studio_t *s, GtkWidget *header, GtkWidget *body)
 {
   dt_studio_layers_t *layers = s->layers = g_new0(dt_studio_layers_t, 1);
   g_object_set_data_full(G_OBJECT(body), "studio-layers", layers, g_free);
-  GtkWidget *add = dt_studio_button(DS_PLUS, 15, NULL, _("new adjustment layer"),
+  GtkWidget *add = dt_studio_button(DS_PLUS, 14, NULL, _("new adjustment layer"),
                                     G_CALLBACK(_create), NULL);
-  dt_gui_connect_click_secondary(add, dt_studio_layer_options, NULL, s);
+  dt_gui_connect_click_secondary(add, _layer_secondary, NULL, NULL);
   dt_gui_box_add(header, add);
   layers->list = dt_gui_vbox();
   layers->scroll = dt_gui_scroll_wrap(layers->list);

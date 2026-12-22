@@ -40,6 +40,7 @@
 #include "imageio/imageio_png.h"
 #include "gui/accelerators.h"
 #include "gui/gtk.h"
+#include "gui/studio_files.h"
 
 #ifdef _OPENMP
 #include <omp.h>
@@ -419,23 +420,23 @@ static void _update_info(dt_iop_module_t *self)
   gtk_widget_set_sensitive(g->vectorize, _has_source(p));
 }
 
-static GtkFileChooserNative *_mask_file_chooser(const char *folder)
+static dt_studio_file_t *_mask_file_chooser(const char *folder)
 {
   GtkWidget *win = dt_ui_main_window(darktable.gui->ui);
-  GtkFileChooserNative *filechooser = gtk_file_chooser_native_new(
+  dt_studio_file_t *filechooser = dt_studio_file_new(
         _("select raster mask file"), GTK_WINDOW(win), GTK_FILE_CHOOSER_ACTION_OPEN,
         _("_select"), _("_cancel"));
-  gtk_file_chooser_set_select_multiple(GTK_FILE_CHOOSER(filechooser), FALSE);
+  dt_studio_file_multiple(filechooser, FALSE);
   if(folder && *folder && g_file_test(folder, G_FILE_TEST_IS_DIR))
-    gtk_file_chooser_set_current_folder(GTK_FILE_CHOOSER(filechooser), folder);
+    dt_studio_file_set_folder(filechooser, folder);
 
   GtkFileFilter *filter = GTK_FILE_FILTER(gtk_file_filter_new());
   gtk_file_filter_add_pattern(filter, "*.pfm");
   gtk_file_filter_add_pattern(filter, "*.PFM");
   gtk_file_filter_add_pattern(filter, "*.png");
   gtk_file_filter_add_pattern(filter, "*.PNG");
-  gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(filechooser), filter);
-  gtk_file_chooser_set_filter(GTK_FILE_CHOOSER(filechooser), filter);
+  dt_studio_file_add_filter(filechooser, filter);
+  dt_studio_file_set_filter(filechooser, filter);
   return filechooser;
 }
 
@@ -453,10 +454,10 @@ static void _select_folder_file(dt_iop_module_t *self)
     return;
   }
 
-  GtkFileChooserNative *filechooser = _mask_file_chooser(mfolder);
-  if(gtk_native_dialog_run(GTK_NATIVE_DIALOG(filechooser)) == GTK_RESPONSE_ACCEPT)
+  dt_studio_file_t *filechooser = _mask_file_chooser(mfolder);
+  if(dt_studio_file_run(filechooser) == GTK_RESPONSE_ACCEPT)
   {
-    gchar *filepath = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(filechooser));
+    gchar *filepath = dt_studio_file_get_filename(filechooser);
     const gboolean within = (strlen(filepath) > strlen(mfolder))
                          && (memcmp(filepath, mfolder, strlen(mfolder)) == 0);
     if(within)
@@ -488,12 +489,12 @@ static void _import_file(dt_iop_module_t *self)
   if(!dt_is_valid_imgid(imgid)) return;
 
   gchar *mfolder = dt_conf_get_string("plugins/darkroom/segments/def_path");
-  GtkFileChooserNative *filechooser = _mask_file_chooser(mfolder);
+  dt_studio_file_t *filechooser = _mask_file_chooser(mfolder);
   g_free(mfolder);
 
-  if(gtk_native_dialog_run(GTK_NATIVE_DIALOG(filechooser)) == GTK_RESPONSE_ACCEPT)
+  if(dt_studio_file_run(filechooser) == GTK_RESPONSE_ACCEPT)
   {
-    gchar *filepath = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(filechooser));
+    gchar *filepath = dt_studio_file_get_filename(filechooser);
     int width = 0, height = 0, bpc = 8;
     float *mask = _read_rasterfile(filepath, p->mode, &width, &height, &bpc);
     if(mask)

@@ -19,6 +19,7 @@
 #include "dtgtk/paint_cell.h"
 #include "common/darktable.h"
 #include "gui/gtk.h"
+#include "gui/studio_private.h"
 
 G_DEFINE_TYPE(GtkDarktablePaintCell, dtgtk_paint_cell, GTK_TYPE_CELL_RENDERER)
 
@@ -81,11 +82,9 @@ static void _paint_cell_render(GtkCellRenderer *r,
 
   cairo_save(cr);
   gdk_cairo_set_source_rgba(cr, &fg);
-  self->paint(cr,
-              cell_area->x + mx, cell_area->y + my,
-              cell_area->width  - 2 * mx,
-              cell_area->height - 2 * my,
-              self->paint_flags, self->paint_data);
+  dt_studio_glyph(widget, cr, self->paint, cell_area->x + mx, cell_area->y + my,
+                  cell_area->width - 2 * mx, cell_area->height - 2 * my,
+                  self->paint_flags, self->paint_data);
   cairo_restore(cr);
 }
 

@@ -29,6 +29,7 @@
 #include "control/control.h"
 #include "develop/develop.h"
 #include "gui/accelerators.h"
+#include "gui/studio_private.h"
 #include "gui/gtk.h"
 #include "libs/lib.h"
 #include "libs/lib_api.h"
@@ -1186,9 +1187,6 @@ static void _lib_metadata_refill_grid(dt_lib_module_t *self)
     gtk_widget_set_tooltip_text(w_value, tooltip);
 
     const int i = m->index;
-    gtk_label_set_ellipsize(GTK_LABEL(w_value),
-                            i == md_exif_model || i == md_exif_lens || i == md_exif_maker
-                            ? PANGO_ELLIPSIZE_END : PANGO_ELLIPSIZE_MIDDLE);
     if(i == md_internal_filmroll)
     {
       // film roll jump to:
@@ -1215,6 +1213,10 @@ static void _add_grid_row(dt_lib_metadata_info_t *m,
   gtk_widget_set_halign(w_name, GTK_ALIGN_START);
   gtk_label_set_xalign(GTK_LABEL(w_name), 0.0f);
   gtk_label_set_ellipsize(GTK_LABEL(w_name), PANGO_ELLIPSIZE_END);
+  // a long name takes a second line, and a value such as a full path as
+  // many as it needs, rather than losing its end
+  gtk_label_set_line_wrap(GTK_LABEL(w_name), TRUE);
+  gtk_label_set_lines(GTK_LABEL(w_name), 2);
   gtk_widget_set_tooltip_text(w_name, _(m->name));
 
   GtkWidget *w_value= gtk_label_new(m->value);
@@ -1222,6 +1224,8 @@ static void _add_grid_row(dt_lib_metadata_info_t *m,
   gtk_label_set_selectable(GTK_LABEL(w_value), TRUE);
   gtk_widget_set_halign(w_value, GTK_ALIGN_FILL);
   gtk_label_set_xalign(GTK_LABEL(w_value), 0.0f);
+  gtk_label_set_line_wrap(GTK_LABEL(w_value), TRUE);
+  gtk_label_set_line_wrap_mode(GTK_LABEL(w_value), PANGO_WRAP_WORD_CHAR);
 
   gtk_grid_insert_row(GTK_GRID(d->grid), row);
   gtk_grid_attach(GTK_GRID(d->grid), w_name, 0, row, 1, 1);
@@ -1452,7 +1456,7 @@ static void _menuitem_preferences(GSimpleAction *action,
                        -1);
   }
 
-  GtkWidget *view = gtk_tree_view_new_with_model(model);
+  GtkWidget *view = dt_studio_tree_new_with_model(model);
   g_object_unref(model);
   GtkCellRenderer *renderer = gtk_cell_renderer_text_new();
   GtkTreeViewColumn *column =
@@ -1465,7 +1469,7 @@ static void _menuitem_preferences(GSimpleAction *action,
                 _("drag and drop one row at a time until you get the desired order"
                 "\nuntick to hide metadata which are not of interest for you"
                 "\nif different settings are needed, use presets"));
-  renderer = gtk_cell_renderer_toggle_new();
+  renderer = dt_studio_check_cell_new();
   g_signal_connect(renderer, "toggled", G_CALLBACK(_select_toggled_callback), store);
   column = gtk_tree_view_column_new_with_attributes(_("visible"), renderer,
                                                     "active",

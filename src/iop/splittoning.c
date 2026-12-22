@@ -28,6 +28,7 @@
 #include "dtgtk/button.h"
 #include "dtgtk/gradientslider.h"
 #include "dtgtk/resetlabel.h"
+#include "gui/studio_private.h"
 #include "gui/accelerators.h"
 #include "gui/gtk.h"
 #include "gui/presets.h"
@@ -473,7 +474,7 @@ static inline void gui_init_section(dt_iop_module_t *self,
   dt_bauhaus_slider_set_stop(saturation, 1.0f, 1.0f, 1.0f, 1.0f);
   gtk_widget_set_tooltip_text(saturation, _("select the saturation tone"));
 
-  *picker = gtk_color_button_new();
+  *picker = dt_studio_swatch_new(NULL);
   gtk_color_chooser_set_use_alpha(GTK_COLOR_CHOOSER(*picker), FALSE);
   gtk_color_button_set_title(GTK_COLOR_BUTTON(*picker), _("select tone color"));
   g_signal_connect(G_OBJECT(*picker), "color-set", G_CALLBACK(colorpick_callback), self);

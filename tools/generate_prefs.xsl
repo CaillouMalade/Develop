@@ -88,11 +88,11 @@ static void set_widget_label_default(GtkWidget *widget,
     const gchar *c_state = gtk_entry_get_text(GTK_ENTRY(widget));
     is_default = (g_strcmp0(c_state, c_default) == 0);
   }
-  else if(GTK_IS_FILE_CHOOSER(widget))
+  else if(G_TYPE_CHECK_INSTANCE_TYPE(widget, dt_studio_location_get_type()))
   {
-    const gchar *c_default = dt_confgen_get(confstr, DT_DEFAULT);
-    const gchar *c_state = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(widget));
-    is_default = (g_strcmp0(c_state, c_default) == 0);
+    gchar *c_default = dt_conf_expand_default_dir(dt_confgen_get(confstr, DT_DEFAULT));
+    is_default = (g_strcmp0(dt_studio_location_get(widget), c_default) == 0);
+    g_free(c_default);
   }
   else
   {
@@ -542,7 +542,7 @@ static void init_tab_generated(GtkWidget *dialog, GtkWidget *stack)
     dt_conf_set_string("</xsl:text><xsl:value-of select="name"/><xsl:text>", path);
     g_free(path);
     path = dt_conf_get_string("</xsl:text><xsl:value-of select="name"/><xsl:text>");
-    gtk_file_chooser_set_filename(GTK_FILE_CHOOSER(widget), path);
+    dt_studio_location_set(widget, path);
     g_free(path);</xsl:text>
   </xsl:template>
 
@@ -594,9 +594,8 @@ static void init_tab_generated(GtkWidget *dialog, GtkWidget *stack)
 
   <xsl:template match="dtconfig[type='dir']" mode="change">
   <xsl:text>
-    gchar *folder = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(widget));
-    dt_conf_set_string("</xsl:text><xsl:value-of select="name"/><xsl:text>", folder);
-    g_free(folder);</xsl:text>
+    const char *folder = dt_studio_location_get(widget);
+    if(folder) dt_conf_set_string("</xsl:text><xsl:value-of select="name"/><xsl:text>", folder);</xsl:text>
   </xsl:template>
 
 <!-- TAB -->
@@ -633,12 +632,11 @@ static void init_tab_generated(GtkWidget *dialog, GtkWidget *stack)
 
   <xsl:template match="dtconfig[type='dir']" mode="tab">
     <xsl:text>
-    widget = gtk_file_chooser_button_new(_("select directory"), GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER);
-    gtk_file_chooser_button_set_width_chars(GTK_FILE_CHOOSER_BUTTON(widget), 20);
+    widget = dt_studio_location_new(_("select directory"), TRUE);
     gtk_widget_set_halign(widget, GTK_ALIGN_FILL);
     gtk_widget_set_hexpand(widget, TRUE);
     gchar *setting = dt_conf_get_string("</xsl:text><xsl:value-of select="name"/><xsl:text>");
-    gtk_file_chooser_set_current_folder(GTK_FILE_CHOOSER(widget), setting);
+    dt_studio_location_set(widget, setting);
     g_free(setting);
     g_signal_connect(G_OBJECT(widget), "selection-changed", G_CALLBACK(preferences_changed_callback_</xsl:text><xsl:value-of select="generate-id(.)"/><xsl:text>), labdef);
     g_signal_connect(G_OBJECT(dialog), "response", G_CALLBACK(preferences_response_callback_</xsl:text><xsl:value-of select="generate-id(.)"/><xsl:text>), widget);
@@ -709,7 +707,7 @@ static void init_tab_generated(GtkWidget *dialog, GtkWidget *stack)
 
   <xsl:template match="dtconfig[type='bool']" mode="tab">
     <xsl:text>
-    widget = gtk_check_button_new();
+    widget = dt_studio_check_new(NULL);
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(widget), dt_conf_get_bool("</xsl:text><xsl:value-of select="name"/><xsl:text>"));
     g_signal_connect(G_OBJECT(widget), "toggled", G_CALLBACK(preferences_changed_callback_</xsl:text><xsl:value-of select="generate-id(.)"/><xsl:text>), labdef);
     g_signal_connect(G_OBJECT(dialog), "response", G_CALLBACK(preferences_response_callback_</xsl:text><xsl:value-of select="generate-id(.)"/><xsl:text>), widget);

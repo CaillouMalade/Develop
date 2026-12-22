@@ -38,6 +38,7 @@
 #include "gui/accelerators.h"
 #include "gui/drag_and_drop.h"
 #include "gui/gtk.h"
+#include "gui/studio_private.h"
 #include "libs/lib.h"
 #include "libs/lib_api.h"
 
@@ -3116,7 +3117,7 @@ void gui_init(dt_lib_module_t *self)
   d->prt.printer.intent = d->v_pintent;
 
   d->black_point_compensation =
-    gtk_check_button_new_with_label(_("black point compensation"));
+    dt_studio_check_new(_("black point compensation"));
   gtk_box_pack_start(GTK_BOX(self->widget),
                      GTK_WIDGET(d->black_point_compensation), TRUE, FALSE, 0);
   g_signal_connect(d->black_point_compensation, "toggled",
@@ -3249,7 +3250,7 @@ void gui_init(dt_lib_module_t *self)
     GtkWidget *vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     GtkWidget *hbox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
 
-    d->grid = gtk_check_button_new_with_label(_("display grid"));
+    d->grid = dt_studio_check_new(_("display grid"));
     // d->grid_size = gtk_spin_button_new_with_range(0, 100, 0.1);
     gtk_box_pack_start(GTK_BOX(hbox), GTK_WIDGET(d->grid), TRUE, TRUE, 0);
     gtk_box_pack_start(GTK_BOX(hbox), GTK_WIDGET(d->grid_size), TRUE, TRUE, 0);
@@ -3260,7 +3261,7 @@ void gui_init(dt_lib_module_t *self)
 
     gtk_box_pack_start(GTK_BOX(vbox), GTK_WIDGET(hbox), TRUE, TRUE, 0);
 
-    d->snap_grid = gtk_check_button_new_with_label(_("snap to grid"));
+    d->snap_grid = dt_studio_check_new(_("snap to grid"));
     gtk_box_pack_start(GTK_BOX(vbox), GTK_WIDGET(d->snap_grid), TRUE, TRUE, 0);
 
     gtk_box_pack_start(GTK_BOX(self->widget), GTK_WIDGET(vbox), TRUE, TRUE, 0);
@@ -3273,7 +3274,7 @@ void gui_init(dt_lib_module_t *self)
                      G_CALLBACK(_snap_grid_callback), (gpointer)self);
   }
 
-  d->borderless = gtk_check_button_new_with_label(_("borderless mode required"));
+  d->borderless = dt_studio_check_new(_("borderless mode required"));
   gtk_box_pack_start(GTK_BOX(self->widget), GTK_WIDGET(d->borderless), TRUE, TRUE, 0);
   gtk_widget_set_tooltip_text(d->borderless,
                               _("indicates that the borderless mode should be activated\n"

@@ -9,7 +9,7 @@
 #include "gui/accelerators.h"
 #include "gui/cull.h"
 #include "gui/gtk.h"
-#include "gui/studio.h"
+#include "gui/studio_private.h"
 #include "libs/lib.h"
 #include "libs/lib_api.h"
 
@@ -17,7 +17,7 @@ DT_MODULE(1)
 
 typedef struct dt_lib_workflow_t
 {
-  GtkWidget *library, *edit, *copy, *apply, *export;
+  GtkWidget *library, *edit, *copy, *apply, *export, *count;
 } dt_lib_workflow_t;
 
 const char *name(dt_lib_module_t *self)
@@ -153,8 +153,11 @@ void gui_update(dt_lib_module_t *self)
   gtk_widget_set_tooltip_text(d->export, count ? _("review recipes, destination and output options")
                                                : _("set up export options, then select images to export"));
   gtk_widget_set_sensitive(d->apply, dt_is_valid_imgid(source) && can_apply);
-  gchar *label = g_strdup_printf(_("export (%d)"), count);
-  gtk_button_set_label(GTK_BUTTON(d->export), label);
+  gchar *title = dt_studio_title(_("export"));
+  gchar *label = g_strdup_printf("%s (%d)", title, count);
+  g_free(title);
+  gtk_label_set_text(GTK_LABEL(d->count), label);
+  atk_object_set_name(gtk_widget_get_accessible(d->export), label);
   g_free(label);
 }
 
@@ -166,6 +169,22 @@ static void _targets_changed(gpointer instance, dt_lib_module_t *self)
 static void _workspace(GtkWidget *widget, gpointer data)
 {
   dt_studio_set_enabled(TRUE);
+}
+
+static GtkWidget *_command(GtkWidget *button, dt_studio_icon_t icon)
+{
+  GtkWidget *label = gtk_bin_get_child(GTK_BIN(button));
+  char *title = dt_studio_title(gtk_label_get_text(GTK_LABEL(label)));
+  gtk_label_set_text(GTK_LABEL(label), title);
+  atk_object_set_name(gtk_widget_get_accessible(button), title);
+  g_free(title);
+  GtkWidget *content = dt_gui_vbox(dt_studio_icon(icon, 20));
+  dt_studio_reparent(label, content, -1);
+  gtk_container_add(GTK_CONTAINER(button), content);
+  gtk_widget_set_halign(content, GTK_ALIGN_CENTER);
+  gtk_widget_show_all(content);
+  dt_gui_add_class(button, "ds-tool-command");
+  return label;
 }
 
 void gui_init(dt_lib_module_t *self)
@@ -192,6 +211,15 @@ void gui_init(dt_lib_module_t *self)
   gtk_widget_set_name(d->export, "develop-export");
   GtkWidget *workspace = dt_action_button_new(self, N_("workspace"), _workspace, NULL,
                                               _("return to the Develop workspace"), 0, 0);
+  _command(dt_gui_container_nth_child(GTK_CONTAINER(d->library), 0), DS_IMPORT);
+  _command(dt_gui_container_nth_child(GTK_CONTAINER(d->library), 1), DS_CULL);
+  const dt_studio_icon_t viewer[] = { DS_VIEWER, DS_LOUPE, DS_BEFORE, DS_GRID };
+  for(int i = 0; i < G_N_ELEMENTS(viewer); i++)
+    _command(dt_gui_container_nth_child(GTK_CONTAINER(d->edit), i), viewer[i]);
+  _command(d->copy, DS_COPY);
+  _command(d->apply, DS_APPLY);
+  d->count = _command(d->export, DS_EXPORT);
+  _command(workspace, DS_ADJUST);
   self->widget = dt_gui_hbox(d->library, d->edit, d->copy, d->apply, d->export, workspace);
   gtk_widget_set_name(self->widget, "develop-toolbar");
   DT_CONTROL_SIGNAL_HANDLE(DT_SIGNAL_SELECTION_CHANGED, _targets_changed);

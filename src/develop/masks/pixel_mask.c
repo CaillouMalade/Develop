@@ -26,6 +26,7 @@
 #include "develop/masks.h"
 #include "develop/pixelpipe_hb.h"
 #include "gui/draw.h"
+#include "gui/studio_private.h"
 #include "gui/gtk.h"
 #include "imageio/imageio_common.h"
 #include "views/view.h"
@@ -1070,7 +1071,7 @@ void dt_masks_pixel_post_expose(const dt_masks_pixel_type_t *type,
   cairo_translate(cr, x - 0.5f * s, y - 0.5f * s);
   cairo_scale(cr, s / 100.0f, s / 100.0f);
   dt_draw_set_color_overlay(cr, TRUE, active ? 1.0 : 0.7);
-  type->icon(cr, 0, 0, 100, 100, 0, NULL);
+  dt_studio_glyph(NULL, cr, type->icon, 0, 0, 100, 100, 0, NULL);
   if(missing)
   {
     // struck through: the object is left out until it is regenerated

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<gresources>
+  <gresource prefix="/org/develop/ui">
+    <file>themes/chunk-studio.css</file>
+    <file>pixmaps/develop.svg</file>
+    <file>pixmaps/develop-ui-check.svg</file>
+    <file>pixmaps/develop-ui-choice.svg</file>
+    <file>pixmaps/develop-ui-clear.svg</file>
+    <file>pixmaps/develop-ui-dash.svg</file>
+    <file>pixmaps/develop-ui-dec.svg</file>
+    <file>pixmaps/develop-ui-dot.svg</file>
+    <file>pixmaps/develop-ui-down.svg</file>
+    <file>pixmaps/develop-ui-inc.svg</file>
+    <file>pixmaps/develop-ui-next.svg</file>
+    <file>pixmaps/develop-ui-search.svg</file>
+  </gresource>
+</gresources>

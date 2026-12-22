@@ -33,6 +33,7 @@
 #include "dtgtk/drawingarea.h"
 #include "dtgtk/gradientslider.h"
 #include "dtgtk/togglebutton.h"
+#include "gui/studio_private.h"
 #include "gui/gtk.h"
 #include "gui/presets.h"
 #include "iop/iop_api.h"
@@ -442,6 +443,7 @@ void gui_init(dt_iop_module_t *self)
   g->mouse_over_output_zones = FALSE;
 
   g->preview = dtgtk_drawing_area_new_with_height(0);
+  dt_gui_add_class(g->preview, "ds-preview");
   g_signal_connect(G_OBJECT(g->preview), "size-allocate", G_CALLBACK(size_allocate_callback), self);
   g_signal_connect(G_OBJECT(g->preview), "draw", G_CALLBACK(dt_iop_zonesystem_preview_draw), self);
   gtk_widget_add_events(GTK_WIDGET(g->preview), GDK_POINTER_MOTION_MASK
@@ -453,6 +455,7 @@ void gui_init(dt_iop_module_t *self)
   gtk_widget_set_tooltip_text(g->zones, _("lightness zones\nuse mouse scrollwheel to change the number of zones\n"
                                           "left-click on a border to create a marker\n"
                                           "right-click on a marker to delete it"));
+  dt_gui_add_class(GTK_WIDGET(g->zones), "ds-graph");
   g_signal_connect(G_OBJECT(g->zones), "draw", G_CALLBACK(dt_iop_zonesystem_bar_draw), self);
   gtk_widget_add_events(GTK_WIDGET(g->zones),
                         GDK_POINTER_MOTION_MASK | GDK_BUTTON_PRESS_MASK
@@ -490,6 +493,7 @@ void gui_cleanup(dt_iop_module_t *self)
 #define DT_ZONESYSTEM_REFERENCE_SPLIT 0.30
 static gboolean dt_iop_zonesystem_bar_draw(GtkWidget *widget, cairo_t *crf, dt_iop_module_t *self)
 {
+  dt_studio_painted(widget, "ds-graph");
   dt_iop_zonesystem_gui_data_t *g = self->gui_data;
   dt_iop_zonesystem_params_t *p = self->params;
 
@@ -557,16 +561,7 @@ static gboolean dt_iop_zonesystem_bar_draw(GtkWidget *widget, cairo_t *crf, dt_i
       gboolean is_under_mouse = ((width * zonemap[k]) - arrw * .5f < g->mouse_x
                                  && (width * zonemap[k]) + arrw * .5f > g->mouse_x);
 
-      cairo_move_to(cr, inset + (width * zonemap[k]), height + (2 * inset) - 1);
-      cairo_rel_line_to(cr, -arrw * .5f, 0);
-      cairo_rel_line_to(cr, arrw * .5f, -arrw);
-      cairo_rel_line_to(cr, arrw * .5f, arrw);
-      cairo_close_path(cr);
-
-      if(is_under_mouse)
-        cairo_fill(cr);
-      else
-        cairo_stroke(cr);
+      dt_studio_point(cr, inset + width * zonemap[k], height + 2 * inset - arrw * .65f, is_under_mouse);
     }
   }
 
@@ -710,6 +705,7 @@ static void dt_iop_zonesystem_bar_motion_notify(GtkEventControllerMotion *contro
 
 static gboolean dt_iop_zonesystem_preview_draw(GtkWidget *widget, cairo_t *crf, dt_iop_module_t *self)
 {
+  dt_studio_painted(widget, "ds-preview");
   const int inset = DT_PIXEL_APPLY_DPI(2);
   GtkAllocation allocation;
   gtk_widget_get_allocation(widget, &allocation);

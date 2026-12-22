@@ -25,6 +25,7 @@
 #include "control/control.h"
 #include "control/jobs.h"
 #include "dtgtk/button.h"
+#include "gui/studio_private.h"
 #include "gui/accelerators.h"
 #include "gui/gtk.h"
 #include "gui/guides.h"
@@ -663,7 +664,7 @@ void gui_post_expose(dt_lib_module_t *self,
       {
         cairo_set_line_width(cr, 0.5);
         const double s = width * HANDLE_SIZE;
-        dtgtk_cairo_paint_refresh(cr, sl_x - (s * 0.5), sl_y - (s * 0.5), s, s, 1, NULL);
+        dt_studio_mark_icon(cr, DS_RESET, sl_x - (s * 0.5), sl_y - (s * 0.5), s, s, 0);
       }
 
       cairo_restore(cr);

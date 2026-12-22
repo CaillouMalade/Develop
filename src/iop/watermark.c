@@ -30,6 +30,7 @@
 #include "dtgtk/button.h"
 #include "dtgtk/resetlabel.h"
 #include "dtgtk/togglebutton.h"
+#include "gui/studio_private.h"
 #include "gui/accelerators.h"
 #include "gui/color_picker_proxy.h"
 #include "gui/gtk.h"
@@ -1274,17 +1275,75 @@ static void _colorpick_color_set(GtkColorButton *widget,
   dt_dev_add_history_item(darktable.develop, self, TRUE);
 }
 
-static void _fontsel_callback(GtkWidget *button,
-                              dt_iop_module_t *self)
+static void _choose_font(GtkWidget *button, int position, const char *text)
 {
   DT_GUARD_GUI_UPDATE();
+  dt_iop_module_t *self = g_object_get_data(G_OBJECT(button), "watermark-module");
+  if(!self || !self->gui_data || !self->dev || !text || !*text
+     || self->dev->image_storage.id != GPOINTER_TO_INT(g_object_get_data(G_OBJECT(button), "watermark-image"))
+     || self->dev->requested_id != self->dev->image_storage.id) return;
   dt_iop_watermark_params_t *p = self->params;
-
-  gchar *fontname = gtk_font_chooser_get_font(GTK_FONT_CHOOSER(button));
-  dt_strlcpy_to_fixed(p->font, fontname, sizeof(p->font));
+  PangoFontDescription *desc = pango_font_description_from_string(text);
+  if(!pango_font_description_get_family(desc))
+  {
+    pango_font_description_free(desc);
+    return;
+  }
+  if(!(pango_font_description_get_set_fields(desc) & PANGO_FONT_MASK_SIZE))
+    pango_font_description_set_size(desc, 10 * PANGO_SCALE);
+  gchar *fontname = pango_font_description_to_string(desc);
+  pango_font_description_free(desc);
+  if(strlen(fontname) >= sizeof(p->font))
+    dt_control_log(_("font description is too long"));
+  else if(g_strcmp0(p->font, fontname))
+  {
+    dt_strlcpy_to_fixed(p->font, fontname, sizeof(p->font));
+    gtk_button_set_label(GTK_BUTTON(button), p->font);
+    dt_conf_set_string("plugins/darkroom/watermark/font", p->font);
+    dt_dev_add_history_item(self->dev, self, TRUE);
+  }
   g_free(fontname);
-  dt_conf_set_string("plugins/darkroom/watermark/font", p->font);
-  dt_dev_add_history_item(darktable.develop, self, TRUE);
+}
+
+static gint _font_order(gconstpointer a, gconstpointer b)
+{
+  return g_utf8_collate(*(const gchar *const *)a, *(const gchar *const *)b);
+}
+
+static void _fontsel_callback(GtkWidget *button, dt_iop_module_t *self)
+{
+  DT_GUARD_GUI_UPDATE();
+  const dt_iop_watermark_params_t *p = self->params;
+  PangoFontDescription *current = pango_font_description_from_string(p->font);
+  const int size = pango_font_description_get_size(current);
+  GPtrArray *options = g_ptr_array_new_with_free_func(g_free);
+  PangoFontFamily **families = NULL;
+  int n = 0;
+  pango_context_list_families(gtk_widget_get_pango_context(button), &families, &n);
+  for(int i = 0; i < n; i++)
+  {
+    PangoFontFace **faces = NULL;
+    int count = 0;
+    pango_font_family_list_faces(families[i], &faces, &count);
+    for(int j = 0; j < count; j++)
+    {
+      PangoFontDescription *desc = pango_font_face_describe(faces[j]);
+      pango_font_description_set_size(desc, size > 0 ? size : 10 * PANGO_SCALE);
+      g_ptr_array_add(options, pango_font_description_to_string(desc));
+      pango_font_description_free(desc);
+    }
+    g_free(faces);
+  }
+  g_free(families);
+  pango_font_description_free(current);
+  g_ptr_array_sort(options, _font_order);
+  int active = -1;
+  for(guint i = 0; i < options->len; i++)
+    if(!g_strcmp0(options->pdata[i], p->font)) active = i;
+  g_object_set_data(G_OBJECT(button), "watermark-image", GINT_TO_POINTER(self->dev->image_storage.id));
+  dt_studio_choices(button, _("font, style and size"), (const char **)options->pdata, NULL,
+                    options->len, active, p->font, _choose_font);
+  g_ptr_array_unref(options);
 }
 
 void commit_params(dt_iop_module_t *self,
@@ -1351,7 +1410,7 @@ void gui_update(dt_iop_module_t *self)
                                   .blue  = p->color[2],
                                   .alpha = 1.0 };
   gtk_color_chooser_set_rgba(GTK_COLOR_CHOOSER(g->colorpick), &color);
-  gtk_font_chooser_set_font(GTK_FONT_CHOOSER(g->fontsel), p->font);
+  gtk_button_set_label(GTK_BUTTON(g->fontsel), p->font);
 
   if(p->scale_base == DT_SCALE_MAINMENU_ADVANCED)
   {
@@ -1462,14 +1521,16 @@ void gui_init(dt_iop_module_t *self)
   // Text font
   label = dtgtk_reset_label_new(_("font"), self, &p->font, sizeof(p->font));
   const char *str = dt_conf_get_string_const("plugins/darkroom/watermark/font");
-  g->fontsel = gtk_font_button_new_with_font(str==NULL?"DejaVu Sans 10":str);
-  GtkWidget *child =
-    dt_gui_container_first_child(GTK_CONTAINER(gtk_bin_get_child(GTK_BIN(g->fontsel))));
+  g->fontsel = gtk_button_new_with_label(str && *str ? str : "DejaVu Sans 10");
+  dt_gui_add_class(g->fontsel, "ds-font");
+  gtk_widget_set_name(g->fontsel, "studio-watermark-font");
+  g_object_set_data(G_OBJECT(g->fontsel), "watermark-module", self);
+  GtkWidget *child = gtk_bin_get_child(GTK_BIN(g->fontsel));
+  gtk_label_set_max_width_chars(GTK_LABEL(child), 16);
   gtk_label_set_ellipsize(GTK_LABEL(child), PANGO_ELLIPSIZE_MIDDLE);
   gtk_widget_set_tooltip_text(g->fontsel,
                               _("text font, tags:\n$(WATERMARK_FONT_FAMILY)\n"
                                 "$(WATERMARK_FONT_STYLE)\n$(WATERMARK_FONT_WEIGHT)"));
-  gtk_font_button_set_show_size (GTK_FONT_BUTTON(g->fontsel), FALSE);
 
   gtk_grid_attach(grid, label, 0, line++, 1, 1);
   gtk_grid_attach_next_to(grid, g->fontsel, label, GTK_POS_RIGHT, 2, 1);
@@ -1481,7 +1542,7 @@ void gui_init(dt_iop_module_t *self)
   const GdkRGBA color = (GdkRGBA){.red = red, .green = green, .blue = blue, .alpha = 1.0 };
 
   label = dtgtk_reset_label_new(_("color"), self, &p->color, 3 * sizeof(float));
-  g->colorpick = gtk_color_button_new_with_rgba(&color);
+  g->colorpick = dt_studio_swatch_new(&color);
   gtk_widget_set_tooltip_text(g->colorpick, _("watermark color, tag:\n$(WATERMARK_COLOR)"));
   gtk_color_chooser_set_use_alpha(GTK_COLOR_CHOOSER(g->colorpick), FALSE);
   gtk_color_button_set_title(GTK_COLOR_BUTTON(g->colorpick), _("select watermark color"));
@@ -1571,7 +1632,7 @@ void gui_init(dt_iop_module_t *self)
                    G_CALLBACK(_refresh_callback), self);
   g_signal_connect(G_OBJECT(g->colorpick), "color-set",
                    G_CALLBACK(_colorpick_color_set), self);
-  g_signal_connect(G_OBJECT(g->fontsel), "font-set",
+  g_signal_connect(G_OBJECT(g->fontsel), "clicked",
                    G_CALLBACK(_fontsel_callback), self);
 
   DT_CONTROL_SIGNAL_CONNECT(DT_SIGNAL_METADATA_CHANGED, _metadata_changed, self);

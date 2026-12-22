@@ -25,6 +25,7 @@
 #include "develop/imageop.h"
 #include "develop/imageop_gui.h"
 #include "dtgtk/drawingarea.h"
+#include "gui/studio_private.h"
 #include "gui/accelerators.h"
 #include "gui/color_picker_proxy.h"
 #include "gui/presets.h"
@@ -1155,6 +1156,7 @@ static gboolean _area_draw_callback(GtkWidget *widget,
                                     cairo_t *crf,
                                     dt_iop_module_t *self)
 {
+  dt_studio_painted(widget, "ds-graph");
   dt_iop_colorzones_gui_data_t *g = self->gui_data;
   dt_iop_colorzones_params_t p = *(dt_iop_colorzones_params_t *)self->params;
 
@@ -1333,15 +1335,7 @@ static gboolean _area_draw_callback(GtkWidget *widget,
     {
       const float x = _curve_to_mouse(p.curve[ch][k].x, g->zoom_factor, g->offset_x);
 
-      cairo_move_to(cr, width * x, height + inset - DT_PIXEL_APPLY_DPI(1));
-      cairo_rel_line_to(cr, -arrw * .5f, 0);
-      cairo_rel_line_to(cr, arrw * .5f, -arrw);
-      cairo_rel_line_to(cr, arrw * .5f, arrw);
-      cairo_close_path(cr);
-      if(g->x_move == k)
-        cairo_fill(cr);
-      else
-        cairo_stroke(cr);
+      dt_studio_point(cr, width * x, height + inset - arrw * .65f, g->x_move == k);
     }
   }
 
@@ -1417,8 +1411,7 @@ static gboolean _area_draw_callback(GtkWidget *widget,
   {
     const float x = _curve_to_mouse(p.curve[ch][k].x, g->zoom_factor, g->offset_x),
                 y = _curve_to_mouse(p.curve[ch][k].y, g->zoom_factor, g->offset_y);
-    cairo_arc(cr, width * x, -height * y, DT_PIXEL_APPLY_DPI(3.0), 0.0, 2.0 * M_PI);
-    cairo_stroke(cr);
+    dt_studio_point(cr, width * x, -height * y, FALSE);
   }
 
   // draw min/max, if selected
@@ -1547,8 +1540,7 @@ static gboolean _area_draw_callback(GtkWidget *widget,
                   y = _curve_to_mouse(p.curve[g->channel][g->selected].y,
                                       g->zoom_factor, g->offset_y);
 
-      cairo_arc(cr, x * width, -y * height, DT_PIXEL_APPLY_DPI(4), 0, 2. * M_PI);
-      cairo_stroke(cr);
+      dt_studio_point(cr, x * width, -y * height, TRUE);
     }
   }
 
@@ -1565,6 +1557,7 @@ static gboolean _bottom_area_draw_callback(GtkWidget *widget,
                                            cairo_t *crf,
                                            dt_iop_module_t *self)
 {
+  dt_studio_painted(widget, "ds-canvas");
   dt_iop_colorzones_gui_data_t *g = self->gui_data;
   dt_iop_colorzones_params_t p = *(dt_iop_colorzones_params_t *)self->params;
 
@@ -2733,6 +2726,7 @@ void gui_init(dt_iop_module_t *self)
   g_object_set_data(G_OBJECT(g->area), "iop-instance", self);
   dt_action_define_iop(self, NULL, N_("graph"), GTK_WIDGET(g->area), &_action_def_zones);
   gtk_widget_set_can_focus(GTK_WIDGET(g->area), TRUE);
+  dt_gui_add_class(GTK_WIDGET(g->area), "ds-graph");
   g_signal_connect(G_OBJECT(g->area), "draw",
                    G_CALLBACK(_area_draw_callback), self);
   gtk_widget_add_events(GTK_WIDGET(g->area),

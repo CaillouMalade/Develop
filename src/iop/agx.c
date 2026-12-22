@@ -27,6 +27,7 @@
 #include "develop/develop.h"
 #include "develop/imageop.h"
 #include "develop/imageop_gui.h"
+#include "gui/studio_private.h"
 #include "gui/accelerators.h"
 #include "gui/color_picker_proxy.h"
 #include "gui/draw.h"
@@ -1570,6 +1571,7 @@ static gboolean _agx_draw_curve(GtkWidget *widget,
                                 cairo_t *crf,
                                 const dt_iop_module_t *self)
 {
+  dt_studio_painted(widget, "ds-graph");
   const dt_iop_agx_params_t *p = self->params;
   dt_iop_agx_gui_data_t *g = self->gui_data;
 
@@ -1818,25 +1820,19 @@ static gboolean _agx_draw_curve(GtkWidget *widget,
   const float y_toe_graph =
     _rendered_curve(tone_mapping_params.toe_transition_x, &tone_mapping_params) * graph_height;
   set_color(cr, darktable.bauhaus->graph_fg_active);
-  cairo_arc(cr, x_toe_graph, y_toe_graph, DT_PIXEL_APPLY_DPI(4), 0, 2. * M_PI);
-  cairo_fill(cr);
-  cairo_stroke(cr);
+  dt_studio_color_point(cr, x_toe_graph, y_toe_graph, TRUE);
 
   const float x_shoulder_graph = tone_mapping_params.shoulder_transition_x * graph_width;
   const float y_shoulder_graph =
     _rendered_curve(tone_mapping_params.shoulder_transition_x, &tone_mapping_params) * graph_height;
   set_color(cr, darktable.bauhaus->graph_fg_active);
-  cairo_arc(cr, x_shoulder_graph, y_shoulder_graph, DT_PIXEL_APPLY_DPI(4), 0, 2. * M_PI);
-  cairo_fill(cr);
-  cairo_stroke(cr);
+  dt_studio_color_point(cr, x_shoulder_graph, y_shoulder_graph, TRUE);
 
   const float x_pivot_graph = tone_mapping_params.pivot_x * graph_width;
   const float y_pivot_graph =
     _rendered_curve(tone_mapping_params.pivot_x, &tone_mapping_params) * graph_height;
   set_color(cr, darktable.bauhaus->graph_fg_active);
-  cairo_arc(cr, x_pivot_graph, y_pivot_graph, DT_PIXEL_APPLY_DPI(4), 0, 2. * M_PI);
-  cairo_fill(cr);
-  cairo_stroke(cr);
+  dt_studio_color_point(cr, x_pivot_graph, y_pivot_graph, TRUE);
 
   cairo_restore(cr);
 
@@ -2115,6 +2111,7 @@ static GtkWidget* _create_curve_graph_box(dt_iop_module_t *self,
   g_object_set_data(G_OBJECT(g->graph_drawing_area), "iop-instance", self);
   dt_action_define_iop(self, N_("curve"), N_("graph"), GTK_WIDGET(g->graph_drawing_area), NULL);
   gtk_widget_set_can_focus(GTK_WIDGET(g->graph_drawing_area), TRUE);
+  dt_gui_add_class(GTK_WIDGET(g->graph_drawing_area), "ds-graph");
   g_signal_connect(G_OBJECT(g->graph_drawing_area), "draw", G_CALLBACK(_agx_draw_curve), self);
   gtk_widget_set_tooltip_text(GTK_WIDGET(g->graph_drawing_area), _("tone mapping curve"));
 

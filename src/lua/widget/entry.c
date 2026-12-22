@@ -16,6 +16,7 @@
    along with darktable.  If not, see <http://www.gnu.org/licenses/>.
  */
 #include "gui/gtk.h"
+#include "gui/studio_private.h"
 #include "lua/types.h"
 #include "lua/widget/common.h"
 
@@ -82,8 +83,7 @@ static void entry_init(lua_State* L)
 
   gtk_entry_completion_set_text_column(completion, 0);
   gtk_entry_completion_set_inline_completion(completion, FALSE);
-  gtk_entry_completion_set_match_func(completion, completion_match_func, NULL, NULL);
-  gtk_entry_set_completion(GTK_ENTRY(entry->widget), completion);
+  dt_studio_suggestions(GTK_ENTRY(entry->widget), completion, completion_match_func);
 
   g_object_unref(completion);
 }

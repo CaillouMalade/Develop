@@ -75,6 +75,7 @@ None;midi:CC24=iop/colorequal/brightness/magenta
 #include "develop/preview_data.h"
 #include "develop/tiling.h"
 #include "dtgtk/drawingarea.h"
+#include "gui/studio_private.h"
 #include "gui/accelerators.h"
 #include "gui/color_picker_proxy.h"
 #include "gui/draw.h"
@@ -2465,6 +2466,7 @@ static gboolean _iop_colorequalizer_draw(GtkWidget *widget,
                                          cairo_t *crf,
                                          const dt_iop_module_t *self)
 {
+  dt_studio_painted(widget, "ds-graph");
   dt_iop_colorequal_gui_data_t *g = self->gui_data;
   dt_iop_colorequal_params_t *p = self->params;
 
@@ -2631,22 +2633,9 @@ static gboolean _iop_colorequalizer_draw(GtkWidget *widget,
     dt_draw_line(cr, xn, 0.5 * graph_height, xn, yn);
     cairo_stroke(cr);
 
-    // bullets
-    cairo_set_line_width(cr, DT_PIXEL_APPLY_DPI(3));
-    cairo_arc(cr, xn, yn, DT_PIXEL_APPLY_DPI(4), 0, 2. * M_PI);
-    set_color(cr, darktable.bauhaus->graph_fg);
-    cairo_stroke_preserve(cr);
-
-    // record nodes positions for motion events
+    dt_studio_point(cr, xn, yn, g->on_node && g->selected == k % NODES);
     g->points[k][0] = xn;
     g->points[k][1] = yn;
-
-    if(g->on_node && g->selected == k % NODES)
-      set_color(cr, darktable.bauhaus->graph_fg);
-    else
-      set_color(cr, darktable.bauhaus->graph_bg);
-
-    cairo_fill(cr);
   }
 
   // Draw a white vertical line showing the hue currently under the mouse
@@ -3590,13 +3579,11 @@ static void _area_button_press_callback(GtkGestureSingle *gesture,
   }
   else
   {
-    // other buttons (e.g. right-click): open the value-entry popup of the
-    // selected node's slider.  The old button-press-event handler forwarded
-    // the event to the slider widget; a gesture-based bauhaus widget cannot
-    // be fed a synthetic press (the unmatched release would leave its
-    // gesture with a stale sequence), so open the popup directly.  Claim the
-    // event so it does not bubble up to the module menu.
-    dt_bauhaus_widget_show_popup(_get_slider(g, g->selected));
+    GtkWidget *slider = _get_slider(g, g->selected);
+    if(dt_studio_slider_active(slider))
+      dt_studio_graph_value(slider, GTK_WIDGET(g->area), x, y);
+    else
+      dt_bauhaus_widget_show_popup(slider);
     dt_gui_claim(gesture);
   }
 }
@@ -3806,6 +3793,7 @@ void gui_init(dt_iop_module_t *self)
   dt_action_define_iop(self, NULL, N_("graph"), GTK_WIDGET(g->area), &_action_def_coloreq);
   gtk_widget_set_tooltip_text(GTK_WIDGET(g->area), _("double-click to reset the curve\nmiddle-click to toggle the control sliders\nalt+scroll to change page"));
   gtk_widget_set_can_focus(GTK_WIDGET(g->area), TRUE);
+  dt_gui_add_class(GTK_WIDGET(g->area), "ds-graph");
   g_signal_connect(G_OBJECT(g->area), "draw", G_CALLBACK(_iop_colorequalizer_draw), self);
   gtk_widget_add_events(GTK_WIDGET(g->area),
                         GDK_POINTER_MOTION_MASK | GDK_BUTTON_PRESS_MASK

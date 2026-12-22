@@ -44,6 +44,7 @@ typedef struct dt_frame_geometry_t
   // points beside it taken back to the input image, which carry rotation
   float scale;
   dt_dev_zoom_pos_t zoom_pos;
+  int reduced;
 } dt_frame_geometry_t;
 
 /** a frame of float RGBA pixels in encoding, stored in format, made for

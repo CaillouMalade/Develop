@@ -20,6 +20,7 @@
 #include "common/darktable.h"
 #include "dtgtk/button.h"
 #include "gui/gtk.h"
+#include "gui/studio_private.h"
 #include "gui/gtkentry.h"
 #include "gui/metadata_tags.h"
 #include "imageio/imageio_module.h"
@@ -31,65 +32,36 @@
 #include <gtk/gtk.h>
 #include <stdlib.h>
 
-typedef enum dt_lib_tagging_cols_t
-{
-  DT_LIB_EXPORT_METADATA_COL_XMP = 0,
-  DT_LIB_EXPORT_METADATA_COL_TYPE,
-  DT_LIB_EXPORT_METADATA_COL_FORMULA,
-  DT_LIB_EXPORT_METADATA_COL_VISIBLE,
-  DT_LIB_EXPORT_METADATA_NUM_COLS
-} dt_lib_tagging_cols_t;
-
 typedef struct dt_lib_export_metadata_t
 {
-  GtkTreeView *view;
-  GtkListStore *liststore;
+  GtkWidget *list, *formula;
   GtkWidget *dialog;
   GtkWidget *private, *synonyms, *omithierarchy;
 } dt_lib_export_metadata_t;
 
-// find a string on the list
-static gboolean _find_metadata_iter_per_text(GtkTreeModel *model, GtkTreeIter *iter, gint col, const char *text)
+enum
 {
-  if(!text) return FALSE;
-  GtkTreeIter it;
-  gboolean valid = gtk_tree_model_get_iter_first(model, &it);
-  char *name;
-  while(valid)
-  {
-    gtk_tree_model_get(model, &it, col, &name, -1);
-    const gboolean found = g_strcmp0(text, name) == 0;
-    g_free(name);
-    if(found)
-    {
-      if(iter) *iter = it;
-      return TRUE;
-    }
-    valid = gtk_tree_model_iter_next(model, &it);
-  }
-  return FALSE;
-}
+  DT_LIB_EXPORT_METADATA_LIST_XMP = 0,
+  DT_LIB_EXPORT_METADATA_LIST_FORMULA,
+  DT_LIB_EXPORT_METADATA_LIST_COLS
+};
 
 // add selected metadata tag to formula list
 static void _add_selected_metadata(gchar *tagname, dt_lib_export_metadata_t *d)
 {
-  GtkTreeIter iter;
-  if(!_find_metadata_iter_per_text(GTK_TREE_MODEL(d->liststore), NULL, DT_LIB_EXPORT_METADATA_COL_XMP, tagname))
+  if(tagname && dt_studio_list_find(d->list, DT_LIB_EXPORT_METADATA_LIST_XMP, tagname) < 0)
   {
-    gtk_list_store_insert_with_values(d->liststore, &iter, -1,
-                       DT_LIB_EXPORT_METADATA_COL_XMP, tagname,
-                       DT_LIB_EXPORT_METADATA_COL_FORMULA, "",
-                       -1);
-    GtkTreeSelection *selection = gtk_tree_view_get_selection(d->view);
-    gtk_tree_selection_select_iter(selection, &iter);
+    const char *cells[] = { tagname, "" };
+    dt_studio_list_append(d->list, cells);
+    dt_studio_list_sort(d->list);
+    dt_studio_list_select(d->list, dt_studio_list_find(d->list, DT_LIB_EXPORT_METADATA_LIST_XMP, tagname));
   }
   g_free(tagname);
 }
 
 // choice of a metadata tag
-static void _metadata_activated(GtkTreeView *tree_view,
-                                GtkTreePath *path,
-                                GtkTreeViewColumn *column,
+static void _metadata_activated(GtkWidget *list,
+                                const int row,
                                 dt_lib_export_metadata_t *d)
 {
   gchar *tagname = dt_metadata_tags_get_selected();
@@ -105,6 +77,8 @@ static void _add_tag_button_clicked(GtkButton *button, dt_lib_export_metadata_t 
   dt_osx_disallow_fullscreen(dialog);
 #endif
 
+  // the tag picker opens from the metadata dialog and matches its casing
+  dt_studio_sentence_case(dialog);
   gtk_widget_show_all(dialog);
   while(gtk_dialog_run(GTK_DIALOG(dialog)) == GTK_RESPONSE_ACCEPT)
   {
@@ -116,13 +90,7 @@ static void _add_tag_button_clicked(GtkButton *button, dt_lib_export_metadata_t 
 
 static void _remove_tag_from_list(dt_lib_export_metadata_t *d)
 {
-  GtkTreeIter iter;
-  GtkTreeModel *model = GTK_TREE_MODEL(d->liststore);
-  GtkTreeSelection *selection = gtk_tree_view_get_selection(d->view);
-  if(gtk_tree_selection_get_selected(selection, &model, &iter))
-  {
-    gtk_list_store_remove(d->liststore, &iter);
-  }
+  dt_studio_list_remove(d->list, dt_studio_list_selected(d->list));
 }
 
 static void _delete_tag_button_clicked(GtkButton *button, dt_lib_export_metadata_t *d)
@@ -130,14 +98,12 @@ static void _delete_tag_button_clicked(GtkButton *button, dt_lib_export_metadata
   _remove_tag_from_list(d);
 }
 
-static gboolean _key_press_on_list(GtkWidget *widget, GdkEventKey *event, dt_lib_export_metadata_t *d)
+static gboolean _key_press_on_list(GtkEventControllerKey *c, guint key, guint code,
+                                   GdkModifierType state, dt_lib_export_metadata_t *d)
 {
-  if(dt_gdk_event_get_type(event) == GDK_KEY_PRESS && dt_gdk_event_get_keyval(event) == GDK_KEY_Delete && !dt_gdk_event_get_state(event))
-  {
-    _remove_tag_from_list(d);
-    return TRUE;
-  }
-  return FALSE;
+  if(key != GDK_KEY_Delete || (state & gtk_accelerator_get_default_mod_mask())) return FALSE;
+  _remove_tag_from_list(d);
+  return TRUE;
 }
 
 static void _tags_toggled(GtkToggleButton *dttag, dt_lib_export_metadata_t *d)
@@ -148,17 +114,32 @@ static void _tags_toggled(GtkToggleButton *dttag, dt_lib_export_metadata_t *d)
   gtk_widget_set_sensitive(d->omithierarchy, tags);
 }
 
-static void _formula_edited(GtkCellRenderer *renderer, gchar *path, gchar *new_text, dt_lib_export_metadata_t *d)
+// the field below the list edits the formula of the selected tag
+static void _formula_shown(GtkWidget *list, const int row, gpointer data)
 {
-  GtkTreeIter iter;
-  if(gtk_tree_model_get_iter_from_string(GTK_TREE_MODEL(d->liststore), &iter, path))
-    gtk_list_store_set(d->liststore, &iter, DT_LIB_EXPORT_METADATA_COL_FORMULA, new_text, -1);
+  dt_lib_export_metadata_t *d = data;
+  const char *formula = dt_studio_list_get(list, row, DT_LIB_EXPORT_METADATA_LIST_FORMULA);
+  g_signal_handlers_block_matched(d->formula, G_SIGNAL_MATCH_DATA, 0, 0, NULL, NULL, d);
+  gtk_entry_set_text(GTK_ENTRY(d->formula), formula ? formula : "");
+  g_signal_handlers_unblock_matched(d->formula, G_SIGNAL_MATCH_DATA, 0, 0, NULL, NULL, d);
+  gtk_widget_set_sensitive(d->formula, row >= 0);
+}
+
+static void _formula_edited(GtkEntry *entry, dt_lib_export_metadata_t *d)
+{
+  dt_studio_list_set(d->list, dt_studio_list_selected(d->list), DT_LIB_EXPORT_METADATA_LIST_FORMULA,
+                     gtk_entry_get_text(entry));
+}
+
+// Return on a tag moves on to its formula
+static void _formula_focus(GtkWidget *list, const int row, gpointer data)
+{
+  dt_lib_export_metadata_t *d = data;
+  gtk_widget_grab_focus(d->formula);
 }
 
 char *dt_lib_export_metadata_configuration_dialog(char *metadata_presets, const gboolean ondisk)
 {
-  GtkCellEditable *active_editable = NULL;
-
   dt_lib_export_metadata_t *d = calloc(1, sizeof(dt_lib_export_metadata_t));
 
   GtkWidget *win = dt_ui_main_window(darktable.gui->ui);
@@ -166,6 +147,7 @@ char *dt_lib_export_metadata_configuration_dialog(char *metadata_presets, const 
                                                   GTK_DIALOG_DESTROY_WITH_PARENT,
                                                   _("_cancel"), GTK_RESPONSE_NONE,
                                                   _("_save"), GTK_RESPONSE_ACCEPT, NULL);
+  gtk_widget_set_name(dialog, "studio-metadata-dialog");
   gtk_dialog_set_default_response(GTK_DIALOG(dialog), GTK_RESPONSE_ACCEPT);
   dt_gui_dialog_add_help(GTK_DIALOG(dialog), "export_dialog");
 
@@ -174,15 +156,15 @@ char *dt_lib_export_metadata_configuration_dialog(char *metadata_presets, const 
   gtk_window_set_default_size(GTK_WINDOW(dialog), DT_PIXEL_APPLY_DPI(500), -1);
 
   // general info
-  GtkWidget *exiftag = gtk_check_button_new_with_label(_("EXIF data"));
+  GtkWidget *exiftag = dt_studio_check_new(_("EXIF data"));
   gtk_widget_set_tooltip_text(exiftag, _("export EXIF metadata"));
-  GtkWidget *dtmetadata = gtk_check_button_new_with_label(_("metadata"));
+  GtkWidget *dtmetadata = dt_studio_check_new(_("metadata"));
   gtk_widget_set_tooltip_text(dtmetadata, _("export darktable XMP metadata (from metadata editor module)"));
 
   GtkWidget *calculated;
   if(!ondisk)
   {
-    calculated = gtk_check_button_new_with_label(_("only embedded"));
+    calculated = dt_studio_check_new(_("only embedded"));
     gtk_widget_set_tooltip_text(calculated, _("per default the interface sends some (limited) metadata beside the image to remote storage.\n"
         "to avoid this and let only image embedded darktable XMP metadata, check this flag.\n"
         "if remote storage doesn't understand darktable XMP metadata, you can use calculated metadata instead"));
@@ -191,55 +173,53 @@ char *dt_lib_export_metadata_configuration_dialog(char *metadata_presets, const 
   else
     calculated = gtk_grid_new(); // just empty widget
 
-  GtkWidget *geotag = gtk_check_button_new_with_label(_("geo tags"));
+  GtkWidget *geotag = dt_studio_check_new(_("geo tags"));
   gtk_widget_set_tooltip_text(geotag, _("export geo tags"));
 
-  GtkWidget *dttag = gtk_check_button_new_with_label(_("tags"));
+  GtkWidget *dttag = dt_studio_check_new(_("tags"));
   gtk_widget_set_tooltip_text(dttag, _("export tags (to Xmp.dc.Subject)"));
   g_signal_connect(G_OBJECT(dttag), "clicked", G_CALLBACK(_tags_toggled), (gpointer)d);
 
-  d->private = gtk_check_button_new_with_label(_("private tags"));
+  d->private = dt_studio_check_new(_("private tags"));
   gtk_widget_set_tooltip_text(d->private, _("export private tags"));
   gtk_widget_set_margin_start(d->private, DT_PIXEL_APPLY_DPI(10));
-  d->synonyms = gtk_check_button_new_with_label(_("synonyms"));
+  d->synonyms = dt_studio_check_new(_("synonyms"));
   gtk_widget_set_tooltip_text(d->synonyms, _("export tags synonyms"));
   gtk_widget_set_margin_start(d->synonyms, DT_PIXEL_APPLY_DPI(10));
-  d->omithierarchy = gtk_check_button_new_with_label(_("omit hierarchy"));
+  d->omithierarchy = dt_studio_check_new(_("omit hierarchy"));
   gtk_widget_set_tooltip_text(d->omithierarchy, _("only the last part of the hierarchical tags is included. can be useful if categories are not used"));
   gtk_widget_set_margin_start(d->omithierarchy, DT_PIXEL_APPLY_DPI(10));
 
-  GtkWidget *hierarchical = gtk_check_button_new_with_label(_("hierarchical tags"));
+  GtkWidget *hierarchical = dt_studio_check_new(_("hierarchical tags"));
   gtk_widget_set_tooltip_text(hierarchical, _("export hierarchical tags (to Xmp.lr.Hierarchical Subject)"));
-  GtkWidget *dthistory = gtk_check_button_new_with_label(_("develop history"));
+  GtkWidget *dthistory = dt_studio_check_new(_("develop history"));
   gtk_widget_set_tooltip_text(dthistory, _("export darktable development data (recovery purpose in case of loss of database or XMP file)"));
 
   // specific rules
-  GtkTreeView *view = d->view = GTK_TREE_VIEW(gtk_tree_view_new());
-  gtk_tree_selection_set_mode(gtk_tree_view_get_selection(view), GTK_SELECTION_SINGLE);
-  GtkCellRenderer *renderer = gtk_cell_renderer_text_new();
-  GtkTreeViewColumn *col = gtk_tree_view_column_new_with_attributes(_("redefined tag"), renderer, "text", 0, NULL);
-  gtk_tree_view_append_column(view, col);
-  renderer = gtk_cell_renderer_text_new();
-  g_object_set(renderer, "editable", TRUE, NULL);
-  g_signal_connect(G_OBJECT(renderer), "edited", G_CALLBACK(_formula_edited), (gpointer)d);
-  dt_gui_commit_on_focus_loss(renderer, &active_editable);
-  col = gtk_tree_view_column_new_with_attributes(_("formula"), renderer, "text", 2, NULL);
-  gtk_tree_view_append_column(view, col);
-  gtk_widget_set_tooltip_text(GTK_WIDGET(view),
+  static const char *const titles[] = { N_("redefined tag"), N_("formula") };
+  const char *const shown[] = { _(titles[0]), _(titles[1]) };
+  d->list = dt_studio_list_new("studio-metadata-list", _("calculated metadata"),
+                               DT_LIB_EXPORT_METADATA_LIST_COLS, shown, NULL);
+  GtkWidget *view = dt_studio_list_area(d->list);
+  gtk_widget_set_tooltip_text(view,
                 _("list of calculated metadata\n"
                 "click on '+' button to select and add new metadata\n"
                 "if formula is empty, the corresponding metadata is removed from exported file,\n"
                 "if formula is \'=\', the EXIF metadata is exported even if EXIF data are disabled\n"
                 "otherwise the corresponding metadata is calculated and added to exported file\n"
-                "click on formula cell to edit\n"
+                "edit the formula of the selected tag in the field below the list\n"
                 "type '$(' to activate the completion and see the list of variables"));
-  g_signal_connect(G_OBJECT(view), "key_press_event", G_CALLBACK(_key_press_on_list), (gpointer)d);
+  dt_gui_connect_key(view, _key_press_on_list, d);
+  d->formula = gtk_entry_new();
+  gtk_widget_set_name(d->formula, "studio-metadata-formula");
+  gtk_widget_set_tooltip_text(d->formula, _("formula of the selected tag\n"
+                                            "type '$(' to activate the completion and see the list of variables"));
+  atk_object_set_name(gtk_widget_get_accessible(d->formula), _("formula"));
+  dt_gtkentry_setup_variables_completion(GTK_ENTRY(d->formula));
+  g_signal_connect(d->formula, "changed", G_CALLBACK(_formula_edited), d);
+  dt_studio_list_connect(d->list, _formula_focus, _formula_shown, d);
+  _formula_shown(d->list, -1, d);
 
-  GtkListStore *liststore = gtk_list_store_new(3, G_TYPE_STRING, G_TYPE_STRING, G_TYPE_STRING);
-  d->liststore = liststore;
-  gtk_tree_sortable_set_sort_column_id(GTK_TREE_SORTABLE(liststore), DT_LIB_EXPORT_METADATA_COL_XMP, GTK_SORT_ASCENDING);
-  gtk_tree_view_set_model(view, GTK_TREE_MODEL(liststore));
-  g_object_unref(liststore);
   GList *list = dt_util_str_to_glist("\1", metadata_presets);
   int32_t flags = 0;
   if(!g_list_is_empty(list))
@@ -256,13 +236,13 @@ char *dt_lib_export_metadata_configuration_dialog(char *metadata_presets, const 
         tags = g_list_next(tags);
         if(!tags) break;
         const char *formula = (char *)tags->data;
-        gtk_list_store_insert_with_values(d->liststore, NULL, -1,
-          DT_LIB_EXPORT_METADATA_COL_XMP, tagname,
-          DT_LIB_EXPORT_METADATA_COL_FORMULA, formula, -1);
+        const char *cells[] = { tagname, formula };
+        dt_studio_list_append(d->list, cells);
       }
     }
   }
   g_list_free_full(list, g_free);
+  dt_studio_list_sort(d->list);
 
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(exiftag), flags & DT_META_EXIF);
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(dtmetadata), flags & DT_META_METADATA);
@@ -294,26 +274,26 @@ char *dt_lib_export_metadata_configuration_dialog(char *metadata_presets, const 
 #ifdef GDK_WINDOWING_QUARTZ
   dt_osx_disallow_fullscreen(dialog);
 #endif
-  gtk_widget_set_margin_top(exiftag, DT_PIXEL_APPLY_DPI(8));
-  gtk_widget_set_margin_top(GTK_WIDGET(view), DT_PIXEL_APPLY_DPI(8));
-  gtk_widget_set_margin_start(GTK_WIDGET(view), DT_PIXEL_APPLY_DPI(8));
-
-  dt_gui_dialog_add(GTK_DIALOG(dialog), dt_gui_hbox(
-                    dt_gui_vbox(gtk_label_new(_("general settings")),
-                                exiftag, dtmetadata, calculated, geotag,
-                                dttag, d->private, d->synonyms, d->omithierarchy,
-                                hierarchical, dthistory),
-                    dt_gui_vbox(gtk_label_new(_("per metadata settings")),
-                                dt_gui_scroll_wrap(GTK_WIDGET(view)),
-                                dt_gui_hbox(dt_gui_expand(dt_gui_align_right(minus)), plus))));
+  gchar *include = dt_studio_title(_("include on export"));
+  gchar *fields = dt_studio_title(_("field overrides"));
+  GtkWidget *options = dt_gui_vbox(dt_studio_label(include, "ds-settings-title", 0.),
+                                   exiftag, dtmetadata, calculated, geotag, dttag,
+                                   d->private, d->synonyms, d->omithierarchy, hierarchical, dthistory);
+  GtkWidget *overrides = dt_gui_vbox(dt_studio_label(fields, "ds-settings-title", 0.),
+                                     d->list, d->formula,
+                                     dt_gui_hbox(dt_gui_expand(dt_gui_align_right(minus)), plus));
+  gtk_widget_set_hexpand(overrides, TRUE);
+  gtk_widget_set_name(options, "studio-include");
+  gtk_widget_set_name(overrides, "studio-overrides");
+  dt_gui_dialog_add(GTK_DIALOG(dialog), dt_gui_hbox(options, overrides));
+  dt_studio_sentence_case(dialog);
+  g_free(include);
+  g_free(fields);
   gtk_widget_show_all(dialog);
 
   char *newlist = metadata_presets;
   if(gtk_dialog_run(GTK_DIALOG(dialog)) == GTK_RESPONSE_ACCEPT)
   {
-    if(active_editable)
-      gtk_cell_editable_editing_done(active_editable);
-
     const gint newflags = (
                     (gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(exiftag)) ? DT_META_EXIF : 0) |
                     (gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(dtmetadata)) ? DT_META_METADATA : 0) |
@@ -328,18 +308,12 @@ char *dt_lib_export_metadata_configuration_dialog(char *metadata_presets, const 
                     );
 
     newlist = g_strdup_printf("%x", newflags);
-    GtkTreeIter iter;
-    gboolean valid = gtk_tree_model_get_iter_first(GTK_TREE_MODEL(d->liststore), &iter);
-    while(valid)
+    for(int row = 0; row < dt_studio_list_count(d->list, FALSE); row++)
     {
-      char *tagname, *formula;
-      gtk_tree_model_get(GTK_TREE_MODEL(d->liststore), &iter, DT_LIB_EXPORT_METADATA_COL_XMP, &tagname,
-          DT_LIB_EXPORT_METADATA_COL_FORMULA, &formula, -1);
       // metadata presets are stored into a single string with '\1' as a separator
-      dt_util_str_cat(&newlist,"\1%s\1%s", tagname, formula);
-      g_free(tagname);
-      g_free(formula);
-      valid = gtk_tree_model_iter_next (GTK_TREE_MODEL(d->liststore), &iter);
+      dt_util_str_cat(&newlist, "\1%s\1%s",
+                      dt_studio_list_get(d->list, row, DT_LIB_EXPORT_METADATA_LIST_XMP),
+                      dt_studio_list_get(d->list, row, DT_LIB_EXPORT_METADATA_LIST_FORMULA));
     }
     g_free(metadata_presets);
     dt_lib_export_metadata_set_conf(newlist);

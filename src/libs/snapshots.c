@@ -28,6 +28,7 @@
 #include "develop/develop.h"
 #include "develop/frame.h"
 #include "gui/accelerators.h"
+#include "gui/studio_private.h"
 #include "gui/gtk.h"
 #include "gui/draw.h"
 #include "gui/studio.h"
@@ -582,7 +583,7 @@ void gui_post_expose(dt_lib_module_t *self,
       dt_draw_set_color_overlay(cri, TRUE, d->rotsym_lightup ? 1.0 : 0.3);
 
       cairo_set_line_width(cri, 0.5);
-      dtgtk_cairo_paint_refresh(cri, rx, ry, s, s, 0, NULL);
+      dt_studio_mark_icon(cri, DS_RESET, rx, ry, s, s, 0);
     }
 
     d->on_going = FALSE;

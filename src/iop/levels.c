@@ -33,6 +33,7 @@
 #include "develop/imageop_gui.h"
 #include "develop/openmp_maths.h"
 #include "dtgtk/drawingarea.h"
+#include "gui/studio_private.h"
 #include "gui/draw.h"
 #include "gui/gtk.h"
 #include "gui/accelerators.h"
@@ -638,6 +639,7 @@ void gui_init(dt_iop_module_t *self)
                                                     "operates on L channel."));
   dt_action_define_iop(self, NULL, N_("levels"), GTK_WIDGET(g->area), NULL);
 
+  dt_gui_add_class(GTK_WIDGET(g->area), "ds-graph");
   g_signal_connect(G_OBJECT(g->area), "draw", G_CALLBACK(dt_iop_levels_area_draw), self);
   dt_gui_connect_click(g->area, dt_iop_levels_button_press, dt_iop_levels_button_release, self);
   dt_gui_connect_motion(g->area, dt_iop_levels_motion_notify, NULL, dt_iop_levels_leave_notify, self);
@@ -708,6 +710,7 @@ static void dt_iop_levels_leave_notify(GtkEventControllerMotion *controller, dt_
 
 static gboolean dt_iop_levels_area_draw(GtkWidget *widget, cairo_t *crf, dt_iop_module_t *self)
 {
+  dt_studio_painted(widget, "ds-graph");
   dt_iop_levels_gui_data_t *g = self->gui_data;
   dt_iop_levels_params_t *p = self->params;
 
@@ -775,15 +778,8 @@ static gboolean dt_iop_levels_area_draw(GtkWidget *widget, cairo_t *crf, dt_iop_
         break;
     }
 
-    cairo_move_to(cr, width * p->levels[k], height + inset - 1);
-    cairo_rel_line_to(cr, -arrw * .5f, 0);
-    cairo_rel_line_to(cr, arrw * .5f, -arrw);
-    cairo_rel_line_to(cr, arrw * .5f, arrw);
-    cairo_close_path(cr);
-    if(g->handle_move == k && g->mouse_x > 0)
-      cairo_fill(cr);
-    else
-      cairo_stroke(cr);
+    dt_studio_color_point(cr, width * p->levels[k], height + inset - arrw * .65f,
+                          g->handle_move == k && g->mouse_x > 0);
   }
 
   cairo_translate(cr, 0, height);

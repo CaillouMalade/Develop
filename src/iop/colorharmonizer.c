@@ -20,6 +20,7 @@
 #include "common/math.h"
 #include "bauhaus/bauhaus.h"
 #include "dtgtk/button.h"
+#include "gui/studio_private.h"
 #include "dtgtk/paint.h"
 #include "common/colorspaces.h"
 #include "common/colorspaces_inline_conversions.h"
@@ -1001,6 +1002,7 @@ static gboolean _swatch_draw_callback(GtkWidget *widget,
                                       cairo_t *cr,
                                       gpointer user_data)
 {
+  dt_studio_painted(widget, "ds-canvas");
   dt_iop_module_t *self = user_data;
   dt_iop_colorharmonizer_params_t *p = self->params;
   const int idx = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(widget), "swatch-index"));

@@ -16,6 +16,7 @@
     along with darktable.  If not, see <http://www.gnu.org/licenses/>.
 */
 #include "gui/preferences_ai.h"
+#include "gui/studio_private.h"
 #include "bauhaus/bauhaus.h"
 #include "dtgtk/button.h"
 #include "dtgtk/paint.h"
@@ -26,6 +27,7 @@
 #include "control/conf.h"
 #include "control/signal.h"
 #include "gui/gtk.h"
+#include "gui/studio_files.h"
 
 #include <glib/gi18n.h>
 
@@ -1639,7 +1641,7 @@ static void _on_manage_repositories(GtkButton *button, gpointer user_data)
                                       0, (const char *)l->data, 1, TRUE, -1);
   g_list_free_full(third_party, g_free);
 
-  GtkWidget *view = gtk_tree_view_new_with_model(GTK_TREE_MODEL(store));
+  GtkWidget *view = dt_studio_tree_new_with_model(GTK_TREE_MODEL(store));
   g_object_unref(store);
   gtk_tree_view_set_headers_visible(GTK_TREE_VIEW(view), FALSE);
   gtk_tree_view_append_column(
@@ -1772,12 +1774,12 @@ static void _on_install_from_repository(GtkButton *button, gpointer user_data)
   // a bauhaus widget carries its own label and expects the full row
   dt_gui_dialog_add(dialog, combo);
 
-  GtkWidget *view = gtk_tree_view_new_with_model(GTK_TREE_MODEL(store));
+  GtkWidget *view = dt_studio_tree_new_with_model(GTK_TREE_MODEL(store));
   g_object_unref(store);  // the view holds its own reference now
   gtk_tree_view_set_headers_visible(GTK_TREE_VIEW(view), TRUE);
   gtk_tree_view_set_tooltip_column(GTK_TREE_VIEW(view), REPO_COL_TOOLTIP);
 
-  GtkCellRenderer *toggle = gtk_cell_renderer_toggle_new();
+  GtkCellRenderer *toggle = dt_studio_check_cell_new();
   g_signal_connect(toggle, "toggled", G_CALLBACK(_on_repo_toggle), &rd);
   gtk_tree_view_append_column(
     GTK_TREE_VIEW(view),
@@ -1909,29 +1911,29 @@ static void _on_install_model(GtkButton *button, gpointer user_data)
 {
   dt_prefs_ai_data_t *data = (dt_prefs_ai_data_t *)user_data;
 
-  GtkFileChooserNative *filechooser = gtk_file_chooser_native_new(
+  dt_studio_file_t *filechooser = dt_studio_file_new(
     _("install AI models"),
     GTK_WINDOW(data->parent_dialog),
     GTK_FILE_CHOOSER_ACTION_OPEN,
     _("_open"), _("_cancel"));
 
-  gtk_file_chooser_set_select_multiple(GTK_FILE_CHOOSER(filechooser), TRUE);
+  dt_studio_file_multiple(filechooser, TRUE);
 
   GtkFileFilter *filter = gtk_file_filter_new();
   gtk_file_filter_set_name(filter, _("AI model packages (*.dtmodel)"));
   gtk_file_filter_add_pattern(filter, "*.dtmodel");
   gtk_file_filter_add_pattern(filter, "*.DTMODEL");
-  gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(filechooser), filter);
-  gtk_file_chooser_set_filter(GTK_FILE_CHOOSER(filechooser), filter);
+  dt_studio_file_add_filter(filechooser, filter);
+  dt_studio_file_set_filter(filechooser, filter);
 
-  if(dt_gui_native_dialog_run(GTK_NATIVE_DIALOG(filechooser))
+  if(dt_studio_file_run(filechooser)
      != GTK_RESPONSE_ACCEPT)
   {
     g_object_unref(filechooser);
     return;
   }
 
-  GSList *files = gtk_file_chooser_get_filenames(GTK_FILE_CHOOSER(filechooser));
+  GSList *files = dt_studio_file_get_filenames(filechooser);
   g_object_unref(filechooser);
 
   int ok = 0;
@@ -2373,7 +2375,7 @@ static void _on_ort_browse_clicked(GtkButton *button, gpointer user_data)
 {
   dt_prefs_ai_data_t *data = (dt_prefs_ai_data_t *)user_data;
 
-  GtkFileChooserNative *chooser = gtk_file_chooser_native_new(
+  dt_studio_file_t *chooser = dt_studio_file_new(
     _("select ONNX Runtime library"),
     GTK_WINDOW(data->parent_dialog),
     GTK_FILE_CHOOSER_ACTION_OPEN,
@@ -2388,27 +2390,27 @@ static void _on_ort_browse_clicked(GtkButton *button, gpointer user_data)
   gtk_file_filter_set_name(filter, _("ONNX Runtime (libonnxruntime.so*)"));
   gtk_file_filter_add_pattern(filter, "libonnxruntime.so*");
 #endif
-  gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(chooser), filter);
+  dt_studio_file_add_filter(chooser, filter);
 
   GtkFileFilter *all_filter = gtk_file_filter_new();
   gtk_file_filter_set_name(all_filter, _("all files"));
   gtk_file_filter_add_pattern(all_filter, "*");
-  gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(chooser), all_filter);
+  dt_studio_file_add_filter(chooser, all_filter);
 
   // start in the current path's directory if set
   gchar *cur = dt_conf_get_string("plugins/ai/ort_library_path");
   if(cur && cur[0])
   {
     gchar *dir = g_path_get_dirname(cur);
-    gtk_file_chooser_set_current_folder(GTK_FILE_CHOOSER(chooser), dir);
+    dt_studio_file_set_folder(chooser, dir);
     g_free(dir);
   }
   g_free(cur);
 
   gchar *filename = NULL;
-  if(dt_gui_native_dialog_run(GTK_NATIVE_DIALOG(chooser))
+  if(dt_studio_file_run(chooser)
      == GTK_RESPONSE_ACCEPT)
-    filename = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(chooser));
+    filename = dt_studio_file_get_filename(chooser);
 
   g_object_unref(chooser);
 
@@ -2446,7 +2448,7 @@ void init_tab_ai(GtkWidget *dialog, GtkWidget *stack)
   gtk_event_box_set_visible_window(GTK_EVENT_BOX(enable_labelev), FALSE);
 
   data->enable_indicator = _create_indicator("plugins/ai/enabled");
-  data->enable_toggle = gtk_check_button_new();
+  data->enable_toggle = dt_studio_check_new(NULL);
   gtk_toggle_button_set_active(
     GTK_TOGGLE_BUTTON(data->enable_toggle),
     dt_conf_get_bool("plugins/ai/enabled"));
@@ -2495,7 +2497,7 @@ void init_tab_ai(GtkWidget *dialog, GtkWidget *stack)
 
   data->auto_check_indicator =
     _create_indicator("plugins/ai/auto_check_updates");
-  data->auto_check_toggle = gtk_check_button_new();
+  data->auto_check_toggle = dt_studio_check_new(NULL);
   gtk_toggle_button_set_active(
     GTK_TOGGLE_BUTTON(data->auto_check_toggle),
     dt_conf_get_bool("plugins/ai/auto_check_updates"));
@@ -2665,11 +2667,11 @@ void init_tab_ai(GtkWidget *dialog, GtkWidget *stack)
     GTK_TREE_SORTABLE_DEFAULT_SORT_COLUMN_ID, GTK_SORT_ASCENDING);
 
   // create tree view
-  data->model_list = gtk_tree_view_new_with_model(GTK_TREE_MODEL(data->model_store));
+  data->model_list = dt_studio_tree_new_with_model(GTK_TREE_MODEL(data->model_store));
   g_object_unref(data->model_store); // Tree view takes ownership
 
   // selection checkbox column (no title, with select-all checkbox in header)
-  GtkCellRenderer *toggle_renderer = gtk_cell_renderer_toggle_new();
+  GtkCellRenderer *toggle_renderer = dt_studio_check_cell_new();
   g_signal_connect(
     toggle_renderer,
     "toggled",
@@ -2683,7 +2685,7 @@ void init_tab_ai(GtkWidget *dialog, GtkWidget *stack)
     NULL);
 
   // add select-all checkbox as column header widget
-  data->select_all_toggle = gtk_check_button_new();
+  data->select_all_toggle = dt_studio_check_new(NULL);
   gtk_widget_set_tooltip_text(data->select_all_toggle, _("select/deselect all"));
   g_signal_connect(
     data->select_all_toggle,
@@ -2759,7 +2761,7 @@ void init_tab_ai(GtkWidget *dialog, GtkWidget *stack)
   gtk_tree_view_append_column(GTK_TREE_VIEW(data->model_list), task_col);
 
   // enabled checkbox column (radio-button behavior per task)
-  GtkCellRenderer *enabled_renderer = gtk_cell_renderer_toggle_new();
+  GtkCellRenderer *enabled_renderer = dt_studio_check_cell_new();
   g_signal_connect(
     enabled_renderer,
     "toggled",

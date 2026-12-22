@@ -18,6 +18,7 @@
 
 #include "gtkentry.h"
 #include "common/darktable.h"
+#include "gui/studio_private.h"
 
 typedef struct completion_spec
 {
@@ -130,122 +131,68 @@ static dt_gtkentry_completion_spec _default_path_compl_list[]
 static GtkListStore *_completion_model = NULL;
 
 
-/**
- * Called when the user selects an entry from the autocomplete list.
- *
- * @param[in] widget
- * @param[in] model     Data structure containing autocomplete strings.
- * @param[in] iter      Pointer into data structure.
- * @param[in] user_data unused here
- *
- * @return Currently always true
- */
+// Text offsets are UTF-8 characters, even when a folder name before $(
+// takes more than one byte per character.
+static int _variable_start(GtkEntry *entry)
+{
+  const gchar *value = gtk_entry_get_text(entry);
+  const gchar *end = g_utf8_offset_to_pointer(value, gtk_editable_get_position(GTK_EDITABLE(entry)));
+  const gchar *begin = g_strrstr_len(value, end - value, "$(");
+  if(!begin || memchr(begin, ')', end - begin)) return -1;
+  return g_utf8_pointer_to_offset(value, begin + 2);
+}
+
 static gboolean _on_match_select(GtkEntryCompletion *widget,
                                  GtkTreeModel *model,
                                  GtkTreeIter *iter,
                                  gpointer user_data)
 {
-
-  const gchar *varname;
-  GtkEditable *e = (GtkEditable *)gtk_entry_completion_get_entry(widget);
-  gchar *s = gtk_editable_get_chars(e, 0, -1);
-  gint cur_pos = gtk_editable_get_position(e);
-  gint p = cur_pos;
-
-  GValue value = {
-    0,
-  };
-  gtk_tree_model_get_value(model, iter, COMPL_VARNAME, &value);
-  varname = g_value_get_string(&value);
-
-  for(p = cur_pos; p - 2 > 0; p--)
-  {
-    if(strncmp(s + p - 2, "$(", 2) == 0)
-    {
-      break;
-    }
-  }
-
-  size_t text_len = strlen(varname) + 2;
-  gchar *addtext = (gchar *)g_malloc(text_len);
-  snprintf(addtext, text_len, "%s)", varname);
-
-  gtk_editable_delete_text(e, p, cur_pos);
-  gtk_editable_insert_text(e, addtext, -1, &p);
-  gtk_editable_set_position(e, p);
-  g_value_unset(&value);
-  g_free(addtext);
-  g_free(s);
+  GtkEntry *entry = GTK_ENTRY(gtk_entry_completion_get_entry(widget));
+  int start = _variable_start(entry);
+  if(start < 0) return TRUE;
+  g_autofree gchar *variable = NULL;
+  gtk_tree_model_get(model, iter, COMPL_VARNAME, &variable, -1);
+  if(!variable) return TRUE;
+  GtkEditable *editable = GTK_EDITABLE(entry);
+  const int pos = gtk_editable_get_position(editable);
+  const char *suffix = g_utf8_offset_to_pointer(gtk_entry_get_text(entry), pos);
+  const gboolean closed = *suffix == ')';
+  g_autofree gchar *replacement = g_strconcat(variable, closed ? "" : ")", NULL);
+  gtk_editable_delete_text(editable, start, pos);
+  gtk_editable_insert_text(editable, replacement, -1, &start);
+  gtk_editable_set_position(editable, start + (closed ? 1 : 0));
   return TRUE;
 }
 
-/**
- * Case insensitive substring search for a completion match.
- *
- * Based on the default matching function in GtkEntryCompletion.
- *
- * This function is called once for each iter in the GtkEntryCompletion's
- * list of completion entries (model).
- *
- * @param completion Completion object to apply this function on
- * @param key        Complete string from the GtkEntry.
- * @param iter       Item in list of autocomplete database to compare key against.
- * @param user_data  Unused.
- */
 static gboolean _on_match_func(GtkEntryCompletion *completion,
                                const gchar *key,
                                GtkTreeIter *iter,
                                gpointer user_data)
 {
-  gboolean ret = FALSE;
+  GtkEntry *entry = GTK_ENTRY(gtk_entry_completion_get_entry(completion));
+  const int start = _variable_start(entry);
+  if(start < 0) return FALSE;
+  GtkEditable *editable = GTK_EDITABLE(entry);
+  g_autofree gchar *prefix = gtk_editable_get_chars(editable, start, gtk_editable_get_position(editable));
+  g_autofree gchar *item = NULL;
+  gtk_tree_model_get(gtk_entry_completion_get_model(completion), iter, COMPL_VARNAME, &item, -1);
+  if(!item) return FALSE;
+  g_autofree gchar *needle = g_utf8_casefold(prefix, -1);
+  g_autofree gchar *name = g_utf8_casefold(item, -1);
+  return g_str_has_prefix(name, needle);
+}
 
-  GtkEditable *e = (GtkEditable *)gtk_entry_completion_get_entry(completion);
-  gint cur_pos = gtk_editable_get_position(e); /* returns 1..* */
-  gint var_start = 0;
-  gboolean var_present = FALSE;
+static gboolean _pattern_tip(GtkWidget *entry, int x, int y, gboolean keyboard, GtkTooltip *tip, gpointer data)
+{
+  int width = 0;
+  pango_layout_get_pixel_size(gtk_entry_get_layout(GTK_ENTRY(entry)), &width, NULL);
+  const gchar *value = gtk_entry_get_text(GTK_ENTRY(entry));
+  if(!*value || width + DT_PIXEL_APPLY_DPI(12) <= gtk_widget_get_allocated_width(entry)) return FALSE;
 
-  for(gint p = cur_pos; p >= 0; p--)
-  {
-    gchar *ss = gtk_editable_get_chars(e, p, cur_pos);
-    if(strncmp(ss, "$(", 2) == 0)
-    {
-      var_start = p + 2;
-      var_present = TRUE;
-      g_free(ss);
-      break;
-    }
-    g_free(ss);
-  }
-
-  if(var_present)
-  {
-    gchar *varname = gtk_editable_get_chars(e, var_start, cur_pos);
-
-    GtkTreeModel *model = gtk_entry_completion_get_model(completion);
-    gchar *item = NULL;
-    gtk_tree_model_get(model, iter, COMPL_VARNAME, &item, -1);
-
-    if(item != NULL)
-    {
-      // Do utf8-safe case insensitive string compare.
-      // Shamelessly stolen from GtkEntryCompletion.
-      gchar *normalized_string = g_utf8_normalize(item, -1, G_NORMALIZE_ALL);
-
-      if(normalized_string != NULL)
-      {
-        gchar *case_normalized_string = g_utf8_casefold(normalized_string, -1);
-
-        if(!g_ascii_strncasecmp(varname, case_normalized_string, strlen(varname))) ret = TRUE;
-
-        g_free(case_normalized_string);
-      }
-      g_free(normalized_string);
-    }
-    g_free(varname);
-    g_free(item);
-  }
-
-  return ret;
+  g_autofree gchar *help = gtk_widget_get_tooltip_text(entry);
+  g_autofree gchar *message = help ? g_strconcat(value, "\n\n", help, NULL) : g_strdup(value);
+  gtk_tooltip_set_text(tip, message);
+  return TRUE;
 }
 
 static void _init_completion_model()
@@ -282,11 +229,13 @@ void dt_gtkentry_setup_variables_completion(GtkEntry *entry)
 
   GtkEntryCompletion *completion = gtk_entry_completion_new();
   gtk_entry_completion_set_text_column(completion, COMPL_DESCRIPTION);
-  gtk_entry_set_completion(entry, completion);
   g_signal_connect(G_OBJECT(completion), "match-selected", G_CALLBACK(_on_match_select), NULL);
 
   gtk_entry_completion_set_model(completion, GTK_TREE_MODEL(_completion_model));
-  gtk_entry_completion_set_match_func(completion, _on_match_func, NULL, NULL);
+  dt_studio_suggestions(entry, completion, _on_match_func);
+  g_object_unref(completion);
+  gtk_widget_set_has_tooltip(GTK_WIDGET(entry), TRUE);
+  g_signal_connect(entry, "query-tooltip", G_CALLBACK(_pattern_tip), NULL);
 }
 
 void dt_gtkentry_variables_add_metadata(dt_metadata_t *metadata)

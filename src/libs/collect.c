@@ -17,6 +17,7 @@
 */
 
 #include "common/gdk_event_utils.h"
+#include "gui/studio_private.h"
 
 #include "libs/collect.h"
 #include "bauhaus/bauhaus.h"
@@ -35,6 +36,7 @@
 #include "dtgtk/thumbtable.h"
 #include "gui/accelerators.h"
 #include "gui/gtk.h"
+#include "gui/studio_files.h"
 #include "gui/preferences_dialogs.h"
 #include "libs/lib.h"
 #include "libs/lib_api.h"
@@ -467,25 +469,25 @@ static void _view_popup_menu_onSearchFilmroll(GSimpleAction *action,
   gtk_tree_model_iter_parent(model, &iter, &child);
   gtk_tree_model_get(model, &child, DT_LIB_COLLECT_COL_PATH, &tree_path, -1);
 
-  GtkFileChooserNative *filechooser = gtk_file_chooser_native_new
+  dt_studio_file_t *filechooser = dt_studio_file_new
     (_("update path to files"),
      GTK_WINDOW(win), GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER,
      _("_open"), _("_cancel"));
 
   if(tree_path != NULL)
-    gtk_file_chooser_set_current_folder(GTK_FILE_CHOOSER(filechooser), tree_path);
+    dt_studio_file_set_folder(filechooser, tree_path);
   else
     goto error;
 
   // run the dialog
-  if(gtk_native_dialog_run(GTK_NATIVE_DIALOG(filechooser)) == GTK_RESPONSE_ACCEPT)
+  if(dt_studio_file_run(filechooser) == GTK_RESPONSE_ACCEPT)
   {
     gint id = -1;
     sqlite3_stmt *stmt;
     gchar *query = NULL;
 
     gchar *uri = NULL;
-    uri = gtk_file_chooser_get_uri(GTK_FILE_CHOOSER(filechooser));
+    uri = dt_studio_file_get_uri(filechooser);
     new_path = g_filename_from_uri(uri, NULL, NULL);
     g_free(uri);
     if(new_path)
@@ -4369,7 +4371,7 @@ void gui_init(dt_lib_module_t *self)
     dt_gui_box_add(self->widget, d->rule[i].hbox);
   }
 
-  GtkTreeView *view = GTK_TREE_VIEW(gtk_tree_view_new());
+  GtkTreeView *view = GTK_TREE_VIEW(dt_studio_tree_new());
   d->view_rule = -1;
   d->view = view;
   gtk_tree_view_set_headers_visible(view, FALSE);

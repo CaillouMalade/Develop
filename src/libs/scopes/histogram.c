@@ -162,6 +162,18 @@ static void _hist_draw(const dt_scopes_mode_t *const self,
   cairo_restore(cr);
 }
 
+const uint32_t *dt_scopes_hist_bins(const dt_scopes_mode_t *const self,
+                                    int *count,
+                                    uint32_t *peak,
+                                    gboolean *linear)
+{
+  const dt_scopes_hist_t *const d = self->data;
+  *count = HISTOGRAM_BINS;
+  *peak = d->histogram_max;
+  *linear = d->scale == DT_HIST_SCALE_LINEAR;
+  return d->histogram;
+}
+
 static void _hist_clear(dt_scopes_mode_t *const self)
 {
   dt_scopes_hist_t *d = self->data;

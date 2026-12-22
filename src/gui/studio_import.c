@@ -19,7 +19,7 @@ typedef struct dt_import_grid_t
   GtkTreeView *files;
   GtkWidget *area, *scroll;
   GtkAdjustment *offset;
-  GtkRange *size;
+  GtkWidget *size;
   GHashTable *tiles;
   int path_col, name_col, exists_col;
   int columns, cell, row, count, primary, anchor, pressed;
@@ -203,10 +203,11 @@ static gboolean _tile(dt_import_grid_t *g, cairo_t *cr, PangoLayout *layout,
 
 static gboolean _draw(GtkWidget *widget, cairo_t *cr, dt_import_grid_t *g)
 {
+  dt_studio_painted(widget, "ds-canvas");
   const int w = gtk_widget_get_allocated_width(widget), h = gtk_widget_get_allocated_height(widget);
   GtkTreeModel *model = gtk_tree_view_get_model(g->files);
   const int count = model ? gtk_tree_model_iter_n_children(model, NULL) : 0;
-  const int size = DT_PIXEL_APPLY_DPI(gtk_range_get_value(g->size));
+  const int size = DT_PIXEL_APPLY_DPI(dt_studio_range_get(g->size));
   g->columns = MAX(1, w / MAX(1, size));
   g->cell = w / g->columns;
   g->row = g->cell * 2 / 3 + DT_PIXEL_APPLY_DPI(34);
@@ -331,7 +332,7 @@ static void _scroll(GtkEventControllerScroll *controller, double dx, double dy, 
   gtk_adjustment_set_value(g->offset, gtk_adjustment_get_value(g->offset) + step * dy);
 }
 
-GtkWidget *dt_studio_import_grid(GtkTreeView *files, GtkRange *size, const int path_col,
+GtkWidget *dt_studio_import_grid(GtkTreeView *files, GtkWidget *size, const int path_col,
                                  const int name_col, const int exists_col)
 {
   dt_import_grid_t *g = g_new0(dt_import_grid_t, 1);

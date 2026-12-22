@@ -23,6 +23,8 @@
 #include "dtgtk/stylemenu.h"
 #include "gui/accelerators.h"
 #include "gui/gtk.h"
+#include "gui/studio.h"
+#include "gui/studio_private.h"
 #include "gui/styles.h"
 #include <glib-2.0/gio/gmenu.h>
 #include <glib-2.0/gio/gmenumodel.h>
@@ -132,9 +134,12 @@ static void _build_style_submenus(GMenu *menu,
     // store all the menu_data allocs to free them on menu close
     _menu_data_list = g_list_prepend(_menu_data_list, menu_data);
 
-    gchar *label_unm = dt_str_unmnemonic(split0[0] ? split0 : _("none"));
+    // Studio capitalizes the empty choice as its export panel shows it
+    gchar *none = dt_studio_active() ? dt_studio_title(_("none")) : g_strdup(_("none"));
+    gchar *label_unm = dt_str_unmnemonic(split0[0] ? split0 : none);
     GMenuItem *mi = g_menu_item_new(label_unm, NULL);
     g_free(label_unm);
+    g_free(none);
     g_menu_item_set_action_and_target_value(mi,
                                             "styles.activate",
                                             g_variant_new("t", (guintptr)menu_data));

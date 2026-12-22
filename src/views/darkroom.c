@@ -59,7 +59,7 @@
 #include "gui/guides.h"
 #include "gui/presenter.h"
 #include "gui/presets.h"
-#include "gui/studio.h"
+#include "gui/studio_private.h"
 #include "gui/styles.h"
 #include "imageio/imageio_common.h"
 #include "imageio/imageio_module.h"
@@ -576,6 +576,8 @@ static inline gboolean _full_request(dt_develop_t *dev)
   return
         dev->full.pipe->status == DT_DEV_PIXELPIPE_DIRTY
      || dev->full.pipe->status == DT_DEV_PIXELPIPE_INVALID
+     // release can land between publication and the worker marking a draft valid
+     || g_atomic_int_get(&dev->full.pipe->adjusting) == DT_DEV_ADJUSTMENT_FINAL
      || dev->full.pipe->input_timestamp < dev->preview_pipe->input_timestamp
      || _pipe_outdated(dev->full.pipe);
 }
@@ -596,7 +598,7 @@ static inline gboolean _preview2_request(dt_develop_t *dev)
        || dev->preview2.pipe->status == DT_DEV_PIXELPIPE_INVALID
        || dev->full.pipe->input_timestamp > dev->preview2.pipe->input_timestamp
        || _pipe_outdated(dev->preview2.pipe))
-     && dev->gui_attached
+     && dev->gui_attached && dev->second_wnd
      && dev->preview2.widget
      && GTK_IS_WIDGET(dev->preview2.widget);
 }
@@ -3631,7 +3633,7 @@ void gui_init(dt_view_t *self)
     dt_bauhaus_combobox_set_entries_ellipsis(softproof_profile, PANGO_ELLIPSIZE_MIDDLE);
     dt_bauhaus_combobox_set_entries_ellipsis(histogram_profile, PANGO_ELLIPSIZE_MIDDLE);
 
-    GtkWidget *display2_color_assessment = gtk_check_button_new_with_label(_("second preview window color assessment"));
+    GtkWidget *display2_color_assessment = dt_studio_check_new(_("second preview window color assessment"));
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(display2_color_assessment),
                                  dev->preview2.color_assessment);
     ac = dt_action_define(DT_ACTION(self), NULL, N_("color assessment second preview"),
@@ -5276,6 +5278,7 @@ static gboolean _second_window_draw_callback(GtkWidget *widget,
                                              cairo_t *cr,
                                              dt_develop_t *dev)
 {
+  dt_studio_painted(widget, "ds-canvas");
   cairo_t *pcr = dt_presenter_begin(widget, cr);
   _second_window_draw(widget, pcr, dev);
   dt_presenter_end(widget, pcr);
@@ -5783,6 +5786,7 @@ static void _darkroom_ui_second_window_cleanup(dt_develop_t *dev)
   dev->second_wnd = NULL;
   dev->preview2.widget = NULL;
   dev->preview2.pin_button = NULL;
+  if(!dev->gui_leaving) dt_studio_refresh();
 }
 
 static gboolean _second_window_delete_callback(GtkWidget *widget,
@@ -5834,6 +5838,7 @@ static void _second_window_dnd_received(GtkWidget *widget,
 
 static void _darkroom_display_second_window(dt_develop_t *dev)
 {
+  dt_studio_loupe_release();
   // Wait for any pending jobs and reset shutdown flag
   if(dev->preview2.pipe)
   {
@@ -5853,8 +5858,7 @@ static void _darkroom_display_second_window(dt_develop_t *dev)
 
     _second_window_configure_ppd_dpi(dev);
 
-    gtk_window_set_icon_name(GTK_WINDOW(dev->second_wnd), "darktable");
-    gtk_window_set_title(GTK_WINDOW(dev->second_wnd), _("darktable - darkroom preview"));
+    gtk_window_set_title(GTK_WINDOW(dev->second_wnd), _("Develop - second viewer"));
 
 #ifndef GDK_WINDOWING_QUARTZ
     // On macOS, transient_for is implemented via [NSWindow addChildWindow:ordered:],
@@ -5917,6 +5921,7 @@ static void _darkroom_display_second_window(dt_develop_t *dev)
 
   // Show all widgets in the window
   gtk_widget_show_all(dev->second_wnd);
+  dt_studio_refresh();
 
 #ifdef GDK_WINDOWING_QUARTZ
   // keep_above must be set after the window is realized (i.e. after show_all),

@@ -32,6 +32,8 @@
 #include "dtgtk/togglebutton.h"
 #include "gui/accelerators.h"
 #include "gui/drag_and_drop.h"
+#include "gui/studio_private.h"
+#include "common/collection.h"
 #include "gui/gtk.h"
 #include "iop/iop_api.h"
 
@@ -1158,71 +1160,35 @@ static gboolean _draw_thumb(GtkWidget *area,
   const dt_iop_overlay_gui_data_t *g = self->gui_data;
   const dt_iop_overlay_params_t *p = self->params;
 
-  GtkAllocation allocation;
-  gtk_widget_get_allocation(area, &allocation);
-  const int width = allocation.width;
-  const int height = allocation.height;
-
+  dt_studio_painted(area, "ds-graph");
+  const double unit = DT_PIXEL_APPLY_DPI(1.);
+  const int width = gtk_widget_get_allocated_width(area);
+  const int height = gtk_widget_get_allocated_height(area);
+  const gboolean active = g->drop_inside || gtk_widget_has_visible_focus(area);
+  cairo_set_source_rgb(crf, 35/255., 35/255., 35/255.);
+  cairo_paint(crf);
+  cairo_surface_t *surf = NULL;
   if(dt_is_valid_imgid(p->imgid))
+    dt_view_image_get_surface(p->imgid, width, height, &surf, TRUE);
+  if(surf)
   {
-    cairo_surface_t *surf = NULL;
-    const dt_view_surface_value_t res =
-      dt_view_image_get_surface(p->imgid, width, height, &surf, TRUE);
-
-    if(res == DT_VIEW_SURFACE_OK)
-    {
-      // compute dx/dy to center thumb on the area
-      const int img_width = cairo_image_surface_get_width(surf);
-      const int img_height = cairo_image_surface_get_height(surf);
-
-      int dx = 0;
-      int dy = 0;
-
-      if(img_width > img_height)
-        dy = (height - img_height) / 2;
-      else
-        dx = (width - img_width) / 2;
-
-      dt_gui_gtk_set_source_rgb(crf, DT_GUI_COLOR_THUMBNAIL_BG);
-      cairo_paint(crf);
-      cairo_set_source_surface(crf, surf, dx, dy);
-      cairo_paint(crf);
-    }
+    cairo_set_source_surface(crf, surf, (width - cairo_image_surface_get_width(surf)) / 2.,
+                             (height - cairo_image_surface_get_height(surf)) / 2.);
+    cairo_paint(crf);
+    cairo_surface_destroy(surf);
   }
   else
   {
-    dt_gui_gtk_set_source_rgb(crf, DT_GUI_COLOR_BG);
-    cairo_set_line_width(crf, 3.0);
-    cairo_rectangle(crf, 0.0, 0.0, width, height);
-    if(g->drop_inside)
-    {
-      cairo_fill(crf);
-    }
-    cairo_move_to(crf, 0.0, 0.0);
-    cairo_line_to(crf, width, height);
-    cairo_move_to(crf, 0.0, height);
-    cairo_line_to(crf, width, 0.0);
-    cairo_stroke(crf);
-
-    PangoFontDescription *desc = dt_gui_get_font();
-    pango_font_description_set_weight(desc, PANGO_WEIGHT_BOLD);
-    pango_font_description_set_absolute_size(desc, DT_PIXEL_APPLY_DPI(12) * PANGO_SCALE);
-    PangoLayout *layout = pango_cairo_create_layout(crf);
-    pango_layout_set_font_description(layout, desc);
-    // TRANSLATORS: This text must be very narrow, check in the GUI that it is not truncated
-    pango_layout_set_text(layout, _("drop\nimage\nfrom filmstrip\nhere"), -1);
-
-    PangoRectangle ink;
-    pango_layout_get_pixel_extents(layout, &ink, NULL);
-
-    dt_gui_gtk_set_source_rgb(crf, DT_GUI_COLOR_LIGHTTABLE_FONT);
-    cairo_move_to(crf,
-                  (width - ink.width) / 2.0,
-                  (height - ink.height) / 2.0);
-    pango_cairo_show_layout(crf, layout);
-    pango_font_description_free(desc);
-    g_object_unref(layout);
+    cairo_set_source_rgb(crf, .77, .77, .77);
+    dt_studio_mark_icon(crf, DS_STACK, (width - 24*unit)/2, height/2 - 25*unit, 24*unit, 24*unit, 0);
+    dt_studio_control_text(area, crf, _("choose or drop image"), 3*unit, height/2. + 14*unit,
+                           width - 6*unit, PANGO_ALIGN_CENTER);
   }
+  if(active) cairo_set_source_rgb(crf, 240/255., 144/255., 58/255.);
+  else cairo_set_source_rgb(crf, .35, .35, .35);
+  cairo_set_line_width(crf, unit);
+  cairo_rectangle(crf, unit/2., unit/2., width - unit, height - unit);
+  cairo_stroke(crf);
   return FALSE;
 }
 
@@ -1478,68 +1444,125 @@ static void _signal_module_moved(gpointer instance, dt_iop_module_t *self)
   dt_dev_reprocess_all(self->dev);
 }
 
-static void _drag_and_drop_received(GtkWidget *widget,
-                                    GdkDragContext *context,
-                                    gint x,
-                                    gint y,
-                                    const GtkSelectionData *selection_data,
-                                    const guint target_type,
-                                    const guint time,
-                                    dt_iop_module_t *self)
+static gboolean _apply_source(dt_iop_module_t *self, const dt_imgid_t id)
 {
   const dt_iop_overlay_gui_data_t *g = self->gui_data;
   dt_iop_overlay_params_t *p = self->params;
-
-  gboolean success = FALSE;
-  if(selection_data != NULL && target_type == DND_TARGET_IMGID)
+  const dt_imgid_t target = self->dev->image_storage.id;
+  if(!dt_is_valid_imgid(id) || !dt_is_valid_imgid(target) || self->dev->requested_id != target)
+    return FALSE;
+  if(id == target || dt_overlay_used_by(id, target))
   {
-    const int imgs_nb = gtk_selection_data_get_length(selection_data) / sizeof(dt_imgid_t);
-    if(imgs_nb)
-    {
-      const int index  = self->multi_priority;
-      const dt_imgid_t *imgs = (dt_imgid_t *)gtk_selection_data_get_data(selection_data);
-
-      const dt_imgid_t imgid_intended_overlay = imgs[0];
-      const dt_imgid_t imgid_target_image = self->dev->image_storage.id;
-
-      // check for cross-references, that is this imgid_intended_overlay should not be using
-      // the current image as overlay.
-
-      if(dt_overlay_used_by(imgid_intended_overlay, imgid_target_image))
-      {
-        dt_control_log
-          (_("cannot use image %d as an overlay"
-             " as it is using the current image as an overlay, directly or indirectly"),
-           imgid_intended_overlay);
-      }
-      else
-      {
-        // remove previous overlay if valid
-        if(dt_is_valid_imgid(p->imgid))
-          dt_overlay_remove(imgid_target_image, p->imgid);
-
-        // and record the new one
-        p->imgid         = imgid_intended_overlay;
-        _clear_cache_entry(self, index);
-
-        dt_overlay_record(imgid_target_image, imgid_intended_overlay);
-
-        // zero-fill so trailing bytes of any previous image path do not bleed
-        // into piece->hash (params are hashed by full buffer length)
-        memset(p->filename, 0, sizeof(p->filename));
-        dt_image_full_path(imgid_intended_overlay, p->filename, sizeof(p->filename), NULL);
-
-        dt_dev_add_history_item(darktable.develop, self, TRUE);
-
-        dt_control_queue_redraw_center();
-
-        gtk_widget_queue_draw(GTK_WIDGET(g->area));
-
-        success = TRUE;
-      }
-    }
+    dt_control_log(_("cannot use an image as its own source, directly or indirectly"));
+    return FALSE;
   }
-  gtk_drag_finish(context, success, FALSE, time);
+  if(id == p->imgid) return TRUE;
+
+  if(dt_is_valid_imgid(p->imgid)) dt_overlay_remove(target, p->imgid);
+  p->imgid = id;
+  _clear_cache_entry(self, self->multi_priority);
+  dt_overlay_record(target, id);
+  // The cache key includes all bytes of the path, even after the terminator.
+  memset(p->filename, 0, sizeof(p->filename));
+  dt_image_full_path(id, p->filename, sizeof(p->filename), NULL);
+  dt_dev_add_history_item(self->dev, self, TRUE);
+  dt_control_queue_redraw_center();
+  gtk_widget_queue_draw(GTK_WIDGET(g->area));
+  return TRUE;
+}
+
+static void _drag_and_drop_received(GtkWidget *widget, GdkDragContext *context, gint x, gint y,
+                                    const GtkSelectionData *selection, guint type, guint time,
+                                    dt_iop_module_t *self)
+{
+  dt_imgid_t id = NO_IMGID;
+  if(selection && type == DND_TARGET_IMGID && gtk_selection_data_get_length(selection) >= (int)sizeof(id))
+    memcpy(&id, gtk_selection_data_get_data(selection), sizeof(id));
+  gtk_drag_finish(context, _apply_source(self, id), FALSE, time);
+}
+
+enum { SOURCE_PAGE = 96 };
+typedef struct dt_source_page_t
+{
+  dt_iop_module_t *module;
+  dt_imgid_t target, ids[SOURCE_PAGE + 2];
+  int offset, count, previous, next;
+} dt_source_page_t;
+
+static void _source_menu(dt_iop_module_t *self, int offset);
+
+static void _choose_source(GtkWidget *owner, int i, const char *text)
+{
+  const dt_source_page_t *page = g_object_get_data(G_OBJECT(owner), "source-images");
+  if(!page || i < 0 || i >= page->count || page->target != page->module->dev->image_storage.id)
+    return;
+  if(i == page->previous) _source_menu(page->module, page->offset - SOURCE_PAGE);
+  else if(i == page->next) _source_menu(page->module, page->offset + SOURCE_PAGE);
+  else _apply_source(page->module, page->ids[i]);
+}
+
+static void _source_menu(dt_iop_module_t *self, int offset)
+{
+  const dt_iop_overlay_gui_data_t *g = self->gui_data;
+  const dt_iop_overlay_params_t *p = self->params;
+  GtkWidget *owner = GTK_WIDGET(g->area);
+  GList *ids = dt_studio_active() ? dt_studio_browser_order(dt_studio_instance())
+                                 : dt_collection_get_all(darktable.collection, -1);
+  ids = g_list_remove(ids, GINT_TO_POINTER(self->dev->image_storage.id));
+  if(!ids)
+  {
+    dt_control_log(_("choose a collection with another image to use as a source"));
+    return;
+  }
+
+  // Keep the picker bounded even when browsing a whole library. A selection
+  // identifies the image by ID, independent of any intervening sort or filter.
+  dt_source_page_t *page = g_new0(dt_source_page_t, 1);
+  page->module = self;
+  page->target = self->dev->image_storage.id;
+  GList *it = g_list_nth(ids, MAX(0, offset));
+  page->offset = it ? MAX(0, offset) : 0;
+  if(!it) it = ids;
+  page->previous = page->next = -1;
+  gchar *labels[SOURCE_PAGE + 2] = { 0 };
+  if(page->offset)
+  {
+    page->previous = page->count;
+    labels[page->count++] = g_strdup(_("previous images"));
+  }
+  int selected = -1;
+  for(int j = 0; j < SOURCE_PAGE && it; j++, it = it->next)
+  {
+    const dt_imgid_t id = GPOINTER_TO_INT(it->data);
+    if(id == p->imgid) selected = page->count;
+    gchar *name = dt_image_get_filename(id);
+    page->ids[page->count] = id;
+    labels[page->count++] = g_strdup_printf("%s  #%d", name ? name : "", id);
+    g_free(name);
+  }
+  if(it)
+  {
+    page->next = page->count;
+    labels[page->count++] = g_strdup(_("next images"));
+  }
+  g_list_free(ids);
+  g_object_set_data_full(G_OBJECT(owner), "source-images", page, g_free);
+  dt_studio_choices(owner, _("source image"), (const char **)labels, NULL, page->count, selected,
+                    NULL, _choose_source);
+  for(int j = 0; j < page->count; j++) g_free(labels[j]);
+}
+
+static void _source_press(GtkGestureSingle *gesture, int n, double x, double y, dt_iop_module_t *self)
+{
+  if(n == 1 && dt_gui_current_button(gesture) == GDK_BUTTON_PRIMARY) _source_menu(self, 0);
+}
+
+static gboolean _source_key(GtkEventControllerKey *controller, guint key, guint code,
+                            GdkModifierType state, dt_iop_module_t *self)
+{
+  if(key != GDK_KEY_space && key != GDK_KEY_Return && key != GDK_KEY_KP_Enter) return FALSE;
+  _source_menu(self, 0);
+  return TRUE;
 }
 
 static gboolean _on_drag_motion(GtkWidget *widget,
@@ -1579,18 +1602,19 @@ void gui_init(dt_iop_module_t *self)
 
   g->area = GTK_DRAWING_AREA(dtgtk_drawing_area_new_with_height(0));
   g_signal_connect(G_OBJECT(g->area), "draw", G_CALLBACK(_draw_thumb), self);
-  gtk_widget_set_size_request(GTK_WIDGET(g->area), 150, 150);
+  GtkWidget *source = GTK_WIDGET(g->area);
+  dt_gui_add_class(source, "ds-graph");
+  gtk_widget_set_name(source, "studio-overlay-source");
+  gtk_widget_set_can_focus(source, TRUE);
+  atk_object_set_name(gtk_widget_get_accessible(source), _("choose source image"));
+  atk_object_set_role(gtk_widget_get_accessible(source), ATK_ROLE_PUSH_BUTTON);
+  dt_gui_connect_click(source, _source_press, NULL, self);
+  dt_gui_connect_key(source, _source_key, self);
+  gtk_widget_set_size_request(source, DT_PIXEL_APPLY_DPI(146), DT_PIXEL_APPLY_DPI(132));
   gtk_grid_attach(grid, GTK_WIDGET(g->area), 0, line++, 1, 2);
 
-  gtk_widget_grab_focus(GTK_WIDGET(g->area));
-
-  gtk_drag_dest_set
-    (GTK_WIDGET(g->area),  /* widget that will accept a drop */
-     GTK_DEST_DEFAULT_ALL, /* default actions for dest on DnD */
-     target_list_all,      /* lists of target to support */
-     n_targets_all,        /* size of list */
-     GDK_ACTION_MOVE       /* what to do with data after dropped */
-     );
+  gtk_drag_dest_set(source, GTK_DEST_DEFAULT_ALL, target_list_internal, n_targets_internal,
+                    GDK_ACTION_MOVE | GDK_ACTION_COPY);
 
   g_signal_connect(GTK_WIDGET(g->area),
                    "drag-data-received", G_CALLBACK(_drag_and_drop_received), self);

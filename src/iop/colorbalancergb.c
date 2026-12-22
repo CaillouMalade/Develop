@@ -31,6 +31,7 @@
 #include "develop/imageop_gui.h"
 #include "dtgtk/drawingarea.h"
 #include "dtgtk/gradientslider.h"
+#include "gui/studio_private.h"
 #include "gui/accelerators.h"
 #include "gui/draw.h"
 #include "gui/gtk.h"
@@ -1405,6 +1406,9 @@ static void paint_hue_sliders(const dt_iop_order_iccprofile_info_t *output_profi
                               const dt_colormatrix_t output_matrix_LMS_to_RGB,
                               const dt_iop_colorbalancergb_gui_data_t *const g)
 {
+  // the Studio wheels and the native hue sliders share the display profile and hue convention
+  float *hues = g_new(float, DT_BAUHAUS_SLIDER_MAX_STOPS * 3);
+  g_object_set_data_full(G_OBJECT(g->global_H), "studio-hues", hues, g_free);
   for(int i = 0; i < DT_BAUHAUS_SLIDER_MAX_STOPS; i++)
   {
     const float stop = ((float)i / (float)(DT_BAUHAUS_SLIDER_MAX_STOPS - 1));
@@ -1412,6 +1416,7 @@ static void paint_hue_sliders(const dt_iop_order_iccprofile_info_t *output_profi
     const float max_chroma = Ych_max_chroma_without_negatives(output_matrix_LMS_to_RGB, cosf(h), sinf(h));
     dt_aligned_pixel_t RGB;
     _YchToRGB(&RGB, MIN(0.2f, max_chroma), h, output_profile, output_matrix_LMS_to_RGB);
+    memcpy(hues + i * 3, RGB, 3 * sizeof(float));
     dt_bauhaus_slider_set_stop(g->global_H, stop, RGB[0], RGB[1], RGB[2]);
     dt_bauhaus_slider_set_stop(g->shadows_H, stop, RGB[0], RGB[1], RGB[2]);
     dt_bauhaus_slider_set_stop(g->highlights_H, stop, RGB[0], RGB[1], RGB[2]);
@@ -1478,6 +1483,7 @@ static void mask_callback(GtkWidget *togglebutton, dt_iop_module_t *self)
 
 static gboolean dt_iop_tonecurve_draw(GtkWidget *widget, cairo_t *crf, const dt_iop_module_t *self)
 {
+  dt_studio_painted(widget, "ds-graph");
   const dt_iop_colorbalancergb_params_t *p = self->params;
   const float shadows_weight = 2.f + p->shadows_weight * 2.f;
   const float highlights_weight = 2.f + p->highlights_weight * 2.f;
@@ -1597,7 +1603,7 @@ static gboolean dt_iop_tonecurve_draw(GtkWidget *widget, cairo_t *crf, const dt_
   }
 
   const GdkRGBA fg_color = darktable.bauhaus->graph_fg;
-  cairo_set_line_width(cr, DT_PIXEL_APPLY_DPI(2.));
+  cairo_set_line_width(cr, DT_PIXEL_APPLY_DPI(1.5));
 
   for(size_t c = 0; c < 3; c++)
   {
@@ -2011,6 +2017,7 @@ void gui_init(dt_iop_module_t *self)
   g->area = GTK_DRAWING_AREA(dt_ui_resize_wrap(NULL,
                                                0,
                                                "plugins/darkroom/colorbalancergb/graphheight"));
+  dt_gui_add_class(GTK_WIDGET(g->area), "ds-graph");
   g_object_set_data(G_OBJECT(g->area), "iop-instance", self);
   dt_action_define_iop(self, NULL, N_("graph"), GTK_WIDGET(g->area), NULL);
   g_signal_connect(G_OBJECT(g->area), "draw", G_CALLBACK(dt_iop_tonecurve_draw), self);
@@ -2070,12 +2077,12 @@ void gui_init(dt_iop_module_t *self)
 
   dt_gui_box_add(self->widget, dt_ui_section_label_new(C_("section", "mask preview settings")));
 
-  g->checker_color_1_picker = gtk_color_button_new();
+  g->checker_color_1_picker = dt_studio_swatch_new(NULL);
   gtk_color_chooser_set_use_alpha(GTK_COLOR_CHOOSER(g->checker_color_1_picker), FALSE);
   gtk_color_button_set_title(GTK_COLOR_BUTTON(g->checker_color_1_picker), _("select color of the checkerboard from a swatch"));
   g_signal_connect(G_OBJECT(g->checker_color_1_picker), "color-set", G_CALLBACK(checker_1_picker_callback), self);
 
-  g->checker_color_2_picker = gtk_color_button_new();
+  g->checker_color_2_picker = dt_studio_swatch_new(NULL);
   gtk_color_chooser_set_use_alpha(GTK_COLOR_CHOOSER(g->checker_color_2_picker), FALSE);
   gtk_color_button_set_title(GTK_COLOR_BUTTON(g->checker_color_2_picker), _("select color of the checkerboard from a swatch"));
   g_signal_connect(G_OBJECT(g->checker_color_2_picker), "color-set", G_CALLBACK(checker_2_picker_callback), self);

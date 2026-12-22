@@ -26,9 +26,11 @@
 #include "control/conf.h"
 #include "control/control.h"
 #include "dtgtk/button.h"
+#include "gui/studio_private.h"
 #include "gui/preferences_dialogs.h"
 #include "gui/accelerators.h"
 #include "gui/gtk.h"
+#include "gui/studio_files.h"
 #include "gui/drag_and_drop.h"
 #include "libs/lib.h"
 #include "libs/lib_api.h"
@@ -1933,13 +1935,13 @@ static void _pop_menu_dictionary_create_tag(GSimpleAction *action,
   GtkTextBuffer *buffer = NULL;
 
   text = g_strdup_printf(_("add to: \"%s\" "), path);
-  parent = gtk_check_button_new_with_label(text);
+  parent = dt_studio_check_new(text);
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(parent), TRUE);
   g_free(text);
 
-  category = gtk_check_button_new_with_label(_("category"));
+  category = dt_studio_check_new(_("category"));
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(category), FALSE);
-  private = gtk_check_button_new_with_label(_("private"));
+  private = dt_studio_check_new(_("private"));
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(private), FALSE);
 
   GtkWidget *synonyms = gtk_text_view_new();
@@ -2087,9 +2089,9 @@ static void _pop_menu_dictionary_edit_tag(GSimpleAction *action,
   if(tagid)
   {
     flags = dt_tag_get_flags(tagid);
-    category = gtk_check_button_new_with_label(_("category"));
+    category = dt_studio_check_new(_("category"));
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(category), flags & DT_TF_CATEGORY);
-    private = gtk_check_button_new_with_label(_("private"));
+    private = dt_studio_check_new(_("private"));
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(private), flags & DT_TF_PRIVATE);
 
     GtkWidget *synonyms = gtk_text_view_new();
@@ -2907,18 +2909,18 @@ static void _import_button_clicked(GtkButton *button,
   }
 
   GtkWidget *win = dt_ui_main_window(darktable.gui->ui);
-  GtkFileChooserNative *filechooser = gtk_file_chooser_native_new
+  dt_studio_file_t *filechooser = dt_studio_file_new
     (_("select a keyword file"),
      GTK_WINDOW(win),
      GTK_FILE_CHOOSER_ACTION_OPEN,
      _("_import"), _("_cancel"));
 
-  gtk_file_chooser_set_current_folder(GTK_FILE_CHOOSER(filechooser), last_dirname);
-  gtk_file_chooser_set_select_multiple(GTK_FILE_CHOOSER(filechooser), FALSE);
+  dt_studio_file_set_folder(filechooser, last_dirname);
+  dt_studio_file_multiple(filechooser, FALSE);
 
-  if(gtk_native_dialog_run(GTK_NATIVE_DIALOG(filechooser)) == GTK_RESPONSE_ACCEPT)
+  if(dt_studio_file_run(filechooser) == GTK_RESPONSE_ACCEPT)
   {
-    char *filename = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(filechooser));
+    char *filename = dt_studio_file_get_filename(filechooser);
     char *dirname = g_path_get_dirname(filename);
     dt_conf_set_string("plugins/lighttable/tagging/last_import_export_location", dirname);
     ssize_t count = dt_tag_import(filename);
@@ -2949,19 +2951,18 @@ static void _export_button_clicked(GtkButton *button,
   }
 
   GtkWidget *win = dt_ui_main_window(darktable.gui->ui);
-  GtkFileChooserNative *filechooser = gtk_file_chooser_native_new
+  dt_studio_file_t *filechooser = dt_studio_file_new
     (_("select file to export to"),
      GTK_WINDOW(win),
      GTK_FILE_CHOOSER_ACTION_SAVE,
      _("_export"), _("_cancel"));
 
-  gtk_file_chooser_set_do_overwrite_confirmation(GTK_FILE_CHOOSER(filechooser), TRUE);
-  gtk_file_chooser_set_current_folder(GTK_FILE_CHOOSER(filechooser), last_dirname);
-  gtk_file_chooser_set_current_name(GTK_FILE_CHOOSER(filechooser), export_filename);
+  dt_studio_file_set_folder(filechooser, last_dirname);
+  dt_studio_file_set_name(filechooser, export_filename);
 
-  if(gtk_native_dialog_run(GTK_NATIVE_DIALOG(filechooser)) == GTK_RESPONSE_ACCEPT)
+  if(dt_studio_file_run(filechooser) == GTK_RESPONSE_ACCEPT)
   {
-    char *filename = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(filechooser));
+    char *filename = dt_studio_file_get_filename(filechooser);
     char *dirname = g_path_get_dirname(filename);
     dt_conf_set_string("plugins/lighttable/tagging/last_import_export_location", dirname);
     const ssize_t count = dt_tag_export(filename);
@@ -3242,7 +3243,8 @@ static gboolean _completion_match_func(GtkEntryCompletion *completion,
   }
 
   const gint cur_pos = gtk_editable_get_position(e);
-  const gboolean onLastTag = (g_strstr_len(&key[cur_pos], -1, ",") == NULL);
+  const char *tail = g_utf8_offset_to_pointer(gtk_entry_get_text(GTK_ENTRY(e)), cur_pos);
+  const gboolean onLastTag = strchr(tail, ',') == NULL;
   if(!onLastTag)
   {
     return FALSE;
@@ -3557,7 +3559,7 @@ void gui_init(dt_lib_module_t *self)
   box = GTK_BOX(gtk_box_new(GTK_ORIENTATION_VERTICAL, 0));
 
   gtk_box_pack_start(GTK_BOX(self->widget), GTK_WIDGET(box), TRUE, TRUE, 0);
-  view = GTK_TREE_VIEW(gtk_tree_view_new());
+  view = GTK_TREE_VIEW(dt_studio_tree_new());
   w = dt_ui_resize_wrap(GTK_WIDGET(view), 200,
                         "plugins/lighttable/tagging/heightattachedwindow");
   gtk_box_pack_start(box, w, TRUE, TRUE, 0);
@@ -3584,7 +3586,7 @@ void gui_init(dt_lib_module_t *self)
 
   col = gtk_tree_view_column_new();
   gtk_tree_view_append_column(view, col);
-  renderer = gtk_cell_renderer_toggle_new();
+  renderer = dt_studio_check_cell_new();
   gtk_tree_view_column_pack_start(col, renderer, TRUE);
   gtk_tree_view_column_set_cell_data_func(col, renderer, _tree_select_show, NULL, NULL);
   g_object_set(renderer, "indicator-size", 8, NULL);  // too big by default
@@ -3685,7 +3687,7 @@ void gui_init(dt_lib_module_t *self)
   d->clear_button = button;
 
   // dictionary_view tree view
-  view = GTK_TREE_VIEW(gtk_tree_view_new());
+  view = GTK_TREE_VIEW(dt_studio_tree_new());
   w = dt_ui_resize_wrap(GTK_WIDGET(view), 200,
                         "plugins/lighttable/tagging/heightdictionarywindow");
   gtk_box_pack_start(box, w, TRUE, TRUE, 0);
@@ -3723,7 +3725,7 @@ void gui_init(dt_lib_module_t *self)
 
   col = gtk_tree_view_column_new();
   gtk_tree_view_append_column(view, col);
-  renderer = gtk_cell_renderer_toggle_new();
+  renderer = dt_studio_check_cell_new();
   gtk_tree_view_column_pack_start(col, renderer, TRUE);
   gtk_cell_renderer_toggle_set_activatable(GTK_CELL_RENDERER_TOGGLE(renderer), TRUE);
   gtk_tree_view_column_set_cell_data_func(col, renderer, _tree_select_show, NULL, NULL);
@@ -3966,8 +3968,7 @@ static void _lib_tagging_tag_show(dt_action_t *action)
   gtk_entry_completion_set_popup_set_width(completion, FALSE);
   g_signal_connect(G_OBJECT(completion), "match-selected",
                    G_CALLBACK(_match_selected_func), self);
-  gtk_entry_completion_set_match_func(completion, _completion_match_func, NULL, NULL);
-  gtk_entry_set_completion(GTK_ENTRY(entry), completion);
+  dt_studio_suggestions(GTK_ENTRY(entry), completion, _completion_match_func);
   // the entry now holds its own reference to the completion; drop ours so
   // the completion (and the reference it keeps on the current dictionary
   // filter) is released when the floating entry is destroyed. Leaking it

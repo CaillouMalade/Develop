@@ -23,6 +23,7 @@
 #include "develop/develop.h"
 #include "gui/accelerators.h"
 #include "gui/gtk.h"
+#include "gui/studio_private.h"
 #include "dtgtk/button.h"
 #include "libs/lib.h"
 #include "libs/lib_api.h"
@@ -116,22 +117,14 @@ static void _show_controls(GtkWidget *button, GtkWidget *fields)
 {
   GtkWidget *viewport = gtk_widget_get_parent(fields);
   if(!GTK_IS_VIEWPORT(viewport) || !gtk_widget_get_mapped(button)) return;
-  GtkWidget *popover = g_object_get_data(G_OBJECT(button), "filter-controls");
-  if(!popover)
-  {
-    popover = gtk_popover_new(button);
-    gtk_popover_set_position(GTK_POPOVER(popover), GTK_POS_BOTTOM);
-    g_signal_connect_object(popover, "closed", G_CALLBACK(_restore_controls), viewport, 0);
-    g_object_set_data(G_OBJECT(button), "filter-controls", popover);
-  }
-  // the filtering module owns the live controls and their shortcut targets.
-  // Move them together so a narrow window never needs duplicate filter state
+  // reuse the live filters and their shortcut targets, but not the empty
+  // popover which can retain its collapsed size after they move back
   g_object_ref(fields);
   gtk_container_remove(GTK_CONTAINER(viewport), fields);
   gtk_orientable_set_orientation(GTK_ORIENTABLE(fields), GTK_ORIENTATION_VERTICAL);
-  gtk_container_add(GTK_CONTAINER(popover), fields);
+  GtkWidget *popover = dt_studio_popover(button, fields);
+  g_signal_connect_object(popover, "closed", G_CALLBACK(_restore_controls), viewport, 0);
   g_object_unref(fields);
-  gtk_popover_popup(GTK_POPOVER(popover));
 }
 
 static void _toggle(GtkWidget *widget, dt_lib_module_t *self)

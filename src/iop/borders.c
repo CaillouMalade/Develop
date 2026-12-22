@@ -28,6 +28,7 @@
 #include "dtgtk/button.h"
 #include "dtgtk/resetlabel.h"
 #include "dtgtk/togglebutton.h"
+#include "gui/studio_private.h"
 #include "gui/accelerators.h"
 #include "gui/color_picker_proxy.h"
 #include "gui/draw.h"
@@ -1046,7 +1047,7 @@ void gui_init(dt_iop_module_t *self)
                                   .alpha = 1.0 };
 
   GtkWidget *label = dtgtk_reset_label_new(_("border color"), self, &p->color, 3 * sizeof(float));
-  g->colorpick = gtk_color_button_new_with_rgba(&color);
+  g->colorpick = dt_studio_swatch_new(&color);
   gtk_color_chooser_set_use_alpha(GTK_COLOR_CHOOSER(g->colorpick), FALSE);
   gtk_color_button_set_title(GTK_COLOR_BUTTON(g->colorpick), _("select border color"));
   g_signal_connect(G_OBJECT(g->colorpick), "color-set",
@@ -1059,7 +1060,7 @@ void gui_init(dt_iop_module_t *self)
   dt_gui_box_add(self->widget, dt_gui_hbox(dt_gui_expand(label), g->colorpick, g->border_picker));
 
   label = dtgtk_reset_label_new(_("frame line color"), self, &p->frame_color, 3 * sizeof(float));
-  g->frame_colorpick = gtk_color_button_new_with_rgba(&frame_color);
+  g->frame_colorpick = dt_studio_swatch_new(&frame_color);
   gtk_color_chooser_set_use_alpha(GTK_COLOR_CHOOSER(g->frame_colorpick), FALSE);
   gtk_color_button_set_title(GTK_COLOR_BUTTON(g->frame_colorpick),
                              _("select frame line color"));

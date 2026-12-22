@@ -80,6 +80,7 @@ TERMINOLOGY:
 #include "dtgtk/togglebutton.h"
 #include "dtgtk/expander.h"
 #include "gui/gtk.h"
+#include "gui/studio_private.h"
 #include "gui/presets.h"
 #include "iop/iop_api.h"
 #include "common/iop_group.h"
@@ -945,6 +946,7 @@ static gboolean gain_graph_draw(GtkWidget *widget,
                                 cairo_t *cr,
                                 dt_iop_module_t *self)
 {
+  dt_studio_painted(widget, "ds-graph");
   const dt_iop_contrastntexture_params_t *p = self->params;
   const dt_iop_contrastntexture_gui_data_t *g = self->gui_data;
 
@@ -1072,7 +1074,7 @@ static gboolean gain_graph_draw(GtkWidget *widget,
   cairo_restore(cr);
 
   // y zero line
-  cairo_set_line_width(cr, DT_PIXEL_APPLY_DPI(1.5));
+  cairo_set_line_width(cr, DT_PIXEL_APPLY_DPI(1.));
   set_color(cr, darktable.bauhaus->graph_overlay);
   cairo_move_to(cr, 0, GRAPH_Y(0.0f));
   cairo_line_to(cr, width, GRAPH_Y(0.0f));
@@ -1143,6 +1145,7 @@ void gui_init(dt_iop_module_t *self)
   dt_gui_new_collapsible_section(&g->graph_section, "plugins/darkroom/contrastntexture/expand_gain_graph",
                                  _("show gain graph"), GTK_BOX(self->widget), DT_ACTION(self));
   g->gain_graph = dtgtk_drawing_area_new_with_aspect_ratio(0.5f);
+  dt_gui_add_class(g->gain_graph, "ds-graph");
   gtk_widget_set_tooltip_text(g->gain_graph,
      _("total gain applied per detail size.\n"
        "solid vertical line: base detail level\n"

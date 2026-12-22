@@ -21,6 +21,7 @@
 #include "develop/imageop_gui.h"
 #include "dtgtk/drawingarea.h"
 #include "gui/gtk.h"
+#include "gui/studio_private.h"
 #include "iop/iop_api.h"
 
 // #include <fftw3.h> // one day, include FFT convolution
@@ -916,6 +917,7 @@ void gui_changed(dt_iop_module_t *self, GtkWidget *w, void *previous)
 
 static gboolean _dt_iop_tonecurve_draw(GtkWidget *widget, cairo_t *crf, const dt_iop_module_t *self)
 {
+  dt_studio_painted(widget, "ds-preview");
   dt_iop_blurs_gui_data_t *g = self->gui_data;
   const dt_iop_blurs_params_t *p = self->params;
 
@@ -972,6 +974,7 @@ void gui_init(dt_iop_module_t *self)
   g->img_width = 0.f;
 
   g->area = GTK_DRAWING_AREA(dtgtk_drawing_area_new_with_height(0));
+  dt_gui_add_class(GTK_WIDGET(g->area), "ds-preview");
   g_signal_connect(G_OBJECT(g->area), "draw", G_CALLBACK(_dt_iop_tonecurve_draw), self);
   self->widget = dt_gui_vbox(g->area);
 

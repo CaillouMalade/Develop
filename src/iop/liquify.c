@@ -30,6 +30,7 @@
 #include "develop/imageop_gui.h"
 #include "gui/accelerators.h"
 #include "gui/gtk.h"
+#include "gui/studio_private.h"
 #include "iop/iop_api.h"
 #include <assert.h>
 #include <cairo.h>
@@ -3739,22 +3740,6 @@ void gui_reset(dt_iop_module_t *self)
 
 // defgroup Button paint functions
 
-#define PREAMBLE                                       \
-  cairo_save(cr);                                      \
-  const gint s = MIN(w, h);                            \
-  cairo_translate(cr, x + (w / 2.0) - (s / 2.0),       \
-                  y + (h / 2.0) - (s / 2.0));          \
-  cairo_scale(cr, s, s);                               \
-  cairo_push_group(cr);                                \
-  cairo_set_source_rgba(cr, 1.0, 1.0, 1.0, 1.0);       \
-  cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);        \
-  cairo_set_line_width(cr, 0.2);
-
-#define POSTAMBLE                                              \
-  cairo_pop_group_to_source(cr);                               \
-  cairo_paint_with_alpha(cr, flags & CPF_ACTIVE ? 1.0 : 0.5);  \
-  cairo_restore(cr);
-
 static void _liquify_cairo_paint_point_tool(cairo_t *cr,
                                             const gint x,
                                             const gint y,
@@ -3763,11 +3748,7 @@ static void _liquify_cairo_paint_point_tool(cairo_t *cr,
                                             const gint flags,
                                             void *data)
 {
-  PREAMBLE;
-  cairo_new_sub_path(cr);
-  cairo_arc(cr, 0.5, 0.5, 0.2, 0.0, 2 * M_PI);
-  cairo_fill(cr);
-  POSTAMBLE;
+  dt_studio_mark_icon(cr, DS_DOT, x, y, w, h, flags);
 }
 
 static void _liquify_cairo_paint_line_tool(cairo_t *cr,
@@ -3778,11 +3759,7 @@ static void _liquify_cairo_paint_line_tool(cairo_t *cr,
                                            const gint flags,
                                            void *data)
 {
-  PREAMBLE;
-  cairo_move_to(cr, 0.1, 0.9);
-  cairo_line_to(cr, 0.9, 0.1);
-  cairo_stroke(cr);
-  POSTAMBLE;
+  dt_studio_mark_icon(cr, DS_SEGMENT, x, y, w, h, flags);
 }
 
 static void _liquify_cairo_paint_curve_tool(cairo_t *cr,
@@ -3793,11 +3770,7 @@ static void _liquify_cairo_paint_curve_tool(cairo_t *cr,
                                             const gint flags,
                                             void *data)
 {
-  PREAMBLE;
-  cairo_move_to(cr, 0.1, 0.9);
-  cairo_curve_to(cr, 0.1, 0.5, 0.5, 0.1, 0.9, 0.1);
-  cairo_stroke(cr);
-  POSTAMBLE;
+  dt_studio_mark_icon(cr, DS_CURVE, x, y, w, h, flags);
 }
 
 static void _liquify_cairo_paint_node_tool(cairo_t *cr,
@@ -3808,21 +3781,7 @@ static void _liquify_cairo_paint_node_tool(cairo_t *cr,
                                            const gint flags,
                                            void *data)
 {
-  PREAMBLE;
-  const double dashed[] = {0.2, 0.2};
-  cairo_set_dash(cr, dashed, 2, 0);
-  cairo_set_line_width(cr, 0.1);
-
-  cairo_arc(cr, 0.75, 0.75, 0.75, 2.8, 4.7124);
-  cairo_stroke(cr);
-  cairo_rectangle(cr, 0.2, 0.0, 0.4, 0.4);
-  cairo_fill(cr);
-  cairo_move_to(cr, 0.4,  0.2);
-  cairo_line_to(cr, 0.5,  1.0);
-  cairo_line_to(cr, 0.9,  0.7);
-  cairo_close_path(cr);
-  cairo_fill(cr);
-  POSTAMBLE;
+  dt_studio_mark_icon(cr, DS_PEN, x, y, w, h, flags);
 }
 
 // clang-format off

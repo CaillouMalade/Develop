@@ -41,6 +41,7 @@
 #include "develop/imageop_gui.h"
 #include "gui/gtk.h"
 #include "gui/accelerators.h"
+#include "gui/color_picker_proxy.h"
 #include "develop/tiling.h"
 #include "iop/iop_api.h"
 
@@ -58,7 +59,7 @@
 // implement the module api
 //----------------------------------------------------------------------
 
-DT_MODULE_INTROSPECTION(3, dt_iop_hazeremoval_params_t)
+DT_MODULE_INTROSPECTION(4, dt_iop_hazeremoval_params_t)
 
 typedef dt_aligned_pixel_t rgb_pixel;
 
@@ -68,6 +69,7 @@ typedef struct dt_iop_hazeremoval_params_t
   float distance; // $MIN:  0.0 $MAX: 1.0 $DEFAULT: 0.2
   gboolean compatibility_mode; // $DEFAULT: FALSE
   gboolean adaptive; // $DEFAULT: TRUE
+  float shadow_tone[3]; // $MIN: 0.0 $MAX: 1.0 $DEFAULT: 0.0
 } dt_iop_hazeremoval_params_t;
 
 // types  dt_iop_hazeremoval_params_t and dt_iop_hazeremoval_data_t are
@@ -78,6 +80,7 @@ typedef struct dt_iop_hazeremoval_gui_data_t
 {
   GtkWidget *strength;
   GtkWidget *distance;
+  GtkWidget *tone, *automatic, *picker;
   rgb_pixel A0;
   float distance_max;
   dt_hash_t hash;
@@ -160,48 +163,19 @@ int legacy_params(dt_iop_module_t *self,
                   int32_t *new_params_size,
                   int *new_version)
 {
-  if(old_version == 1)
-  {
-    typedef struct dt_iop_hazeremoval_params_v1_t
-    {
-      float strength;
-      float distance;
-    } dt_iop_hazeremoval_params_v1_t;
-    const dt_iop_hazeremoval_params_v1_t *o = old_params;
-
-    dt_iop_hazeremoval_params_t *n = malloc(sizeof(dt_iop_hazeremoval_params_t));
-    memcpy(n, o, sizeof(dt_iop_hazeremoval_params_v1_t));
-
-    n->compatibility_mode = TRUE;
-    n->adaptive = FALSE;
-
-    *new_params = n;
-    *new_params_size = sizeof(dt_iop_hazeremoval_params_t);
-    *new_version = 3;
-    return 0;
-  }
-
-  if(old_version == 2)
-  {
-    typedef struct dt_iop_hazeremoval_params_v2_t
-    {
-      float strength;
-      float distance;
-      gboolean compatibility_mode;
-    } dt_iop_hazeremoval_params_v2_t;
-    const dt_iop_hazeremoval_params_v2_t *o = old_params;
-
-    dt_iop_hazeremoval_params_t *n = malloc(sizeof(dt_iop_hazeremoval_params_t));
-    memcpy(n, o, sizeof(dt_iop_hazeremoval_params_v2_t));
-
-    n->adaptive = FALSE;
-    *new_params = n;
-    *new_params_size = sizeof(dt_iop_hazeremoval_params_t);
-    *new_version = 3;
-    return 0;
-  }
-
-  return 1;
+  if(old_version < 1 || old_version > 3) return 1;
+  // each older version is an exact prefix. A zero tone keeps automatic color
+  const size_t size = old_version == 1 ? offsetof(dt_iop_hazeremoval_params_t, compatibility_mode)
+                    : old_version == 2 ? offsetof(dt_iop_hazeremoval_params_t, adaptive)
+                                       : offsetof(dt_iop_hazeremoval_params_t, shadow_tone);
+  dt_iop_hazeremoval_params_t *n = calloc(1, sizeof(*n));
+  if(!n) return 1;
+  memcpy(n, old_params, size);
+  if(old_version == 1) n->compatibility_mode = TRUE;
+  *new_params = n;
+  *new_params_size = sizeof(*n);
+  *new_version = 4;
+  return 0;
 }
 
 void init_global(dt_iop_module_so_t *self)
@@ -247,6 +221,64 @@ void cleanup_global(dt_iop_module_so_t *self)
 }
 
 
+static void _tone_state(dt_iop_module_t *self)
+{
+  const dt_iop_hazeremoval_params_t *p = self->params;
+  dt_iop_hazeremoval_gui_data_t *g = self->gui_data;
+  const gboolean sampled = p->shadow_tone[0] > 0.f;
+  gtk_label_set_text(GTK_LABEL(g->tone), sampled ? _("shadow tone (sampled)") : _("shadow tone"));
+  gtk_widget_set_sensitive(g->automatic, sampled);
+}
+
+static void _auto_tone(GtkButton *button, dt_iop_module_t *self)
+{
+  DT_GUARD_GUI_UPDATE();
+  dt_iop_hazeremoval_params_t *p = self->params;
+  dt_iop_color_picker_reset(self, FALSE);
+  if(p->shadow_tone[0] == 0.f) return;
+  memset(p->shadow_tone, 0, sizeof(p->shadow_tone));
+  _tone_state(self);
+  dt_dev_add_history_item_target(self->dev, self, TRUE, button);
+}
+
+void color_picker_apply(dt_iop_module_t *self, GtkWidget *picker, dt_dev_pixelpipe_t *pipe)
+{
+  dt_iop_hazeremoval_gui_data_t *g = self->gui_data;
+  dt_iop_hazeremoval_params_t *p = self->params;
+  if(picker != g->picker || self->picked_color_max[0] < self->picked_color_min[0]) return;
+  const float *sample = self->picked_color;
+  const float peak = fmaxf(sample[0], fmaxf(sample[1], sample[2]));
+  if(!(peak > 1.e-5f) || !isfinite(peak))
+  {
+    dt_control_log(_("choose an area with visible haze above black"));
+    return;
+  }
+
+  // a shadow gives the color of the scattered light, not its absolute
+  // brightness. The dark channel divides by every component of this color
+  float tone[3];
+  for(int c = 0; c < 3; c++)
+    tone[c] = fmaxf(.05f, sample[c] / peak);
+  if(memcmp(tone, p->shadow_tone, sizeof(tone)))
+  {
+    memcpy(p->shadow_tone, tone, sizeof(tone));
+    _tone_state(self);
+    dt_dev_add_history_item_target(self->dev, self, TRUE, picker);
+  }
+  dt_iop_color_picker_reset(self, FALSE);
+}
+
+// preserve the automatic ambient intensity and depth estimate. Apply
+// the override only to a local copy, never to the shared preview estimate
+static void _shadow_tone(const dt_iop_hazeremoval_params_t *p, rgb_pixel ambient)
+{
+  const float *tone = p->shadow_tone;
+  if(tone[0] <= 0.f || tone[1] <= 0.f || tone[2] <= 0.f) return;
+  const float k = (ambient[0] + ambient[1] + ambient[2]) / (tone[0] + tone[1] + tone[2]);
+  if(k > 0.f && isfinite(k))
+    for(int c = 0; c < 3; c++) ambient[c] = k * tone[c];
+}
+
 void gui_update(dt_iop_module_t *self)
 {
   dt_iop_hazeremoval_gui_data_t *g = self->gui_data;
@@ -258,6 +290,8 @@ void gui_update(dt_iop_module_t *self)
   g->A0[2] = NAN;
   g->hash = DT_INVALID_HASH;
   dt_iop_gui_leave_critical_section(self);
+  dt_iop_color_picker_reset(self, TRUE);
+  _tone_state(self);
 }
 
 void gui_changed(dt_iop_module_t *self,
@@ -284,6 +318,22 @@ void gui_init(dt_iop_module_t *self)
 
   g->strength = dt_bauhaus_slider_from_params(self, N_("strength"));
   gtk_widget_set_tooltip_text(g->strength, _("amount of haze reduction"));
+
+  g->tone = dt_gui_expand(dt_ui_label_new(_("shadow tone")));
+  g->automatic = gtk_button_new_with_label(_("auto"));
+  gtk_widget_set_name(g->automatic, "hazeremoval-auto");
+  gtk_widget_set_sensitive(g->automatic, FALSE);
+  gtk_widget_set_focus_on_click(g->automatic, FALSE);
+  gtk_widget_set_tooltip_text(g->automatic, _("use the automatically estimated color of the haze"));
+  dt_action_define_iop(self, NULL, N_("automatic shadow tone"), g->automatic, &dt_action_def_button);
+  g_signal_connect(g->automatic, "clicked", G_CALLBACK(_auto_tone), self);
+  g->picker = dt_color_picker_new(self, DT_COLOR_PICKER_POINT_AREA | DT_COLOR_PICKER_DENOISE
+                                        | DT_COLOR_PICKER_WAIT_CLICK, NULL);
+  gtk_widget_set_name(g->picker, "hazeremoval-pick");
+  gtk_widget_set_tooltip_text(g->picker, _("sample the haze color in a dark, hazy area"));
+  dt_action_define_iop(self, NULL, N_("pick shadow tone"), g->picker, &dt_action_def_color_picker);
+  GtkWidget *tone = dt_gui_hbox(g->tone, g->automatic, g->picker);
+  dt_gui_box_add(self->widget, tone);
 
   g->distance = dt_bauhaus_slider_from_params(self, N_("distance"));
   dt_bauhaus_slider_set_digits(g->distance, 3);
@@ -643,8 +693,10 @@ void process(dt_iop_module_t *self,
     // cases we make sure that the preview pipe has left us with
     // proper readings for distance_max and A0.  If data are not yet
     // there we need to wait (with timeout).
+    // the preview publishes this hash. Its RAW stages can differ from
+    // the canvas, so comparing against the canvas waits until timeout
     if(hash != DT_INVALID_HASH
-       && !dt_dev_sync_pixelpipe_hash(self->dev, piece->pipe, self->iop_order,
+       && !dt_dev_sync_pixelpipe_hash(self->dev, self->dev->preview_pipe, self->iop_order,
                                       DT_DEV_TRANSFORM_DIR_BACK_INCL,
                                       &self->gui_lock, &g->hash))
       dt_control_log(_("inconsistent output"));
@@ -678,6 +730,8 @@ void process(dt_iop_module_t *self,
     if(distance_max <= 0.0f)
       dt_control_log(_("haze removal could not calculate ambient light due to image content"));
   }
+
+  _shadow_tone(d, A0);
 
   // calculate the transition map
   gray_image trans_map = new_gray_image(width, height);
@@ -1132,6 +1186,8 @@ int process_cl(dt_iop_module_t *self,
   cl_mem trans_map = NULL;
   cl_mem trans_map_filtered = NULL;
   cl_int err = CL_MEM_OBJECT_ALLOCATION_FAILURE;
+
+  _shadow_tone(d, A0);
 
   // calculate the transition map
   trans_map = dt_opencl_alloc_device(devid, width, height, (int)sizeof(float));

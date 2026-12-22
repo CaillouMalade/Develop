@@ -31,6 +31,9 @@
 #include "gui/accelerators.h"
 #include "gui/draw.h"
 #include "gui/gtk.h"
+#include "gui/studio_files.h"
+#include "gui/gtkentry.h"
+#include "gui/studio_private.h"
 #include "gui/preferences.h"
 #ifdef HAVE_AI
 #include "gui/preferences_ai.h"
@@ -471,7 +474,7 @@ static void init_tab_general(GtkWidget *dialog,
   // theme variants
 
   // condensed controls
-  GtkWidget *t_condensed = gtk_check_button_new();
+  GtkWidget *t_condensed = dt_studio_check_new(NULL);
   label = gtk_label_new(_("condensed module controls"));
   gtk_widget_set_name(label, "theme-variant");
   gtk_widget_set_halign(label, GTK_ALIGN_START);
@@ -488,7 +491,7 @@ static void init_tab_general(GtkWidget *dialog,
                   (gpointer)t_condensed);
 
   // rounded header
-  GtkWidget *t_rounded = gtk_check_button_new();
+  GtkWidget *t_rounded = dt_studio_check_new(NULL);
   label = gtk_label_new(_("rounded module headers"));
   gtk_widget_set_name(label, "theme-variant");
   gtk_widget_set_halign(label, GTK_ALIGN_START);
@@ -578,7 +581,7 @@ static void init_tab_general(GtkWidget *dialog,
                               _("set the theme accent color for the interface"));
 
   //Font size check and spin buttons
-  GtkWidget *usesysfont = gtk_check_button_new();
+  GtkWidget *usesysfont = dt_studio_check_new(NULL);
   GtkWidget *fontsize = gtk_spin_button_new_with_range(5.0f, 30.0f, 0.2f);
   const int i = dt_conf_get_bool("font_prefs_align_right")
     ? gtk_widget_set_hexpand(fontsize, TRUE), 2 : 0;
@@ -656,7 +659,7 @@ static void init_tab_general(GtkWidget *dialog,
   //checkbox to allow user to modify theme with user.css
   label = gtk_label_new(_("modify selected theme with CSS tweaks below"));
   gtk_widget_set_halign(label, GTK_ALIGN_START);
-  tw->apply_toggle = gtk_check_button_new();
+  tw->apply_toggle = dt_studio_check_new(NULL);
   gtk_widget_set_name(tw->apply_toggle, "themes/usercss");
   labelev = gtk_event_box_new();
   gtk_widget_add_events(labelev, GDK_BUTTON_PRESS_MASK);
@@ -739,12 +742,98 @@ static void init_tab_general(GtkWidget *dialog,
 ///////////// end of gui and theme language selection
 
 
+// Keep each original settings page and its name as the navigation target.
+// Switching through a keyboard action updates the list in the other direction.
+static void _settings_selected(GtkListBox *list, GtkListBoxRow *row, GtkStack *stack)
+{
+  if(!row) return;
+  GtkWidget *page = dt_gui_container_nth_child(GTK_CONTAINER(stack), gtk_list_box_row_get_index(row));
+  if(page && page != gtk_stack_get_visible_child(stack)) gtk_stack_set_visible_child(stack, page);
+}
+
+static void _settings_sync(GtkStack *stack, GParamSpec *spec, GtkListBox *list)
+{
+  GtkWidget *page = gtk_stack_get_visible_child(stack);
+  if(!page) return;
+  const int n = dt_gui_container_num_children(GTK_CONTAINER(stack));
+  for(int i = 0; i < n; i++)
+    if(page == dt_gui_container_nth_child(GTK_CONTAINER(stack), i))
+    {
+      GtkListBoxRow *row = gtk_list_box_get_row_at_index(list, i);
+      if(row && row != gtk_list_box_get_selected_row(list)) gtk_list_box_select_row(list, row);
+      break;
+    }
+}
+
+static GtkWidget *_settings_navigation(GtkWidget *stack)
+{
+  const struct
+  {
+    const char *name;
+    const char *label;
+    dt_studio_icon_t icon;
+  } pages[] = {
+    { _("general"), _("appearance"), DS_SETTINGS },
+    { _("import"), _("import"), DS_IMPORT },
+    { _("lighttable"), _("browser"), DS_GRID },
+    { _("darkroom"), _("viewer"), DS_VIEWER },
+    { _("processing"), _("processing"), DS_ADJUST },
+    { _("security"), _("security"), DS_LOCK },
+    { _("storage"), _("storage"), DS_LIBRARY },
+    { _("miscellaneous"), _("miscellaneous"), DS_MORE },
+    { _("shortcuts"), _("shortcuts"), DS_KEYBOARD },
+    { _("presets"), _("presets"), DS_STYLE },
+    { _("AI"), _("AI"), DS_AUTO }
+  };
+  GtkWidget *list = gtk_list_box_new();
+  gtk_widget_set_name(list, "studio-settings-pages");
+  atk_object_set_name(gtk_widget_get_accessible(list), _("preferences"));
+  gtk_list_box_set_selection_mode(GTK_LIST_BOX(list), GTK_SELECTION_BROWSE);
+  const int n = dt_gui_container_num_children(GTK_CONTAINER(stack));
+  for(int i = 0; i < n; i++)
+  {
+    GtkWidget *page = dt_gui_container_nth_child(GTK_CONTAINER(stack), i);
+    gchar *name = NULL;
+    gtk_container_child_get(GTK_CONTAINER(stack), page, "title", &name, NULL);
+    const char *title = name;
+    dt_studio_icon_t icon = DS_TOOLS;
+    for(int j = 0; j < G_N_ELEMENTS(pages); j++)
+      if(!g_strcmp0(name, pages[j].name))
+      {
+        title = pages[j].label;
+        icon = pages[j].icon;
+        break;
+      }
+    GtkWidget *row = gtk_list_box_row_new();
+    gchar *text = dt_studio_title(title);
+    GtkWidget *label = dt_studio_label(text, "ds-settings-label", 0.);
+    atk_object_set_name(gtk_widget_get_accessible(row), text);
+    gtk_widget_set_tooltip_text(row, name);
+    gtk_container_add(GTK_CONTAINER(row), dt_gui_hbox(dt_studio_icon(icon, 17), dt_gui_expand(label)));
+    gtk_list_box_insert(GTK_LIST_BOX(list), row, -1);
+    g_free(text);
+    g_free(name);
+  }
+  g_signal_connect_object(list, "row-selected", G_CALLBACK(_settings_selected), stack, 0);
+  g_signal_connect_object(stack, "notify::visible-child", G_CALLBACK(_settings_sync), list, 0);
+  GtkWidget *scroller = dt_gui_scroll_wrap(list);
+  gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroller), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+  gtk_scrolled_window_set_propagate_natural_width(GTK_SCROLLED_WINDOW(scroller), TRUE);
+  gchar *heading = dt_studio_title(_("preferences"));
+  GtkWidget *nav = dt_gui_vbox(dt_studio_label(heading, "ds-settings-title", 0.), scroller);
+  g_free(heading);
+  gtk_widget_set_name(nav, "studio-settings-nav");
+  gtk_widget_set_vexpand(scroller, TRUE);
+  gtk_widget_set_hexpand(nav, FALSE);
+  return nav;
+}
+
 void dt_gui_preferences_show()
 {
   dt_stop_backthumbs_crawler(FALSE);
   GtkWindow *win = GTK_WINDOW(dt_ui_main_window(darktable.gui->ui));
   _preferences_dialog =
-    gtk_dialog_new_with_buttons(_("darktable preferences"), win,
+    gtk_dialog_new_with_buttons(_("Develop preferences"), win,
                                 GTK_DIALOG_DESTROY_WITH_PARENT | GTK_DIALOG_MODAL,
                                 NULL, NULL);
   dt_gui_dialog_restore_size(GTK_DIALOG(_preferences_dialog), "preferences");
@@ -764,9 +853,6 @@ void dt_gui_preferences_show()
 
   //create stack and sidebar and pack into the box
   GtkWidget *stack = gtk_stack_new();
-  GtkWidget *stacksidebar = gtk_stack_sidebar_new();
-  gtk_stack_sidebar_set_stack(GTK_STACK_SIDEBAR(stacksidebar), GTK_STACK(stack));
-  dt_gui_box_add(box, stacksidebar, dt_gui_expand(stack));
 
   dt_gui_themetweak_widgets_t *tweak_widgets = malloc(sizeof(dt_gui_themetweak_widgets_t));
 
@@ -784,6 +870,8 @@ void dt_gui_preferences_show()
   init_tab_lua(_preferences_dialog, stack);
 #endif
 
+  dt_studio_sentence_case(stack);
+  dt_gui_box_add(box, _settings_navigation(stack), dt_gui_expand(stack));
   gtk_widget_show_all(_preferences_dialog);
 
   //open in the appropriate tab if currently in darkroom or lighttable view
@@ -797,7 +885,7 @@ void dt_gui_preferences_show()
                                                             current_view));
   }
 
-  (void)gtk_dialog_run(GTK_DIALOG(_preferences_dialog));
+  (void)dt_gui_dialog_run(GTK_DIALOG(_preferences_dialog));
 
 #ifdef USE_LUA
   destroy_tab_lua();
@@ -807,7 +895,7 @@ void dt_gui_preferences_show()
   gtk_widget_destroy(_preferences_dialog);
 
   if(restart_required)
-    dt_control_log(_("darktable needs to be restarted for settings to take effect"));
+    dt_control_log(_("restart Develop for settings to take effect"));
 
   dt_start_backthumbs_crawler();
   DT_CONTROL_SIGNAL_RAISE(DT_SIGNAL_PREFERENCES_CHANGE);
@@ -830,8 +918,8 @@ static void _create_lock_check_pixbuf(GdkPixbuf **lock_pixbuf,
                                DT_PIXEL_APPLY_DPI(ICON_SIZE));
   cairo_t *lock_cr = cairo_create(lock_cst);
   cairo_set_source_rgb(lock_cr, 0.7, 0.7, 0.7);
-  dtgtk_cairo_paint_lock(lock_cr, 0, 0, DT_PIXEL_APPLY_DPI(ICON_SIZE),
-                         DT_PIXEL_APPLY_DPI(ICON_SIZE), 0, NULL);
+  dt_studio_mark_icon(lock_cr, DS_LOCK, 0, 0, DT_PIXEL_APPLY_DPI(ICON_SIZE),
+                      DT_PIXEL_APPLY_DPI(ICON_SIZE), 0);
   cairo_surface_flush(lock_cst);
   guchar *data = cairo_image_surface_get_data(lock_cst);
   dt_draw_cairo_to_gdk_pixbuf(data, DT_PIXEL_APPLY_DPI(ICON_SIZE),
@@ -849,9 +937,8 @@ static void _create_lock_check_pixbuf(GdkPixbuf **lock_pixbuf,
                                DT_PIXEL_APPLY_DPI(ICON_SIZE));
   cairo_t *check_cr = cairo_create(check_cst);
   cairo_set_source_rgb(check_cr, 0.7, 0.7, 0.7);
-  dtgtk_cairo_paint_check_mark(check_cr, 0, 0,
-                               DT_PIXEL_APPLY_DPI(ICON_SIZE),
-                               DT_PIXEL_APPLY_DPI(ICON_SIZE), 0, NULL);
+  dt_studio_mark_icon(check_cr, DS_CHECK, 0, 0, DT_PIXEL_APPLY_DPI(ICON_SIZE),
+                      DT_PIXEL_APPLY_DPI(ICON_SIZE), 0);
   cairo_surface_flush(check_cst);
   data = cairo_image_surface_get_data(check_cst);
   dt_draw_cairo_to_gdk_pixbuf(data, DT_PIXEL_APPLY_DPI(ICON_SIZE),
@@ -1077,7 +1164,7 @@ static gboolean _search_key_pressed(GtkEventControllerKey *controller,
 
 static void init_tab_presets(GtkWidget *stack)
 {
-  GtkTreeView *tree = GTK_TREE_VIEW(gtk_tree_view_new());
+  GtkTreeView *tree = GTK_TREE_VIEW(dt_studio_tree_new());
   GtkTreeStore *model = gtk_tree_store_new(
       P_N_COLUMNS, G_TYPE_INT /*rowid*/,
       G_TYPE_STRING /*operation*/,
@@ -1375,29 +1462,29 @@ static void import_preset(GtkButton *button,
   GtkWindow *win = GTK_WINDOW(gtk_widget_get_toplevel(GTK_WIDGET(button)));
 
   // Zero value indicates import
-  GtkFileChooserNative *chooser = gtk_file_chooser_native_new(
+  dt_studio_file_t *chooser = dt_studio_file_new(
         _("select preset(s) to import"), GTK_WINDOW(win), GTK_FILE_CHOOSER_ACTION_OPEN,
         _("_open"), _("_cancel"));
 
-  dt_conf_get_folder_to_file_chooser("ui_last/import_path", GTK_FILE_CHOOSER(chooser));
-  gtk_file_chooser_set_select_multiple(GTK_FILE_CHOOSER(chooser), TRUE);
+  dt_studio_file_restore("ui_last/import_path", chooser);
+  dt_studio_file_multiple(chooser, TRUE);
 
   GtkFileFilter *filter;
   filter = GTK_FILE_FILTER(gtk_file_filter_new());
   gtk_file_filter_add_pattern(filter, "*.dtpreset");
   gtk_file_filter_add_pattern(filter, "*.DTPRESET");
   gtk_file_filter_set_name(filter, _("darktable preset files"));
-  gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(chooser), filter);
+  dt_studio_file_add_filter(chooser, filter);
 
   filter = GTK_FILE_FILTER(gtk_file_filter_new());
   gtk_file_filter_add_pattern(filter, "*");
   gtk_file_filter_set_name(filter, _("all files"));
 
-  gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(chooser), filter);
+  dt_studio_file_add_filter(chooser, filter);
 
-  if(gtk_native_dialog_run(GTK_NATIVE_DIALOG(chooser)) == GTK_RESPONSE_ACCEPT)
+  if(dt_studio_file_run(chooser) == GTK_RESPONSE_ACCEPT)
   {
-    GSList *filenames = gtk_file_chooser_get_filenames(GTK_FILE_CHOOSER(chooser));
+    GSList *filenames = dt_studio_file_get_filenames(chooser);
     g_slist_foreach(filenames, (GFunc)_import_preset_from_file, NULL);
     g_slist_free_full(filenames, g_free);
 
@@ -1405,7 +1492,7 @@ static void import_preset(GtkButton *button,
     gtk_tree_store_clear(tree_store);
     tree_insert_presets(tree_store);
 
-    dt_conf_set_folder_from_file_chooser("ui_last/import_path", GTK_FILE_CHOOSER(chooser));
+    dt_studio_file_remember("ui_last/import_path", chooser);
   }
   g_object_unref(chooser);
 }
@@ -1415,15 +1502,15 @@ static void export_preset(GtkButton *button,
 {
   GtkWindow *win = GTK_WINDOW(gtk_widget_get_toplevel(GTK_WIDGET(button)));
 
-  GtkFileChooserNative *filechooser = gtk_file_chooser_native_new(
+  dt_studio_file_t *filechooser = dt_studio_file_new(
         _("select directory"), GTK_WINDOW(win), GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER,
         _("_save"), _("_cancel"));
 
-  dt_conf_get_folder_to_file_chooser("ui_last/export_path", GTK_FILE_CHOOSER(filechooser));
+  dt_studio_file_restore("ui_last/export_path", filechooser);
 
-  if(gtk_native_dialog_run(GTK_NATIVE_DIALOG(filechooser)) == GTK_RESPONSE_ACCEPT)
+  if(dt_studio_file_run(filechooser) == GTK_RESPONSE_ACCEPT)
   {
-    gchar *filedir = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(filechooser));
+    gchar *filedir = dt_studio_file_get_filename(filechooser);
 
     // we have n+1 selects for saving presets, using single
     // transaction for whole process saves us microlocks
@@ -1445,8 +1532,7 @@ static void export_preset(GtkButton *button,
 
     dt_database_release_transaction(darktable.db);
 
-    dt_conf_set_folder_from_file_chooser("ui_last/export_path",
-                                         GTK_FILE_CHOOSER(filechooser));
+    dt_studio_file_remember("ui_last/export_path", filechooser);
 
     g_free(filedir);
   }
@@ -1588,7 +1674,7 @@ static void _preferences_opencl_devices(GtkGrid *grid,
       g_free(text);
       gtk_label_set_xalign(GTK_LABEL(label), .0);
       gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_MIDDLE);
-      widget = gtk_check_button_new();
+      widget = dt_studio_check_new(NULL);
       gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(widget), enabled);
       gtk_widget_set_tooltip_text(widget,
                                   found->devid < 0 && enabled
@@ -1636,7 +1722,7 @@ static void _preferences_opencl_devices(GtkGrid *grid,
   const gboolean tune = multi && dt_conf_get_bool(key);
   GtkWidget *label = gtk_label_new(_(dt_confgen_get_label(key)));
   gtk_label_set_xalign(GTK_LABEL(label), .0);
-  GtkWidget *widget = gtk_check_button_new();
+  GtkWidget *widget = dt_studio_check_new(NULL);
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(widget), dt_conf_get_bool(key));
   const char *tooltip = multi
                         ? _(dt_confgen_get_tooltip(key))
@@ -1665,7 +1751,7 @@ GtkWidget *dt_gui_preferences_bool(GtkGrid *grid,
   GtkWidget *labelev = gtk_event_box_new();
   gtk_widget_add_events(labelev, GDK_BUTTON_PRESS_MASK);
   gtk_container_add(GTK_CONTAINER(labelev), w_label);
-  GtkWidget *w = gtk_check_button_new();
+  GtkWidget *w = dt_studio_check_new(NULL);
   gtk_widget_set_name(w, key);
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(w), dt_conf_get_bool(key));
 
@@ -1838,6 +1924,9 @@ GtkWidget *dt_gui_preferences_string(GtkGrid *grid,
   gtk_entry_set_text(GTK_ENTRY(w), str);
   gtk_widget_set_hexpand(w, TRUE);
   gtk_widget_set_name(w, key);
+  if(!strcmp(key, "session/base_directory_pattern") || !strcmp(key, "session/sub_directory_pattern")
+     || !strcmp(key, "session/filename_pattern"))
+    dt_gtkentry_setup_variables_completion(GTK_ENTRY(w));
 
   gtk_grid_attach(GTK_GRID(grid), labelev, col, line, 1, 1);
   gtk_grid_attach(GTK_GRID(grid), w, col + 1, line, 1, 1);

@@ -17,6 +17,7 @@
 */
 
 #include "gui/gtk.h"
+#include "gui/studio_private.h"
 #include "about.h"
 #ifdef GDK_WINDOWING_QUARTZ
 #include "osx/osx.h"
@@ -39,14 +40,12 @@ void darktable_show_about_dialog()
                                 _("a photographic workspace based on darktable"));
   gtk_about_dialog_set_website(GTK_ABOUT_DIALOG(dialog), "https://www.darktable.org/");
   gtk_about_dialog_set_website_label(GTK_ABOUT_DIALOG(dialog), _("darktable website"));
-  const dt_logo_season_t season = dt_util_get_logo_season();
-  char *icon;
-  if(season != DT_LOGO_SEASON_NONE)
-    icon = g_strdup_printf("darktable-%d", (int)season);
-  else
-    icon = g_strdup("darktable");
-  gtk_about_dialog_set_logo_icon_name(GTK_ABOUT_DIALOG(dialog), icon);
-  g_free(icon);
+  GdkPixbuf *logo = dt_studio_logo(DT_PIXEL_APPLY_DPI(80));
+  if(logo)
+  {
+    gtk_about_dialog_set_logo(GTK_ABOUT_DIALOG(dialog), logo);
+    g_object_unref(logo);
+  }
 
   const char *str = _("all those of you that made previous releases possible");
 
@@ -60,7 +59,7 @@ void darktable_show_about_dialog()
 
   gtk_window_set_transient_for(GTK_WINDOW(dialog),
                                GTK_WINDOW(dt_ui_main_window(darktable.gui->ui)));
-  gtk_dialog_run(GTK_DIALOG(dialog));
+  dt_gui_dialog_run(GTK_DIALOG(dialog));
   gtk_widget_destroy(dialog);
 }
 

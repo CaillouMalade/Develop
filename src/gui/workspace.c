@@ -19,6 +19,7 @@
 #include "control/conf.h"
 #include "common/utility.h"
 #include "gui/gtk.h"
+#include "gui/studio_private.h"
 #include "dtgtk/button.h"
 #include "workspace.h"
 #ifdef GDK_WINDOWING_QUARTZ
@@ -599,11 +600,10 @@ static GtkWidget *_insert_button(dt_workspace_t *session,
       session->template_radio_leader = radio;
 #else
     if(session->template_radio_leader)
-      radio = gtk_radio_button_new_from_widget
-                (GTK_RADIO_BUTTON(session->template_radio_leader));
+      radio = dt_studio_radio_new(session->template_radio_leader, NULL);
     else
     {
-      radio = gtk_radio_button_new(NULL);
+      radio = dt_studio_radio_new(NULL, NULL);
       session->template_radio_leader = radio;
     }
 #endif
@@ -672,7 +672,7 @@ static gboolean _workspace_show_dialog(const char *datadir)
   GtkDialogFlags flags = GTK_DIALOG_DESTROY_WITH_PARENT;
 #endif
   session->db_screen =
-    gtk_dialog_new_with_buttons(_("darktable - select a workspace"),
+    gtk_dialog_new_with_buttons(_("Develop - select a workspace"),
                                 NULL, flags,
                                 NULL,
                                 GTK_RESPONSE_NONE,
@@ -684,6 +684,8 @@ static gboolean _workspace_show_dialog(const char *datadir)
   GList *labels = dt_workspace_list(datadir);
 
   GtkWidget *l1 = gtk_label_new(_("select an existing workspace"));
+  gtk_label_set_xalign(GTK_LABEL(l1), 0.);
+  dt_gui_add_class(l1, "ds-settings-title");
   dt_gui_dialog_add(session->db_screen, l1);
 
   const char *current_db = dt_conf_get_string_const("database");
@@ -756,21 +758,27 @@ static gboolean _workspace_show_dialog(const char *datadir)
   GtkWidget *remember_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
   gtk_widget_set_valign(remember_box, GTK_ALIGN_CENTER);
   session->remember_selection_check =
-    gtk_check_button_new_with_label(_("remember selection and don't ask again"));
+    dt_studio_check_new(_("remember selection and don't ask again"));
   gtk_widget_set_valign(session->remember_selection_check, GTK_ALIGN_CENTER);
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(session->remember_selection_check), FALSE);
   dt_gui_box_add(remember_box, session->remember_selection_check);
   dt_gui_dialog_add(session->db_screen, remember_box);
 
-  GtkWidget *l2 = gtk_label_new(_("or create a new one"));
+  GtkWidget *l2 = gtk_label_new(_("new workspace"));
+  gtk_label_set_xalign(GTK_LABEL(l2), 0.);
+  dt_gui_add_class(l2, "ds-settings-title");
 
   GtkBox *box = GTK_BOX(dt_gui_hbox());
   session->entry = gtk_entry_new();
+  gtk_entry_set_placeholder_text(GTK_ENTRY(session->entry), _("workspace name"));
+  gtk_label_set_mnemonic_widget(GTK_LABEL(l2), session->entry);
+  atk_object_set_name(gtk_widget_get_accessible(session->entry), _("workspace name"));
   g_signal_connect(G_OBJECT(session->entry),
                    "changed", G_CALLBACK(_workspace_entry_changed), session);
   gtk_widget_set_hexpand(session->entry, TRUE);
 
   session->create = gtk_button_new_with_label(_("create"));
+  dt_gui_add_class(session->create, "suggested-action");
   gtk_widget_set_sensitive(session->create, FALSE);
 
   g_signal_connect(G_OBJECT(session->create), "clicked",
@@ -785,7 +793,7 @@ static gboolean _workspace_show_dialog(const char *datadir)
   GtkWidget *copy_check_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
   gtk_widget_set_valign(copy_check_box, GTK_ALIGN_CENTER);
   session->copy_template_check =
-    gtk_check_button_new_with_label(_("copy settings from existing workspace"));
+    dt_studio_check_new(_("copy settings from existing workspace"));
   gtk_widget_set_valign(session->copy_template_check, GTK_ALIGN_CENTER);
   gtk_widget_set_sensitive(session->copy_template_check, FALSE);
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(session->copy_template_check), FALSE);
@@ -817,6 +825,8 @@ static gboolean _workspace_show_dialog(const char *datadir)
   }
 
   gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(sw), max_h);
+  gtk_scrolled_window_set_min_content_height(GTK_SCROLLED_WINDOW(sw),
+                                             MIN((row_h + 5) * MIN(8, index) + 4, max_h));
   gtk_widget_queue_resize(session->db_screen);
 
   _workspace_template_radios_set_visible

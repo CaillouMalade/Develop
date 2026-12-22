@@ -28,9 +28,11 @@
 #include "common/datetime.h"
 #include "control/conf.h"
 #include "dtgtk/button.h"
+#include "gui/studio_private.h"
 #include "control/jobs.h"
 #include "gui/accelerators.h"
 #include "gui/gtk.h"
+#include "gui/studio_files.h"
 #include "libs/lib_api.h"
 
 #ifdef HAVE_MAP
@@ -190,20 +192,6 @@ static void _apply_datetime_callback(GtkWidget *widget, dt_lib_module_t *self)
     dt_datetime_gdatetime_to_exif(dt, sizeof(dt), d->datetime);
     dt_control_datetime(0, dt, NULL);
   }
-}
-
-static gboolean _lib_geotagging_filter_gpx(const GtkFileFilterInfo *filter_info, gpointer data)
-{
-  if(!g_ascii_strcasecmp(filter_info->mime_type, "application/gpx+xml")) return TRUE;
-
-  const gchar *filename = filter_info->filename;
-  const char *cc = filename + strlen(filename);
-  for(; *cc != '.' && cc > filename; cc--)
-    ;
-
-  if(!g_ascii_strcasecmp(cc, ".gpx")) return TRUE;
-
-  return FALSE;
 }
 
 static GtkWidget *_set_up_label(const char *name, const int align, GtkWidget *grid,
@@ -831,18 +819,32 @@ static gboolean _row_tooltip_setup(GtkWidget *view, gint x, gint y, gboolean kb_
 }
 #endif // HAVE_MAP
 
-static void _preview_gpx_file(GtkWidget *widget, dt_lib_module_t *self)
+static int _preview_gpx_file(dt_studio_file_t *widget, dt_lib_module_t *self)
 {
   dt_lib_geotagging_t *d = self->data;
   GtkWidget *win = dt_ui_main_window(darktable.gui->ui);
   GtkWidget *dialog = gtk_dialog_new_with_buttons(_("GPX file track segments"), GTK_WINDOW(win),
                                                   GTK_DIALOG_DESTROY_WITH_PARENT,
-                                                  _("_done"), GTK_RESPONSE_CANCEL, NULL);
-  gtk_dialog_set_default_response(GTK_DIALOG(dialog), GTK_RESPONSE_CANCEL);
+                                                  _("choose another"), GTK_RESPONSE_REJECT,
+                                                  _("_cancel"), GTK_RESPONSE_CANCEL,
+                                                  _("_open"), GTK_RESPONSE_OK, NULL);
+  gtk_dialog_set_default_response(GTK_DIALOG(dialog), GTK_RESPONSE_OK);
 
-  gchar *filedir = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(widget));
-  struct dt_gpx_t *gpx = dt_gpx_new(filedir);
-  g_free(filedir);
+  gchar *filedir = dt_studio_file_get_filename(widget);
+  struct dt_gpx_t *gpx = filedir ? dt_gpx_new(filedir) : NULL;
+  if(filedir)
+  {
+    gchar *label = g_filename_display_basename(filedir);
+    dt_gui_dialog_add(GTK_DIALOG(dialog), gtk_label_new(label));
+    g_free(label);
+    g_free(filedir);
+  }
+  if(!gpx)
+  {
+    gtk_widget_destroy(dialog);
+    dt_control_log(_("could not read the GPX file"));
+    return GTK_RESPONSE_REJECT;
+  }
 
   GtkWidget *grid = gtk_grid_new();
   gtk_grid_set_column_spacing(GTK_GRID(grid), DT_PIXEL_APPLY_DPI(10));
@@ -907,9 +909,9 @@ static void _preview_gpx_file(GtkWidget *widget, dt_lib_module_t *self)
   dt_osx_disallow_fullscreen(dialog);
 #endif
   gtk_widget_show_all(dialog);
-  gtk_dialog_run(GTK_DIALOG(dialog));
-
+  const int result = dt_gui_dialog_run(GTK_DIALOG(dialog));
   gtk_widget_destroy(dialog);
+  return result;
 }
 
 static void _setup_selected_images_list(dt_lib_module_t *self)
@@ -953,43 +955,36 @@ static void _choose_gpx_callback(GtkWidget *widget, dt_lib_module_t *self)
   // bring a filechooser to select the gpx file to apply to selection
   dt_lib_geotagging_t *d = self->data;
   GtkWidget *win = dt_ui_main_window(darktable.gui->ui);
-  GtkWidget *filechooser = gtk_file_chooser_dialog_new(
+  dt_studio_file_t *filechooser = dt_studio_file_new(
             _("open GPX file"), GTK_WINDOW(win), GTK_FILE_CHOOSER_ACTION_OPEN,
-            _("preview"), GTK_RESPONSE_ACCEPT,
-            _("_cancel"), GTK_RESPONSE_CANCEL,
-            _("_open"), GTK_RESPONSE_OK, (char *)NULL);
-#ifdef GDK_WINDOWING_QUARTZ
-  dt_osx_disallow_fullscreen(filechooser);
-#endif
+            _("preview"), _("_cancel"));
+  dt_studio_file_restore("ui_last/gpx_last_directory", filechooser);
 
-  dt_conf_get_folder_to_file_chooser("ui_last/gpx_last_directory", GTK_FILE_CHOOSER(filechooser));
-
-  GtkFileFilter *filter;
-  filter = GTK_FILE_FILTER(gtk_file_filter_new());
-  gtk_file_filter_add_custom(filter, GTK_FILE_FILTER_FILENAME | GTK_FILE_FILTER_MIME_TYPE,
-                             _lib_geotagging_filter_gpx, NULL, NULL);
+  GtkFileFilter *filter = gtk_file_filter_new();
+  gtk_file_filter_add_pattern(filter, "*.gpx");
+  gtk_file_filter_add_pattern(filter, "*.GPX");
   gtk_file_filter_set_name(filter, _("GPS data exchange format"));
-  gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(filechooser), filter);
+  dt_studio_file_add_filter(filechooser, filter);
 
   filter = GTK_FILE_FILTER(gtk_file_filter_new());
   gtk_file_filter_add_pattern(filter, "*");
   gtk_file_filter_set_name(filter, _("all files"));
-  gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(filechooser), filter);
+  dt_studio_file_add_filter(filechooser, filter);
 
   if(!d->imgs)
     _setup_selected_images_list(self);
 
-  int res = gtk_dialog_run(GTK_DIALOG(filechooser));
-  while(res == GTK_RESPONSE_ACCEPT)
+  int res = GTK_RESPONSE_REJECT;
+  while(res == GTK_RESPONSE_REJECT)
   {
-    _preview_gpx_file(filechooser, self);
-    res = gtk_dialog_run(GTK_DIALOG(filechooser));
+    res = dt_studio_file_run(filechooser);
+    if(res == GTK_RESPONSE_ACCEPT) res = _preview_gpx_file(filechooser, self);
   }
   if(res == GTK_RESPONSE_OK)
   {
-    dt_conf_set_folder_from_file_chooser("ui_last/gpx_last_directory", GTK_FILE_CHOOSER(filechooser));
+    dt_studio_file_remember("ui_last/gpx_last_directory", filechooser);
 
-    gchar *filename = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(filechooser));
+    gchar *filename = dt_studio_file_get_filename(filechooser);
 
 #ifdef HAVE_MAP
     if(d->map.view)
@@ -1011,8 +1006,7 @@ static void _choose_gpx_callback(GtkWidget *widget, dt_lib_module_t *self)
     g_free(filename);
   }
 
-  gtk_widget_destroy(filechooser);
-  //   dt_control_queue_redraw_center();
+  g_object_unref(filechooser);
 }
 
 static int _sort_timezones(gconstpointer a, gconstpointer b)
@@ -1872,9 +1866,9 @@ void gui_init(dt_lib_module_t *self)
   gtk_entry_completion_set_text_column(completion, 0);
   gtk_entry_completion_set_inline_completion(completion, TRUE);
   gtk_entry_completion_set_popup_set_width(completion, FALSE);
-  gtk_entry_completion_set_match_func(completion, _completion_match_func, NULL, NULL);
   gtk_entry_completion_set_minimum_key_length(completion, 0);
-  gtk_entry_set_completion(GTK_ENTRY(d->timezone), completion);
+  dt_studio_suggestions(GTK_ENTRY(d->timezone), completion, _completion_match_func);
+  g_object_unref(completion);
   dt_gui_connect_key(d->timezone, _timezone_key_pressed, self);
   dt_gui_connect_focus(d->timezone, NULL, _timezone_focus_out, self);
 
@@ -1914,7 +1908,7 @@ void gui_init(dt_lib_module_t *self)
   model = gtk_list_store_new(DT_GEO_TRACKS_NUM_COLS, G_TYPE_BOOLEAN, G_TYPE_STRING,
                              G_TYPE_INT, G_TYPE_INT, G_TYPE_INT, G_TYPE_STRING);
 
-  d->map.gpx_view = gtk_tree_view_new_with_model(GTK_TREE_MODEL(model));
+  d->map.gpx_view = dt_studio_tree_new_with_model(GTK_TREE_MODEL(model));
   g_object_unref(model);
   gtk_widget_set_name(d->map.gpx_view, "gpx_list");
   gtk_widget_set_tooltip_text(GTK_WIDGET(d->map.gpx_view),
@@ -1924,12 +1918,12 @@ void gui_init(dt_lib_module_t *self)
                                 "\n- the number of matching images"
                                 " based on images date/time, offset and time zone"
                                 "\n- more detailed time information hovering the row"));
-  renderer = gtk_cell_renderer_toggle_new();
+  renderer = dt_studio_check_cell_new();
   g_signal_connect(renderer, "toggled", G_CALLBACK(_track_seg_toggled), self);
   GtkTreeViewColumn *column = gtk_tree_view_column_new_with_attributes("", renderer, "active", DT_GEO_TRACKS_ACTIVE, NULL);
   gtk_tree_view_append_column(GTK_TREE_VIEW(d->map.gpx_view), column);
   d->map.sel_tracks = column;
-  GtkWidget *button = gtk_check_button_new();
+  GtkWidget *button = dt_studio_check_new(NULL);
   gtk_widget_show(button);
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(button), FALSE);
   gtk_tree_view_column_set_widget(column, button);
@@ -1970,10 +1964,10 @@ void gui_init(dt_lib_module_t *self)
   gtk_grid_set_column_spacing(grid, DT_PIXEL_APPLY_DPI(5));
   line = 0;
 
-  d->map.preview_button = gtk_check_button_new_with_label(_("preview images"));
+  d->map.preview_button = dt_studio_check_new(_("preview images"));
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(d->map.preview_button), TRUE);
   gtk_widget_set_sensitive(d->map.preview_button, FALSE);
-  gtk_label_set_ellipsize(GTK_LABEL(gtk_bin_get_child(GTK_BIN(d->map.preview_button))), PANGO_ELLIPSIZE_END);
+  gtk_label_set_ellipsize(GTK_LABEL(dt_studio_check_label(d->map.preview_button)), PANGO_ELLIPSIZE_END);
   gtk_grid_attach(grid, d->map.preview_button, 0, line, 1, 1);
   gtk_widget_set_tooltip_text(d->map.preview_button, _("show on map matching images"));
   g_signal_connect(GTK_TOGGLE_BUTTON(d->map.preview_button), "toggled", G_CALLBACK(_images_preview_toggled), self);

@@ -20,6 +20,7 @@
 #include "common/darktable.h"
 #include "common/color_picker.h"
 #include "gui/accelerators.h"
+#include "gui/studio_private.h"
 #include "scopes.h"
 #include "scopes/vectorscope.h"
 
@@ -43,6 +44,10 @@ static void _lib_histogram_get_sector_angles(dt_lib_module_t *self,
                                              const int rotation,
                                              float *angles,
                                              int *n);
+static const uint32_t *_lib_histogram_get_bins(dt_lib_module_t *self,
+                                               int *count,
+                                               uint32_t *peak,
+                                               gboolean *linear);
 
 static const gchar *rgb_names[DT_SCOPES_RGB_N] =
   { N_("red"),
@@ -226,6 +231,7 @@ static gboolean _drawable_draw_callback(GtkWidget *widget,
                                         cairo_t *crf,
                                         dt_scopes_t *s)
 {
+  dt_studio_painted(widget, "ds-canvas");
   dt_times_t start;
   dt_get_perf_times(&start);
 
@@ -762,6 +768,7 @@ void gui_init(dt_lib_module_t *self)
   darktable.lib->proxy.histogram.set_type = _lib_histogram_set_type;
   darktable.lib->proxy.histogram.get_sector_angles = _lib_histogram_get_sector_angles;
   darktable.lib->proxy.histogram.set_harmony_callback = _lib_histogram_set_harmony_callback;
+  darktable.lib->proxy.histogram.get_bins = _lib_histogram_get_bins;
 
   // create widgets
   dt_action_t *dark =
@@ -967,6 +974,15 @@ void gui_cleanup(dt_lib_module_t *self)
 
   dt_free_align(self->data);
   self->data = NULL;
+}
+
+static const uint32_t *_lib_histogram_get_bins(dt_lib_module_t *self,
+                                               int *count,
+                                               uint32_t *peak,
+                                               gboolean *linear)
+{
+  const dt_scopes_t *s = self->data;
+  return dt_scopes_hist_bins(&s->modes[DT_SCOPES_MODE_HISTOGRAM], count, peak, linear);
 }
 
 static void _lib_histogram_get_harmony(dt_lib_module_t *self,

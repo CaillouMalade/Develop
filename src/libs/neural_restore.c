@@ -216,6 +216,8 @@
 #include "dtgtk/button.h"
 #include "dtgtk/paint.h"
 #include "gui/accelerators.h"
+#include "gui/studio_private.h"
+#include "gui/studio_files.h"
 #include "imageio/imageio_common.h"
 #include "imageio/imageio_module.h"
 
@@ -3814,12 +3816,13 @@ static gboolean _zoom_tooltip_draw(GtkWidget *widget, cairo_t *cr,
   cairo_paint(cr);
   cairo_restore(cr);
 
-  // divider line
-  cairo_set_source_rgb(cr, 1.0, 1.0, 1.0);
-  cairo_set_line_width(cr, 1.5);
+  cairo_set_source_rgb(cr, .82, .82, .82);
+  cairo_set_line_width(cr, DT_PIXEL_APPLY_DPI(1.));
   cairo_move_to(cr, div_x, oy);
   cairo_line_to(cr, div_x, oy + img_h);
   cairo_stroke(cr);
+  dt_studio_handle(cr, div_x, oy + img_h/2., DT_PIXEL_APPLY_DPI(14.), DT_PIXEL_APPLY_DPI(10.),
+                   gtk_widget_has_visible_focus(widget), FALSE);
 
   cairo_surface_destroy(before_surf);
   cairo_surface_destroy(after_surf);
@@ -3895,6 +3898,25 @@ static gboolean _preview_query_tooltip(GtkWidget *widget,
   return TRUE;
 }
 
+static gboolean _split_key(GtkEventControllerKey *controller, guint key, guint code,
+                           GdkModifierType state, dt_lib_module_t *self)
+{
+  dt_lib_neural_restore_t *d = self->data;
+  if(!d->preview_ready || d->picking_thumbnail || d->preview_generating) return FALSE;
+  const float step = state & GDK_SHIFT_MASK ? .005f : .025f;
+  switch(key)
+  {
+    case GDK_KEY_Left: d->split_pos = MAX(0.f, d->split_pos - step); break;
+    case GDK_KEY_Right: d->split_pos = MIN(1.f, d->split_pos + step); break;
+    case GDK_KEY_Home: d->split_pos = 0.f; break;
+    case GDK_KEY_End: d->split_pos = 1.f; break;
+    case GDK_KEY_BackSpace: d->split_pos = .5f; break;
+    default: return FALSE;
+  }
+  gtk_widget_queue_draw(d->preview_area);
+  return TRUE;
+}
+
 static gboolean _preview_draw(GtkWidget *widget,
                               cairo_t *cr,
                               dt_lib_module_t *self)
@@ -3904,8 +3926,8 @@ static gboolean _preview_draw(GtkWidget *widget,
   const int w = gtk_widget_get_allocated_width(widget);
   const int h = gtk_widget_get_allocated_height(widget);
 
-  // background
-  cairo_set_source_rgb(cr, 0.15, 0.15, 0.15);
+  dt_studio_painted(widget, "ds-graph");
+  cairo_set_source_rgb(cr, 35/255., 35/255., 35/255.);
   cairo_rectangle(cr, 0, 0, w, h);
   cairo_fill(cr);
 
@@ -4009,12 +4031,7 @@ static gboolean _preview_draw(GtkWidget *widget,
 
   if(!d->preview_ready || !d->cairo_before || !d->cairo_after)
   {
-    cairo_set_source_rgb(cr, 0.5, 0.5, 0.5);
-    cairo_select_font_face(cr, "sans-serif",
-                           CAIRO_FONT_SLANT_NORMAL,
-                           CAIRO_FONT_WEIGHT_NORMAL);
-    cairo_set_font_size(cr, 12.0);
-    cairo_text_extents_t ext;
+    cairo_set_source_rgb(cr, .67, .67, .67);
     const char *text = !d->model_available
       ? _("model not available")
       : d->preview_generating
@@ -4026,9 +4043,7 @@ static gboolean _preview_draw(GtkWidget *widget,
       : d->preview_error == DT_NR_PREVIEW_ERR_INIT_FAILED
       ? _("preview initialization failed")
       : _("select an image to preview");
-    cairo_text_extents(cr, text, &ext);
-    cairo_move_to(cr, (w - ext.width) / 2.0, (h + ext.height) / 2.0);
-    cairo_show_text(cr, text);
+    dt_studio_control_text(widget, cr, text, 0., h / 2., w, PANGO_ALIGN_CENTER);
     return FALSE;
   }
 
@@ -4073,12 +4088,13 @@ static gboolean _preview_draw(GtkWidget *widget,
   cairo_paint(cr);
   cairo_restore(cr);
 
-  // divider line
-  cairo_set_source_rgb(cr, 1.0, 1.0, 1.0);
-  cairo_set_line_width(cr, 1.5);
+  cairo_set_source_rgb(cr, .82, .82, .82);
+  cairo_set_line_width(cr, DT_PIXEL_APPLY_DPI(1.));
   cairo_move_to(cr, div_x, oy);
   cairo_line_to(cr, div_x, oy + img_h);
   cairo_stroke(cr);
+  dt_studio_handle(cr, div_x, oy + img_h/2., DT_PIXEL_APPLY_DPI(14.), DT_PIXEL_APPLY_DPI(10.),
+                   gtk_widget_has_visible_focus(widget), FALSE);
 
   cairo_surface_destroy(before_surf);
   cairo_surface_destroy(after_surf);
@@ -4449,13 +4465,9 @@ static void _output_pattern_browse(GtkWidget *button,
 {
   dt_lib_neural_restore_t *d
     = (dt_lib_neural_restore_t *)self->data;
-  GtkWidget *dialog
-    = gtk_file_chooser_dialog_new(_("select directory"),
-                                  GTK_WINDOW(dt_ui_main_window(darktable.gui->ui)),
-                                  GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER,
-                                  _("_cancel"), GTK_RESPONSE_CANCEL,
-                                  _("_select"), GTK_RESPONSE_ACCEPT,
-                                  NULL);
+  dt_studio_file_t *dialog
+    = dt_studio_file_new(_("select directory"), GTK_WINDOW(dt_ui_main_window(darktable.gui->ui)),
+                                  GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER, _("_select"), _("_cancel"));
 
   // the entry holds a whole path now, so split it. an emptied one has no halves
   // to keep, and g_path_get_basename("") would name the file "."
@@ -4466,11 +4478,11 @@ static void _output_pattern_browse(GtkWidget *button,
     : _task_output_pattern(d->task);
   char *cur_dir = g_path_get_dirname(edited);
   if(g_file_test(cur_dir, G_FILE_TEST_IS_DIR))
-    gtk_file_chooser_set_current_folder(GTK_FILE_CHOOSER(dialog), cur_dir);
+    dt_studio_file_set_folder(dialog, cur_dir);
 
-  if(gtk_dialog_run(GTK_DIALOG(dialog)) == GTK_RESPONSE_ACCEPT)
+  if(dt_studio_file_run(dialog) == GTK_RESPONSE_ACCEPT)
   {
-    char *folder = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(dialog));
+    char *folder = dt_studio_file_get_filename(dialog);
     if(folder)
     {
       // the dialog only picks a folder, so keep whatever names the file. "." and
@@ -4493,7 +4505,7 @@ static void _output_pattern_browse(GtkWidget *button,
   }
   g_free(cur_dir);
   g_free(edited);
-  gtk_widget_destroy(dialog);
+  g_object_unref(dialog);
 }
 
 void gui_init(dt_lib_module_t *self)
@@ -4588,6 +4600,10 @@ void gui_init(dt_lib_module_t *self)
 
   // preview area (resizable via dt_ui_resize_wrap)
   d->preview_area = GTK_WIDGET(dt_ui_resize_wrap(NULL, 200, CONF_PREVIEW_HEIGHT));
+  dt_gui_add_class(d->preview_area, "ds-graph");
+  gtk_widget_set_can_focus(d->preview_area, TRUE);
+  atk_object_set_name(gtk_widget_get_accessible(d->preview_area), _("preview comparison"));
+  dt_gui_connect_key(d->preview_area, _split_key, self);
   g_signal_connect(d->preview_area, "draw",
                    G_CALLBACK(_preview_draw), self);
   dt_gui_connect_click(d->preview_area, _preview_button_press_cb, _preview_button_release_cb, self);
@@ -4694,7 +4710,7 @@ void gui_init(dt_lib_module_t *self)
   // off, every pixel is denoised but wide-gamut colors may be clipped.
   // only affects denoise; upscale always uses the model output.
   d->preserve_wide_gamut_toggle
-    = gtk_check_button_new_with_label(_("preserve wide-gamut colors"));
+    = dt_studio_check_new(_("preserve wide-gamut colors"));
   gtk_toggle_button_set_active(
     GTK_TOGGLE_BUTTON(d->preserve_wide_gamut_toggle),
     dt_conf_key_exists(CONF_PRESERVE_WIDE_GAMUT)
@@ -4710,7 +4726,7 @@ void gui_init(dt_lib_module_t *self)
 
   // add to catalog
   GtkWidget *catalog_box = dt_gui_hbox();
-  d->catalog_toggle = gtk_check_button_new_with_label(_("add to the current collection"));
+  d->catalog_toggle = dt_studio_check_new(_("add to the current collection"));
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(d->catalog_toggle),
                                dt_conf_key_exists(CONF_ADD_CATALOG)
                                  ? dt_conf_get_bool(CONF_ADD_CATALOG)

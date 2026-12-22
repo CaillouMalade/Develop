@@ -382,11 +382,8 @@ void dt_masks_refine_bypass_commit(const dt_iop_module_t *const module,
   dt_iop_gui_blend_data_t *const bd = module ? module->blend_data : NULL;
   if(!bd) return;
 
-  // read the params being committed, which the caller copied into the piece,
-  // never module->blend_params: dt_dev_pixelpipe_synch_all commits the
-  // defaults before replaying history, and dt_iop_commit_blend_params writes
-  // module->blend_params after this runs. During a replay they hold the
-  // defaults, without FLEXI and with no mask_id, so the snapshot would be empty
+  // each piece needs the mask at this history step. The GUI keeps the
+  // current edit while the pipe replays defaults and earlier steps.
   const dt_develop_blend_params_t *const bp = piece->blendop_data;
   if(!bp || !(bp->mask_mode & DEVELOP_MASK_FLEXI)) return;
 

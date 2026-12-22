@@ -37,6 +37,7 @@
 #include "dtgtk/expander.h"
 #include "dtgtk/togglebutton.h"
 #include "gui/gtk.h"
+#include "gui/studio_private.h"
 #include "libs/lib.h"
 
 int dt_masks_gui_panel_position(void)
@@ -1558,7 +1559,7 @@ static GtkWidget *_masks_position_check(GtkWidget *box,
                                         const char *conf,
                                         const gboolean visible)
 {
-  GtkWidget *check = gtk_check_button_new_with_label(label);
+  GtkWidget *check = dt_studio_check_new(label);
   gtk_widget_set_tooltip_text(check, tip);
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(check), dt_conf_get_bool(conf));
   gtk_widget_set_no_show_all(check, TRUE);

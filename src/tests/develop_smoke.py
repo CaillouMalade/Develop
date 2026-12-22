@@ -197,8 +197,7 @@ def desktop_editor(executable, root, source, *, preview=False):
                             trace = line.strip()
                     if editor.poll() is not None:
                         raise RuntimeError(f"desktop exited during startup ({editor.returncode})")
-                    if ("[studio] editor theme=develop base=1 style=1 toolbar=1 adjust=1 viewer=1 browser=" in trace
-                            and trace.endswith(("=right", "=bottom"))):
+                    if "[studio] editor theme=develop base=1 style=1 toolbar=1 adjust=1 viewer=1 browser=bottom" in trace:
                         print("preview settings" if preview else "fresh profile", source.name, trace, flush=True)
                         return
                     time.sleep(0.2)
@@ -292,6 +291,7 @@ def _check_packaged_edits(root, run):
     ones = [1.] * 4
     recipes = {
         "developlayer": struct.pack("<ii f 48x", 1, 1, .75),
+        "develophdr": struct.pack("<4f", 50, 25, 0, 0),
         "developcolor": struct.pack("<i11f308x", 1, 0, 360, 0, 1, .5, 45, .2, 0, 0, 0, 0),
         "developdetail": struct.pack("<8f", 1.5, 2, 0, .4, .25, .5, .5, 0),
         "developlevels": struct.pack("<20f", *zeros, 1.4, 1, 1, 1, *ones, *zeros, *ones),
@@ -351,9 +351,34 @@ def _check_editor_exports(root, run):
         raise RuntimeError("incorrect rotation or flip undo")
     if tools["perspective"] != export(2, "reopened-tools"):
         raise RuntimeError("tool changes did not survive reopen")
+    grain = export(2, "grain")
+    uniform = export(2, "uniform")
+    if tools["detail"] == grain or tools["detail"] != export(2, "grain-undo"):
+        raise RuntimeError("grain did not render or did not undo cleanly")
+    if grain == uniform or uniform != export(2, "uniform-undo") or grain != export(2, "grain-restored"):
+        raise RuntimeError("switching grain type did not restore each individual preset")
+    grade = export(3, "wheel")
+    ungraded = export(3, "wheel-undo")
+    if grade == ungraded or grade != export(3, "wheel-redo"):
+        raise RuntimeError("three-way grading did not render or did not redo cleanly")
+    auto = export(3, "haze-auto")
+    sampled = export(3, "haze-sampled")
+    if auto == sampled or auto != export(3, "haze-undo") or sampled != export(3, "haze-redo"):
+        raise RuntimeError("sampling the haze color did not render, undo or redo correctly")
+    if auto != export(3, "haze-reset"):
+        raise RuntimeError("automatic shadow tone did not restore the original dehaze result")
     tones = [sum(export(3, "tone-" + level)[2]) for level in ("low", "zero", "high")]
+    if ungraded != _rgb(directory / "tone-high.png"):
+        raise RuntimeError("one undo did not restore the ungraded image")
     if not tones[0] < tones[1] < tones[2]:
         raise RuntimeError("negative, zero and positive tone adjustments are out of order")
+    edited = export(5, "raw-edited")
+    if edited != export(5, "raw-reopened"):
+        raise RuntimeError("masked RAW edits changed on reopen")
+    for field in ("exposure", "saturation", "opacity", "amount"):
+        stepped = export(5, f"raw-{field}-step")
+        if stepped[:2] != edited[:2] or stepped == edited or export(5, f"raw-{field}-undo") != edited:
+            raise RuntimeError(f"incorrect first {field} step or undo on the reopened RAW")
     lens = {tag: export(5, "lens-" + tag) for tag in ("off", "both", "falloff", "distortion", "mix")}
     if len(set(lens.values())) != len(lens):
         raise RuntimeError("embedded lens adjustments did not change the rendered pixels independently")
@@ -364,10 +389,11 @@ def _check_editor_exports(root, run):
     print("editor export checks passed for layers, color, levels, curves, detail, geometry, optics and HDR")
 
 
-def studio_test(executable, root, *, render=None):
+def studio_test(executable, root, *, render=None, audit_scale=0):
     root.mkdir(parents=True, exist_ok=False)
     env = isolated(root)
     env.update(DEVELOP_TEST_ROOT=str(root), GTK_CSD="0", GTK_IM_MODULE="gtk-im-context-simple")
+    env.setdefault("DEVELOP_AUDIT_CONTROLS", "check")
     card = root / "card"
     card.mkdir()
     write_png(card / "frame-01.png")
@@ -381,6 +407,8 @@ def studio_test(executable, root, *, render=None):
 
     original = fingerprints(card)
     phases = ("editor", "editor-reopen") if render else ("first", "reopen", "preview")
+    if audit_scale:
+        phases = ("controls-2x" if audit_scale == 2 else "controls",)
     for phase in phases:
         if phase == "preview":
             # Use a copy so the unmodified profile also gets a normal second launch.
@@ -396,14 +424,14 @@ def studio_test(executable, root, *, render=None):
                 "comma=views/darkroom/zoom;item:fit\nperiod=views/darkroom/zoom;item:100%\n"
                 "comma=lib/albums/inspect;item:fit\nperiod=lib/albums/inspect;item:2x\n"
                 "F8=views/darkroom/guide lines/toggle\n", encoding="utf-8")
-        subprocess.run([executable, phase], cwd=root, env=env, timeout=180, check=True)
+        subprocess.run([executable, phase], cwd=root, env=env, timeout=420 if audit_scale else 180, check=True)
         if phase == "preview":
             keys = (profile / "shortcutsrc").read_text(encoding="utf-8").splitlines()
             if "F8=views/darkroom/guide lines/toggle" not in keys:
                 raise RuntimeError("the preview upgrade lost a custom shortcut")
         if fingerprints(card) != original or fingerprints(root / "Session") != original:
             raise RuntimeError("studio changed a source, import copy or sidecar")
-        if render:
+        if render or audit_scale:
             continue
         outputs = sorted((root / "Web").iterdir())
         if [p.name for p in outputs] != ["frame-01.jpg", "frame-02.jpg"] or any(
@@ -510,6 +538,9 @@ def smoke(cli, root, workflow=None, burst=False, studio=None):
     if studio:
         studio_test(studio, root / "workspace")
         studio_test(studio, root / "editor", render=run)
+        if os.environ.get("DEVELOP_AUDIT_DRAWERS") == "1":
+            for scale in (1, 2):
+                studio_test(studio, root / f"controls-{scale}x", audit_scale=scale)
     if fingerprints() != before:
         raise RuntimeError("input files changed or sidecars appeared")
     print("synthetic RAW and RGB renders passed")

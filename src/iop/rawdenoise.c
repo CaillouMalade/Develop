@@ -28,6 +28,7 @@
 #include "develop/tiling.h"
 #include "develop/openmp_maths.h"
 #include "dtgtk/drawingarea.h"
+#include "gui/studio_private.h"
 #include "gui/accelerators.h"
 #include "gui/gtk.h"
 #include "iop/iop_api.h"
@@ -681,6 +682,7 @@ static void dt_iop_rawdenoise_get_params(dt_iop_rawdenoise_params_t *p, const in
 
 static gboolean rawdenoise_draw(GtkWidget *widget, cairo_t *crf, dt_iop_module_t *self)
 {
+  dt_studio_painted(widget, "ds-graph");
   dt_iop_rawdenoise_gui_data_t *g = self->gui_data;
   dt_iop_rawdenoise_params_t p = *(dt_iop_rawdenoise_params_t *)self->params;
 
@@ -789,11 +791,7 @@ static gboolean rawdenoise_draw(GtkWidget *widget, cairo_t *crf, dt_iop_module_t
   cairo_set_line_width(cr, DT_PIXEL_APPLY_DPI(1.));
   for(int k = 0; k < DT_IOP_RAWDENOISE_BANDS; k++)
   {
-    cairo_arc(cr, width * p.x[ch][k], -height * p.y[ch][k], DT_PIXEL_APPLY_DPI(3.0), 0.0, 2.0 * M_PI);
-    if(g->x_move == k)
-      cairo_fill(cr);
-    else
-      cairo_stroke(cr);
+    dt_studio_point(cr, width * p.x[ch][k], -height * p.y[ch][k], g->x_move == k);
   }
 
   if(g->mouse_y > 0 || g->dragging)
@@ -1013,6 +1011,7 @@ void gui_init(dt_iop_module_t *self)
 
   GtkWidget *box_raw = self->widget = dt_gui_vbox(g->channel_tabs, g->area);
 
+  dt_gui_add_class(GTK_WIDGET(g->area), "ds-graph");
   g_signal_connect(G_OBJECT(g->area), "draw", G_CALLBACK(rawdenoise_draw), self);
   dt_gui_connect_click(g->area, rawdenoise_button_press, rawdenoise_button_release, self);
   dt_gui_connect_motion(g->area, rawdenoise_motion_notify, NULL, rawdenoise_leave_notify, self);

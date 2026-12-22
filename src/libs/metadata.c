@@ -21,6 +21,7 @@
 #include "common/debug.h"
 #include "control/signal.h"
 #include "dtgtk/button.h"
+#include "gui/studio_private.h"
 #include "gui/accelerators.h"
 #include "gui/gtk.h"
 #include "gui/gtkentry.h"
@@ -760,9 +761,8 @@ static void _add_selected_metadata(gchar *tagname, dt_lib_metadata_t *d)
   g_free(tagname);
 }
 
-static void _metadata_activated(GtkTreeView *tree_view,
-                                GtkTreePath *path,
-                                GtkTreeViewColumn *column,
+static void _metadata_activated(GtkWidget *list,
+                                const int row,
                                 dt_lib_metadata_t *d)
 {
   gchar *tagname = dt_metadata_tags_get_selected();
@@ -907,7 +907,7 @@ static void _menuitem_preferences(GSimpleAction *action,
   }
   dt_pthread_mutex_unlock(&darktable.metadata_threadsafe);
 
-  GtkWidget *view = gtk_tree_view_new_with_model(model);
+  GtkWidget *view = dt_studio_tree_new_with_model(model);
   d->tree_view = GTK_TREE_VIEW(view);
   g_object_unref(model);
   GtkCellRenderer *renderer = gtk_cell_renderer_text_new();
@@ -925,7 +925,7 @@ static void _menuitem_preferences(GSimpleAction *action,
   dt_gui_commit_on_focus_loss(renderer, &active_editable);
   gtk_tree_view_column_set_expand(column, TRUE);
   gtk_tree_view_append_column(GTK_TREE_VIEW(view), column);
-  renderer = gtk_cell_renderer_toggle_new();
+  renderer = dt_studio_check_cell_new();
   g_signal_connect(renderer, "toggled", G_CALLBACK(_visible_toggled_callback), store);
   column = gtk_tree_view_column_new_with_attributes
     (_("visible"), renderer,
@@ -946,7 +946,7 @@ static void _menuitem_preferences(GSimpleAction *action,
                 _("tick if the corresponding metadata is of interest for you"
                 "\nit will be visible from metadata editor, collection and import module"
                 "\nit will be also exported"));
-  renderer = gtk_cell_renderer_toggle_new();
+  renderer = dt_studio_check_cell_new();
   g_signal_connect(renderer, "toggled", G_CALLBACK(_private_toggled_callback), store);
   column = gtk_tree_view_column_new_with_attributes(_("private"), renderer,
                                                     "active", DT_METADATA_PREF_COL_PRIVATE, NULL);

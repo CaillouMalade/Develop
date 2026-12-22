@@ -518,13 +518,19 @@ static void _collection_changed(gpointer instance, const dt_collection_change_t 
   dt_studio_refresh();
 }
 
+static dt_studio_browser_t *_rating_controls(void)
+{
+  dt_studio_t *s = dt_studio_instance();
+  return s ? s->browser : NULL;
+}
+
 static void _caption(dt_cull_panel_t *d, cairo_t *cr, const dt_imgid_t id, const int slot,
                      const int x, const int y, const int width, const gboolean active,
                      const gboolean pinned)
 {
   const int labels = dt_colorlabels_get_labels(id);
   const int rating = dt_ratings_get(id);
-  const gboolean interactive = dt_studio_active() && width >= DT_PIXEL_APPLY_DPI(180);
+  const gboolean interactive = _rating_controls() && width >= DT_PIXEL_APPLY_DPI(180);
   gchar *file = dt_image_get_filename(id);
   GString *text = g_string_new(NULL);
   if(pinned) g_string_append_printf(text, "%s    ", _("reference"));
@@ -552,9 +558,9 @@ static void _caption(dt_cull_panel_t *d, cairo_t *cr, const dt_imgid_t id, const
   const int left = interactive ? MIN(x + (width - w) / 2, d->rating_x[slot] - DT_PIXEL_APPLY_DPI(16) - w)
                                : x + (width - w) / 2;
   cairo_move_to(cr, left, y - h/2);
-  if(active && dt_studio_active()) cairo_set_source_rgb(cr, .98, .98, .98);
-  else if(active) cairo_set_source_rgb(cr, 0.52, 0.87, 0.83);
-  else cairo_set_source_rgb(cr, 0.80, 0.81, 0.82);
+  if(active) cairo_set_source_rgb(cr, .98, .98, .98);
+  else if(pinned) cairo_set_source_rgb(cr, 240. / 255., 144. / 255., 58. / 255.);
+  else cairo_set_source_rgb(cr, 195. / 255., 195. / 255., 195. / 255.);
   pango_cairo_show_layout(cr, layout);
   g_object_unref(layout);
   g_string_free(text, TRUE);
@@ -583,11 +589,11 @@ static void _photo(dt_cull_panel_t *d, cairo_t *cr, const int pos, const int slo
   cairo_save(cr);
   if((active || pinned) && (!dt_studio_active() || slot < 0))
   {
-    if(dt_studio_active()) cairo_set_source_rgb(cr, .98, active ? .98 : .62, active ? .98 : .20);
-    else if(active) cairo_set_source_rgb(cr, 0.50, 0.84, 0.80);
-    else cairo_set_source_rgb(cr, 0.79, 0.69, 0.46);
-    cairo_rectangle(cr, x + 1, y + 1, width - 2, height - 2);
-    cairo_set_line_width(cr, 2);
+    if(active) cairo_set_source_rgb(cr, .98, .98, .98);
+    else cairo_set_source_rgb(cr, 240. / 255., 144. / 255., 58. / 255.);
+    const double inset = DT_PIXEL_APPLY_DPI(1.);
+    cairo_rectangle(cr, x + inset, y + inset, width - 2 * inset, height - 2 * inset);
+    cairo_set_line_width(cr, 2 * inset);
     cairo_stroke(cr);
   }
   if(slot >= 0)
@@ -651,21 +657,21 @@ static int _partner(dt_cull_panel_t *d)
 
 static gboolean _draw(GtkWidget *widget, cairo_t *cr, dt_cull_panel_t *d)
 {
+  dt_studio_painted(widget, "ds-canvas");
   if(!d->order || !d->groups) return FALSE;
   const int w = gtk_widget_get_allocated_width(widget), h = gtk_widget_get_allocated_height(widget);
   const int gap = DT_PIXEL_APPLY_DPI(8);
   const int first = d->start[d->group], end = d->start[d->group + 1];
   const int partner = _partner(d);
-  const gboolean studio = dt_studio_active();
-  const int marks = studio ? DT_PIXEL_APPLY_DPI(23) : 0;
+  const gboolean ratings = _rating_controls() != NULL;
+  const int marks = ratings ? DT_PIXEL_APPLY_DPI(23) : 0;
   const int strip = MIN(DT_PIXEL_APPLY_DPI(100) + marks, h / 5);
   d->strip_y = h - strip;
   d->cell = MAX(1, MIN(DT_PIXEL_APPLY_DPI(132), w));
   d->strip_size = MIN(MAX(1, w / d->cell), end - first);
   d->strip_start = CLAMP(d->pos - d->strip_size / 2, first, end - d->strip_size);
   d->strip_x = (w - d->strip_size * d->cell) / 2;
-  if(dt_studio_active()) cairo_set_source_rgb(cr, .098, .098, .098);
-  else cairo_set_source_rgb(cr, 0.10, 0.105, 0.11);
+  cairo_set_source_rgb(cr, 45. / 255., 45. / 255., 45. / 255.);
   cairo_paint(cr);
   const int col = partner < 0 ? w : w / 2;
   const int slot = partner >= 0 && d->pos != _anchor(d) ? 1 : 0;
@@ -673,18 +679,15 @@ static gboolean _draw(GtkWidget *widget, cairo_t *cr, dt_cull_panel_t *d)
   _photo(d, cr, d->pos, slot, slot * col + gap, gap, col - 2 * gap, d->strip_y - 2 * gap);
   if(partner >= 0)
     _photo(d, cr, partner, 1 - slot, (1 - slot) * col + gap, gap, col - 2 * gap, d->strip_y - 2 * gap);
-  if(studio)
-  {
-    cairo_set_source_rgb(cr, .145, .145, .145);
-    cairo_rectangle(cr, 0, d->strip_y - gap/2, w, strip + gap/2);
-    cairo_fill(cr);
-  }
+  cairo_set_source_rgb(cr, 25. / 255., 25. / 255., 25. / 255.);
+  cairo_rectangle(cr, 0, d->strip_y - gap/2, w, DT_PIXEL_APPLY_DPI(1.));
+  cairo_fill(cr);
   for(int i = 0; i < d->strip_size; i++)
   {
     const int pos = d->strip_start + i;
     const int x = d->strip_x + i * d->cell;
     _photo(d, cr, pos, -1, x + gap/2, d->strip_y, d->cell - gap, strip - gap - marks);
-    if(studio)
+    if(ratings)
     {
       const dt_cull_item_t *item = _item(d, pos);
       const double space = DT_PIXEL_APPLY_DPI(14);
@@ -699,16 +702,17 @@ static void _clicked(GtkGestureSingle *gesture, const int n, const double x, con
                      dt_cull_panel_t *d)
 {
   if(!d->order || dt_gui_current_button(gesture) != GDK_BUTTON_PRIMARY) return;
+  dt_studio_browser_t *ratings = _rating_controls();
   if(y >= d->strip_y && x >= d->strip_x && x < d->strip_x + d->strip_size * d->cell)
   {
     const int i = ((int)x - d->strip_x) / d->cell;
     _show(d, d->strip_start + i);
-    if(dt_studio_active() && fabs(y - gtk_widget_get_allocated_height(d->viewer) + DT_PIXEL_APPLY_DPI(19.5))
+    if(ratings && fabs(y - gtk_widget_get_allocated_height(d->viewer) + DT_PIXEL_APPLY_DPI(19.5))
                               < DT_PIXEL_APPLY_DPI(10))
     {
       const double space = DT_PIXEL_APPLY_DPI(14);
       if(n == 1)
-        dt_studio_rate_at(dt_studio_instance()->browser, d->viewer, dt_cull_current(),
+        dt_studio_rate_at(ratings, d->viewer, dt_cull_current(),
                           x - d->strip_x - i * d->cell - d->cell / 2. + 2.77 * space, space, x, y);
       return;
     }
@@ -717,7 +721,7 @@ static void _clicked(GtkGestureSingle *gesture, const int n, const double x, con
   {
     const int partner = _partner(d);
     const gboolean left = x < gtk_widget_get_allocated_width(d->viewer) / 2;
-    if(dt_studio_active() && fabs(y - d->rating_y) < DT_PIXEL_APPLY_DPI(11))
+    if(ratings && fabs(y - d->rating_y) < DT_PIXEL_APPLY_DPI(11))
     {
       const int slot = partner >= 0 && !left;
       const double space = DT_PIXEL_APPLY_DPI(16);
@@ -728,7 +732,7 @@ static void _clicked(GtkGestureSingle *gesture, const int n, const double x, con
         const dt_imgid_t id = d->rating_id[slot];
         if(partner >= 0 && _item(d, partner)->id == id) _show(d, partner);
         if(dt_cull_current() == id)
-          dt_studio_rate_at(dt_studio_instance()->browser, d->viewer, id, offset, space, x, y);
+          dt_studio_rate_at(ratings, d->viewer, id, offset, space, x, y);
         return;
       }
     }
@@ -934,10 +938,10 @@ static void _review_filter(GtkButton *button, dt_cull_panel_t *d)
   dt_studio_refresh();
 }
 
-static void _threshold(GtkRange *range, dt_cull_panel_t *d)
+static void _threshold(GtkWidget *range, dt_cull_panel_t *d)
 {
   if(d->updating || !d->order) return;
-  dt_bauhaus_slider_set(d->similarity, gtk_range_get_value(range));
+  dt_bauhaus_slider_set(d->similarity, dt_studio_range_get(range));
 }
 
 static void _finish_review(GtkButton *button, gpointer data)
@@ -967,7 +971,7 @@ static GtkWidget *_review_button(const dt_studio_icon_t icon, const char *label,
 static GtkWidget *_review_check(const char *label, dt_cull_panel_t *d)
 {
   gchar *title = dt_studio_title(label);
-  GtkWidget *widget = gtk_check_button_new_with_label(title);
+  GtkWidget *widget = dt_studio_check_new(title);
   g_free(title);
   gtk_widget_set_focus_on_click(widget, FALSE);
   g_signal_connect(widget, "toggled", G_CALLBACK(_review_toggle), d);
@@ -1041,10 +1045,8 @@ static void _review_new(dt_studio_t *s, dt_cull_panel_t *d)
   gtk_box_reorder_child(GTK_BOX(s->root), s->reviewbar, 0);
 
   d->grouping = _review_check(_("enable groups"), d);
-  d->threshold = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 0, 100, 1);
-  gtk_scale_set_draw_value(GTK_SCALE(d->threshold), FALSE);
+  d->threshold = dt_studio_range_new(0, 100, 1, 75, _("similarity"));
   gtk_widget_set_hexpand(d->threshold, TRUE);
-  gtk_widget_set_can_focus(d->threshold, FALSE);
   gtk_widget_set_tooltip_text(d->threshold, _("lower values create fewer, larger groups"));
   g_signal_connect(d->threshold, "value-changed", G_CALLBACK(_threshold), d);
   d->percentage = dt_studio_label("", "ds-percentage", .5);
@@ -1137,7 +1139,7 @@ void dt_studio_review_layout(dt_studio_t *s)
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(d->grouping), !d->ungrouped);
   gtk_widget_set_sensitive(d->threshold, !d->ungrouped);
   const int value = dt_bauhaus_slider_get(d->similarity);
-  gtk_range_set_value(GTK_RANGE(d->threshold), value);
+  dt_studio_range_set(d->threshold, value);
   gchar *text = g_strdup_printf("%d%%", value);
   gtk_label_set_text(GTK_LABEL(d->percentage), text);
   g_free(text);

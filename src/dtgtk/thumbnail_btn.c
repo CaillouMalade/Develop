@@ -18,6 +18,7 @@
 #include "common/gdk_event_utils.h"
 #include "thumbnail_btn.h"
 #include "gui/gtk.h"
+#include "gui/studio_private.h"
 #include <string.h>
 
 G_DEFINE_TYPE(GtkDarktableThumbnailBtn, dtgtk_thumbnail_btn, GTK_TYPE_DRAWING_AREA);
@@ -44,6 +45,7 @@ static gboolean _thumbnail_btn_draw(GtkWidget *widget, cairo_t *cr)
 
   if(gtk_widget_get_allocated_height(widget) < 2 || gtk_widget_get_allocated_width(widget) < 2) return TRUE;
 
+  dt_studio_painted(widget, "ds-thumb-mark");
   GtkStateFlags state = gtk_widget_get_state_flags(widget);
 
   GdkRGBA *fg_color, *bg_color;
@@ -86,8 +88,8 @@ static gboolean _thumbnail_btn_draw(GtkWidget *widget, cairo_t *cr)
     const float icon_y = padding.top * allocation.height / 100.0f;
     const float icon_w = allocation.width - (padding.left + padding.right) * allocation.width / 100.0f;
     const float icon_h = allocation.height - (padding.top + padding.bottom) * allocation.height / 100.0f;
-    DTGTK_THUMBNAIL_BTN(widget)->icon(
-        cr, icon_x, icon_y, icon_w, icon_h, flags,
+    dt_studio_glyph(widget, cr, DTGTK_THUMBNAIL_BTN(widget)->icon,
+        icon_x, icon_y, icon_w, icon_h, flags,
         DTGTK_THUMBNAIL_BTN(widget)->icon_data ? DTGTK_THUMBNAIL_BTN(widget)->icon_data : bg_color);
   }
   // and eventually the image border

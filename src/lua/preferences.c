@@ -19,6 +19,7 @@
 #include "lua/preferences.h"
 #include "control/conf.h"
 #include "gui/gtk.h"
+#include "gui/studio_private.h"
 #include "lua/call.h"
 #include "lua/widget/widget.h"
 #include <glib.h>
@@ -344,9 +345,8 @@ static void response_callback_filechooser(GtkDialog *dialog, gint response_id, p
   {
     char pref_name[1024];
     get_pref_name(pref_name, sizeof(pref_name), cur_elt->script, cur_elt->name);
-    gchar *path = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(cur_elt->widget));
-    dt_conf_set_string(pref_name, path);
-    g_free(path);
+    const char *path = dt_studio_location_get(cur_elt->widget);
+    dt_conf_set_string(pref_name, path ? path : "");
   }
 }
 
@@ -423,8 +423,7 @@ static void reset_widget_dir_cb(GtkGestureSingle *gesture, gint n_press, gdouble
 {
   if(n_press == 2)
   {
-    gtk_file_chooser_set_current_folder(GTK_FILE_CHOOSER(cur_elt->widget),
-                                        cur_elt->type_data.dir_data.default_value);
+    dt_studio_location_set(cur_elt->widget, cur_elt->type_data.dir_data.default_value);
   }
 }
 
@@ -433,8 +432,7 @@ static void reset_widget_file_cb(GtkGestureSingle *gesture, gint n_press, gdoubl
 {
   if(n_press == 2)
   {
-    gtk_file_chooser_set_filename(GTK_FILE_CHOOSER(cur_elt->widget),
-                                  cur_elt->type_data.file_data.default_value);
+    dt_studio_location_set(cur_elt->widget, cur_elt->type_data.file_data.default_value);
   }
 }
 
@@ -537,7 +535,7 @@ static void update_widget_dir(pref_element* cur_elt, GtkWidget* dialog, GtkWidge
   char pref_name[1024];
   get_pref_name(pref_name, sizeof(pref_name), cur_elt->script, cur_elt->name);
   const char *str = dt_conf_get_string_const(pref_name);
-  gtk_file_chooser_set_filename(GTK_FILE_CHOOSER(cur_elt->widget), str);
+  dt_studio_location_set(cur_elt->widget, str);
   dt_gui_connect_click(labelev, reset_widget_dir_cb, NULL, cur_elt);
   g_signal_connect(G_OBJECT(dialog), "response", G_CALLBACK(response_callback_filechooser), cur_elt);
 }
@@ -548,7 +546,7 @@ static void update_widget_file(pref_element* cur_elt, GtkWidget* dialog, GtkWidg
   char pref_name[1024];
   get_pref_name(pref_name, sizeof(pref_name), cur_elt->script, cur_elt->name);
   const char *str = dt_conf_get_string_const(pref_name);
-  gtk_file_chooser_set_filename(GTK_FILE_CHOOSER(cur_elt->widget), str);
+  dt_studio_location_set(cur_elt->widget, str);
   dt_gui_connect_click(labelev, reset_widget_file_cb, NULL, cur_elt);
   g_signal_connect(G_OBJECT(dialog), "response", G_CALLBACK(response_callback_filechooser), cur_elt);
 }
@@ -675,8 +673,7 @@ static int register_pref_sub(lua_State *L)
       if(!dt_conf_key_exists(pref_name)) {
         dt_conf_set_string(pref_name, built_elt->type_data.dir_data.default_value);
       }
-      built_elt->widget = gtk_file_chooser_button_new(_("select directory"), GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER);
-      gtk_file_chooser_button_set_width_chars(GTK_FILE_CHOOSER_BUTTON(built_elt->widget), 20);
+      built_elt->widget = dt_studio_location_new(_("select directory"), TRUE);
       g_object_ref_sink(G_OBJECT(built_elt->widget));
       built_elt->tooltip_reset = g_strdup_printf( _("double-click to reset to `%s'"), built_elt->type_data.dir_data.default_value);
       built_elt->update_widget = update_widget_dir;
@@ -688,8 +685,7 @@ static int register_pref_sub(lua_State *L)
       if(!dt_conf_key_exists(pref_name))
         dt_conf_set_string(pref_name, built_elt->type_data.file_data.default_value);
 
-      built_elt->widget = gtk_file_chooser_button_new(_("select file"), GTK_FILE_CHOOSER_ACTION_OPEN);
-      gtk_file_chooser_button_set_width_chars(GTK_FILE_CHOOSER_BUTTON(built_elt->widget), 20);
+      built_elt->widget = dt_studio_location_new(_("select file"), FALSE);
       built_elt->tooltip_reset= g_strdup_printf( _("double-click to reset to `%s'"), built_elt->type_data.file_data.default_value);
       g_object_ref_sink(G_OBJECT(built_elt->widget));
       built_elt->update_widget = update_widget_file;

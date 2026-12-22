@@ -24,6 +24,7 @@
 #include "control/control.h"
 #include "develop/develop.h"
 #include "dtgtk/thumbtable.h"
+#include "gui/studio_private.h"
 #include "gui/gtk.h"
 #include "libs/lib.h"
 #include "libs/lib_api.h"
@@ -228,6 +229,7 @@ static gboolean _lib_darktable_draw_callback(GtkWidget *widget,
                                              cairo_t *cr,
                                              dt_lib_module_t *self)
 {
+  dt_studio_painted(widget, "ds-canvas");
   dt_lib_darktable_t *d = self->data;
 
   GtkStyleContext *context = gtk_widget_get_style_context(widget);

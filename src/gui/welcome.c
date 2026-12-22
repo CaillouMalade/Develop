@@ -22,6 +22,8 @@
 #include "control/conf.h"
 #include "dtgtk/button.h"
 #include "gui/gtk.h"
+#include "gui/studio_files.h"
+#include "gui/studio_private.h"
 #ifdef GDK_WINDOWING_QUARTZ
 #include "osx/osx.h"
 #endif
@@ -119,14 +121,7 @@ static void _free_page(gpointer p)
 
 static GtkWidget *_get_logo(void)
 {
-  const dt_logo_season_t season = dt_util_get_logo_season();
-  gchar *image_file =
-      season == DT_LOGO_SEASON_NONE
-          ? g_strdup_printf("%s/pixmaps/idbutton.svg", darktable.datadir)
-          : g_strdup_printf("%s/pixmaps/idbutton-%d.svg", darktable.datadir, season);
-
-  GdkPixbuf *pb = gdk_pixbuf_new_from_file_at_size(image_file, LOGO_SIZE, -1, NULL);
-  g_free(image_file);
+  GdkPixbuf *pb = dt_studio_logo(LOGO_SIZE);
 
   GtkWidget *logo;
   if(pb)
@@ -135,7 +130,7 @@ static GtkWidget *_get_logo(void)
     g_object_unref(pb);
   }
   else
-    logo = gtk_label_new("darktable");
+    logo = gtk_label_new("Develop");
 
   gtk_widget_set_name(logo, "welcome-logo");
   gtk_widget_set_halign(logo, GTK_ALIGN_CENTER);
@@ -165,7 +160,7 @@ static void _on_browse_dir_clicked(GtkWidget *btn, gpointer data)
   if(!GTK_IS_WINDOW(topwindow))
     topwindow = dt_ui_main_window(darktable.gui->ui);
 
-  GtkFileChooserNative *fc = gtk_file_chooser_native_new(
+  dt_studio_file_t *fc = dt_studio_file_new(
       _("select directory"), GTK_WINDOW(topwindow),
       GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER, _("_open"), _("_cancel"));
 
@@ -176,12 +171,12 @@ static void _on_browse_dir_clicked(GtkWidget *btn, gpointer data)
   if(dollar)
     *dollar = '\0';
   if(*old)
-    gtk_file_chooser_set_current_folder(GTK_FILE_CHOOSER(fc), old);
+    dt_studio_file_set_folder(fc, old);
   g_free(old);
 
-  if(gtk_native_dialog_run(GTK_NATIVE_DIALOG(fc)) == GTK_RESPONSE_ACCEPT)
+  if(dt_studio_file_run(fc) == GTK_RESPONSE_ACCEPT)
   {
-    gchar *dir = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(fc));
+    gchar *dir = dt_studio_file_get_filename(fc);
     // Escape backslashes (needed on Windows; harmless elsewhere).
     gchar *escaped = dt_util_str_replace(dir, "\\", "\\\\");
     gtk_entry_set_text(entry, escaped); // "changed" signal writes to conf
@@ -441,7 +436,7 @@ static GtkWidget *_build_page_widget(_dt_page_t *pg)
       gtk_widget_set_valign(lbl, GTK_ALIGN_CENTER);
       gtk_widget_set_hexpand(lbl, TRUE);
 
-      GtkWidget *cb = gtk_check_button_new();
+      GtkWidget *cb = dt_studio_check_new(NULL);
       gtk_widget_set_name(cb, "welcome-answer");
       gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(cb), q->default_active);
       gtk_widget_set_valign(cb, GTK_ALIGN_CENTER);
@@ -668,7 +663,7 @@ void dt_welcome_screen_show(dt_welcome_screen_t *ws)
   // Use a plain GtkWindow instead of GtkDialog so there is no
   // built-in (empty) action area leaving dead space at the bottom.
   GtkWidget *window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
-  gtk_window_set_title(GTK_WINDOW(window), _("Welcome to darktable!"));
+  gtk_window_set_title(GTK_WINDOW(window), _("Welcome to Develop!"));
   gtk_window_set_transient_for(GTK_WINDOW(window), main_win);
   gtk_window_set_modal(GTK_WINDOW(window), TRUE);
   gtk_window_set_destroy_with_parent(GTK_WINDOW(window), TRUE);
@@ -688,7 +683,7 @@ void dt_welcome_screen_show(dt_welcome_screen_t *ws)
   // ── static header (logo + app name) – never moves between pages ──────────
   dt_gui_box_add(GTK_BOX(content), _get_logo());
 
-  GtkWidget *app_name = gtk_label_new(_("Welcome to darktable!"));
+  GtkWidget *app_name = gtk_label_new(_("Welcome to Develop!"));
   gtk_widget_set_name(app_name, "welcome-title");
   gtk_widget_set_halign(app_name, GTK_ALIGN_CENTER);
   dt_gui_box_add(GTK_BOX(content), app_name);
@@ -839,7 +834,7 @@ static dt_welcome_screen_t *_build_welcome_screen(void)
     (ws, page_idx, _("<b>You are all set!</b>"), TRUE);
   dt_welcome_screen_page_add_paragraph
     (ws, page_idx,
-     _("darktable is extremely configurable and has a wealth of options. "
+     _("Develop is customizable. "
        "Here we covered just the most essential ones — make sure to explore the "
        "<b>preferences</b> to get the full picture."),
      TRUE);
@@ -849,7 +844,7 @@ static dt_welcome_screen_t *_build_welcome_screen(void)
 
     /* xgettext: %s is a URL; keep <a href="%s"> and </a> unchanged */
     gchar *text = g_strdup_printf(_("Read the <a href=\"%s\">user manual</a> "
-                                    "to learn more and make the most of darktable."),
+                                    "to learn more about the underlying darktable tools."),
                                   manual_url);
     dt_welcome_screen_page_add_paragraph(ws, page_idx, text, TRUE);
     g_free(text);
@@ -863,7 +858,7 @@ static dt_welcome_screen_t *_build_welcome_screen(void)
      TRUE);
 
   dt_welcome_screen_page_add_paragraph
-    (ws, page_idx, _("Happy editing with darktable!"), TRUE);
+    (ws, page_idx, _("Happy editing with Develop!"), TRUE);
 
   return ws;
 }

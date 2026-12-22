@@ -42,6 +42,7 @@
 #include "develop/imageop.h"
 #include "develop/lightroom.h"
 #include "develop/masks.h"
+#include "libs/lib.h"
 #include "libs/modulegroups.h"
 #include "gui/gtk.h"
 #include "gui/presets.h"
@@ -303,7 +304,8 @@ void dt_dev_process_image(dt_develop_t *dev)
   if(!dev->gui_attached) return;
   if(dt_pipe_processing(dev->full.pipe))
   {
-    if(_inside_pipe_ui_frame(dev->full.pipe))
+    // repeated exposes must not kill the release render of the same revision
+    if(g_atomic_int_get(&dev->full.pipe->adjusting) || _inside_pipe_ui_frame(dev->full.pipe))
       return;
     else
       dt_dev_pixelpipe_set_shutdown(dev->full.pipe, DT_DEV_PIXELPIPE_STOP_DATA);
@@ -316,6 +318,32 @@ void dt_dev_process_image(dt_develop_t *dev)
 void dt_dev_process_preview(dt_develop_t *dev)
 {
   if(!dev->gui_attached) return;
+  const gint adjustment = g_atomic_int_get(&dev->full.pipe->adjusting);
+  if(adjustment && adjustment != DT_DEV_ADJUSTMENT_FINAL)
+  {
+    // keep scopes alive without running a second full-speed render loop
+    dt_dev_pixelpipe_t *pipe = dev->preview_pipe;
+    if(dt_pthread_mutex_trylock(&pipe->mutex)) return;
+    const gint64 now = g_get_monotonic_time();
+    const gboolean shared = adjustment > 0 && dev->full.zoom == DT_ZOOM_FIT
+      && !pipe->loading && pipe->output_imgid == dev->image_storage.id
+      && !darktable.lib->proxy.colorpicker.picker_proxy
+      && !darktable.lib->proxy.colorpicker.live_samples
+      && !darktable.lib->proxy.colorpicker.restrict_histogram
+      && darktable.lib->proxy.histogram.module && darktable.lib->proxy.histogram.process;
+    // allow the fitted render to supply scopes. If a draft is unavailable
+    // or slow, the regular preview still runs after the grace period.
+    if(!shared) pipe->scope_gesture = 0;
+    else if(pipe->scope_gesture != adjustment)
+    {
+      pipe->scope_gesture = adjustment;
+      pipe->scope_updated = now - 100000;
+    }
+    const gboolean recent = now - pipe->started_time < 250000
+                            || (shared && now - pipe->scope_updated < 250000);
+    dt_pthread_mutex_unlock(&pipe->mutex);
+    if(recent) return;
+  }
   const gboolean err = dt_control_add_job_res(dt_dev_process_preview_job_create(dev), DT_CTL_WORKER_ZOOM_FILL);
   if(err) dt_print(DT_DEBUG_ALWAYS, "[dev_process_preview] job queue exceeded!");
 }
@@ -690,6 +718,72 @@ static void _dev_zoom_move(dt_dev_viewport_t *port,
                            const gboolean from_worker,
                            const gboolean center_fit);
 
+// fit is an exact key for the last scaled input to exposure. Including
+// the crop offset lets rotated and cropped views use their own cached region
+static float _adjustment_scale(dt_dev_pixelpipe_t *pipe, const float scale)
+{
+  const int width = scale * pipe->processed_width;
+  const int height = scale * pipe->processed_height;
+  const size_t pixels = (size_t)width * height;
+  if(pixels < 450000 || MIN(width, height) < 128 || pipe->nocache
+     || pipe->want_detail_mask || !dt_pipe_no_mask_display(pipe)) return scale;
+
+  int pos = 0, anchor = 0;
+  gboolean detail = FALSE;
+  dt_dev_pixelpipe_iop_t *source = NULL;
+  for(GList *it = pipe->nodes; it; it = it->next)
+  {
+    dt_dev_pixelpipe_iop_t *piece = it->data;
+    pos++;
+    if(dt_iop_module_is(piece->module, "exposure") || dt_iop_module_is(piece->module, "colorin"))
+      break;
+    if(!piece->enabled) continue;
+    if(!source && !dt_iop_module_is(piece->module, "demosaicscale")) continue;
+    if(pipe->cache_obsolete_order <= piece->module->iop_order
+       || (piece->raster_masks && g_hash_table_size(piece->raster_masks))) return scale;
+    anchor = pos;
+    source = piece;
+  }
+  if(!source) return scale;
+  const dt_iop_roi_t fit = source->processed_roi_out;
+  if(fit.width != width || fit.height != height || fit.scale != scale) return scale;
+  const size_t bytes = pixels * sizeof(dt_aligned_pixel_t);
+  const dt_hash_t hash = dt_dev_pixelpipe_cache_hash(&fit, pipe, anchor);
+  if(!dt_dev_pixelpipe_cache_available(pipe, hash, bytes)) return scale;
+
+  // refresh its usage even when the smaller buffer is already cached.
+  // otherwise a long gesture evicts the release render's input
+  void *input = NULL;
+  dt_iop_buffer_dsc_t *format = &pipe->dsc;
+  dt_dev_pixelpipe_cache_get(pipe, hash, bytes, &input, &format, source->module, TRUE);
+  if(!input || !format || format->channels != 4 || format->datatype != TYPE_FLOAT) return scale;
+  pipe->fit_source = fit;
+  pipe->fit_pos = anchor;
+  // spatial noise reduction is expensive even on a small preview.
+  // only trade resolution while grading, never at 100%
+  pos = 0;
+  for(GList *it = pipe->nodes; it; it = it->next)
+  {
+    const dt_dev_pixelpipe_iop_t *node = it->data;
+    pos++;
+    if(!node->enabled) continue;
+    if(dt_iop_module_is(node->module, "developdetail")) detail = TRUE;
+    // a later grade can also reuse its full-size input. Keep a matching
+    // line hot so a long HDR drag won't evict an expensive denoise pass
+    if(pos <= anchor + 1 || !(dt_iop_module_is(node->module, "develophdr")
+                              || dt_iop_module_is(node->module, "developlayer")
+                              || dt_iop_module_is(node->module, "colorbalancergb")
+                              || dt_iop_module_is(node->module, "developcolor")
+                              || dt_iop_module_is(node->module, "developlevels"))) continue;
+    const dt_hash_t key = dt_dev_pixelpipe_cache_hash(&fit, pipe, pos - 1);
+    if(dt_dev_pixelpipe_cache_available(pipe, key, bytes))
+      dt_dev_pixelpipe_cache_get(pipe, key, bytes, &input, &format, node->module, TRUE);
+  }
+  // quarter steps avoid processing a larger draft at 1x than at 2x
+  const float target = detail ? 150000.f : 190000.f;
+  return scale / MAX(1.5f, roundf(4.f * sqrtf(pixels / target)) * .25f);
+}
+
 void dt_dev_process_image_job(dt_develop_t *dev,
                               dt_dev_viewport_t *port,
                               dt_dev_pixelpipe_t *pipe,
@@ -702,14 +796,10 @@ void dt_dev_process_image_job(dt_develop_t *dev,
     return;
   }
 
-  if(port == &dev->preview2 && !(port->widget && GTK_IS_WIDGET(port->widget)))
-  {
-    return;
-  }
-
   dt_pthread_mutex_lock(&pipe->mutex);
 
-  if(dev->gui_leaving || dt_pipe_started(pipe))
+  // the secondary viewport can be returned before a pending job runs
+  if(dev->gui_leaving || dt_pipe_started(pipe) || (port == &dev->preview2 && !port->widget))
   {
     dt_pthread_mutex_unlock(&pipe->mutex);
     return;
@@ -813,6 +903,9 @@ restart:
   if(port == &dev->full)
     pipe->input_timestamp = dev->timestamp;
 
+  pipe->rendering_adjustment = g_atomic_int_get(&pipe->adjusting);
+  pipe->fit_source = (dt_iop_roi_t){ 0 };
+
   // dt_dev_image() fixes the output of its pipe itself
   if(!dt_pipe_is_image(pipe))
   {
@@ -906,6 +999,9 @@ restart:
     int closeup;
     dt_dev_get_viewport_params(port, &zoom, &closeup, &zoom_x, &zoom_y);
     scale = dt_dev_get_zoom_scale(port, zoom, 1.0f, FALSE) * port->ppd;
+    if(pipe->rendering_adjustment > 0 && port == &dev->full && zoom == DT_ZOOM_FIT
+       && !closeup && !port_loading && !mask_overlay_shown)
+      scale = _adjustment_scale(pipe, scale);
     // Make sure we always have enough data for the port's width & height
     const int cscale = 1 << closeup;
     window_width = port->width * port->ppd * anticipate_move / cscale + 2*cscale;
@@ -938,6 +1034,11 @@ restart:
   if(shutdown <= DT_DEV_PIXELPIPE_PROCESSING)
     restarts++;
 
+  // a completed run has published its frame even if an edit arrived too late
+  // to stop it. The restarts below skip the finished signal, so without a
+  // redraw a fast drag shows nothing until a run completes undisturbed
+  const gboolean published = !early && port && port->widget;
+
   if(stopped)
   {
     // In some cases we don't restart the pipe but exit with DT_DEV_PIXELPIPE_INVALID status, see _dev_pixelpipe_early_exit()
@@ -957,9 +1058,12 @@ restart:
     }
 
     // pixelpipe stopped due to a shutdown request, all modes require a pipe restart as pipe status is not valid.
-    if(shutdown > DT_DEV_PIXELPIPE_PROCESSING)
+    if(shutdown > DT_DEV_PIXELPIPE_PROCESSING
+       || (pipe->rendering_adjustment
+           && pipe->rendering_adjustment != g_atomic_int_get(&pipe->adjusting)))
     {
       dt_print_pipe(DT_DEBUG_PIPE | DT_DEBUG_VERBOSE, "image_job restart", pipe, NULL, DT_DEVICE_NONE, &proi, NULL);
+      if(published) dt_control_queue_redraw_widget(port->widget);
       goto restart;
     }
   }
@@ -989,10 +1093,13 @@ restart:
     else
     {
       dt_print_pipe(DT_DEBUG_PIPE | DT_DEBUG_VERBOSE, "image_job restart", pipe, NULL, DT_DEVICE_NONE, &proi, NULL);
+      if(published) dt_control_queue_redraw_widget(port->widget);
       goto restart;
     }
   }
 
+  if(pipe->rendering_adjustment == DT_DEV_ADJUSTMENT_FINAL)
+    g_atomic_int_compare_and_exchange(&pipe->adjusting, DT_DEV_ADJUSTMENT_FINAL, 0);
   dt_show_times_f(&start,
                   "[dev_process_image] pixel pipeline", "processing `%s'",
                   dev->image_storage.filename);
@@ -1192,8 +1299,13 @@ void dt_dev_configure(dt_dev_viewport_t *port)
   // (_clamp_zoom_to_mask) keeps the covered strip reachable instead
   const int32_t wd = port->orig_width - 2*tb;
   const int32_t ht = port->orig_height - 2*tb;
-  if(port->width != wd || port->height != ht)
+  // the main window can acquire its device scale after darkroom initialization
+  // or move to a denser display without changing its logical size
+  const double ppd = port == &darktable.develop->full && darktable.gui && darktable.gui->ppd > 0.
+                       ? darktable.gui->ppd : port->ppd;
+  if(port->width != wd || port->height != ht || port->ppd != ppd)
   {
+    port->ppd = ppd;
     port->width = wd;
     port->height = ht;
     port->pipe->changed |= DT_DEV_PIPE_ZOOMED;
@@ -1772,8 +1884,7 @@ void dt_dev_add_masks_history_item(dt_develop_t *dev,
   gboolean need_header_update = FALSE;
   if(dev->gui_attached)
   {
-    // auto-label under history_mutex so pixelpipe replay cannot overwrite
-    // module->blend_params concurrently, and refresh the GTK header after
+    // record the name with the edit, then refresh the GTK header after
     // unlocking so GUI work does not run under the lock
     if(module)
       need_header_update = _dev_auto_module_label_locked(dev, module);

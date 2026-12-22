@@ -2144,7 +2144,7 @@ static void _invalidate_raster_source_if_missing(dt_dev_pixelpipe_t *pipe,
    mask, and unregister it from the others, so that each source keeps its mask.
    A module can hold several raster elements, each reading another source. The
    raster sink of classic raster mode (blend_params.raster_mask_*) is left to
-   dt_iop_commit_blend_params. Runs at commit, so a reload needs no GUI.
+   _commit_raster_masks. Runs at commit, so a reload needs no GUI.
 
    raster_mask.source.users maps a consumer to one mask id, so a consumer can
    read several sources but not two masks of one source (every element reads
@@ -2202,23 +2202,8 @@ static void _reconcile_raster_form_users(dt_iop_module_t *module,
   }
 }
 
-/* make sure that blend_params are in sync with the iop struct
-   1. Handling of raster mask users must only be done if we don't use module's default
-      blending parameters.
-   2. Also watch out for a raster mask source module: gaining a user doesn't change
-      the source's own params, so its cacheline hash is unchanged and it could be
-      served from cache without ever writing the raster mask its consumer needs.
-      When `pipe` is given, check that pipe's own source piece: if it has never
-      stored a mask for this id, invalidate the source's cachelines onward so it
-      re-runs and writes one. This is deliberately per-pipe state, not the
-      module-global "is this registration new" flag from the users hash table:
-      GUI code and history replay register a consumer in that shared table before
-      any pipe commits, so a global flag is already consumed by the time a real
-      per-pipe commit happens and would never fire.
-*/
-void dt_iop_commit_blend_params(dt_iop_module_t *module,
-                                const dt_develop_blend_params_t *blendop_params,
-                                dt_dev_pixelpipe_t *pipe)
+static void _set_module_blend_params(dt_iop_module_t *module,
+                                     const dt_develop_blend_params_t *blendop_params)
 {
   // log a commit that replaces the module's mask_id or mask_mode: the panel
   // loses the mask when a valid flexi mask_id is overwritten by mistake
@@ -2241,8 +2226,30 @@ void dt_iop_commit_blend_params(dt_iop_module_t *module,
     module->blend_params->blend_cst =
       dt_develop_blend_default_module_blend_colorspace(module);
   }
-  dt_iop_advertise_rastermask(module, blendop_params->mask_mode);
 
+  // the GUI iterates these names when opening the mask menu. A worker
+  // replaying a different history step must not replace or free them.
+  dt_iop_advertise_rastermask(module, blendop_params->mask_mode);
+}
+
+/* keep the raster mask sources and users in sync
+   1. Handling of raster mask users must only be done if we don't use module's default
+      blending parameters.
+   2. Also watch out for a raster mask source module: gaining a user doesn't change
+      the source's own params, so its cacheline hash is unchanged and it could be
+      served from cache without ever writing the raster mask its consumer needs.
+      When `pipe` is given, check that pipe's own source piece: if it has never
+      stored a mask for this id, invalidate the source's cachelines onward so it
+      re-runs and writes one. This is deliberately per-pipe state, not the
+      module-global "is this registration new" flag from the users hash table:
+      GUI code and history replay register a consumer in that shared table before
+      any pipe commits, so a global flag is already consumed by the time a real
+      per-pipe commit happens and would never fire.
+*/
+static void _commit_raster_masks(dt_iop_module_t *module,
+                                 const dt_develop_blend_params_t *blendop_params,
+                                 dt_dev_pixelpipe_t *pipe)
+{
   // If we use default blending parameters or don't have a dev
   // we don't manage raster mask users and set all stuff to defaults
   if(blendop_params == module->default_blendop_params
@@ -2320,6 +2327,14 @@ void dt_iop_commit_blend_params(dt_iop_module_t *module,
   // the sources of the mask's raster elements: a flexi mask gets here, as it
   // has no raster sink
   _reconcile_raster_form_users(module, blendop_params, pipe);
+}
+
+void dt_iop_commit_blend_params(dt_iop_module_t *module,
+                                const dt_develop_blend_params_t *blendop_params,
+                                dt_dev_pixelpipe_t *pipe)
+{
+  _set_module_blend_params(module, blendop_params);
+  _commit_raster_masks(module, blendop_params, pipe);
 }
 
 gboolean _iop_validate_params(dt_introspection_field_t *field,
@@ -2529,17 +2544,14 @@ void dt_iop_commit_params(dt_iop_module_t *module,
     piece->enabled && module->flags() & IOP_FLAGS_SUPPORTS_BLENDING &&
     (blendop_params->mask_mode != DEVELOP_MASK_DISABLED || dt_dev_gui_module() == module);
 
-  /* 1. make blendop_params available dt_iop_module_t struct.
-        Also checks for a new source raster mask module. This is important as we
-        can't know from here if that raster mask is actually available: we handle
-        this case by having dt_iop_commit_blend_params() partly invalidate the cache
-        to enforce a valid raster, but only when the raster mask is actually in use.
-  */
-  // the pipe goes along whenever the module blends, not only in raster mode: a
-  // raster element of the mask reads a source too, with no RASTER bit. It is
-  // harmless, as dt_iop_commit_blend_params only invalidates a source that is
-  // read and whose mask is missing from this pipe
-  dt_iop_commit_blend_params(module, blendop_params, is_blending ? pipe : NULL);
+  // pixelpipe_hb.c:dt_dev_pixelpipe_synch_all replays defaults and older
+  // edits. Writing those to the live controls can overwrite an opacity
+  // change before the GUI records it. Headless pipes still own their modules.
+  if(!module->dev || !module->dev->gui_attached)
+    _set_module_blend_params(module, blendop_params);
+
+  // a raster element also needs its source in this pipe without the RASTER bit
+  _commit_raster_masks(module, blendop_params, is_blending ? pipe : NULL);
 
 #ifdef HAVE_OPENCL
   // assume process_cl is ready, commit_params can overwrite this.
@@ -2570,7 +2582,7 @@ void dt_iop_commit_params(dt_iop_module_t *module,
   module->commit_params(module, params, pipe, piece);
 
   dt_hash_t phash = DT_INVALID_HASH;
-  // 2. compute the hash only if piece is enabled
+  // compute the hash only if the piece is enabled
   if(piece->enabled)
   {
     phash = dt_hash(DT_INITHASH, &module->so->op, strlen(module->so->op));
@@ -2610,6 +2622,7 @@ void dt_iop_gui_cleanup_module(dt_iop_module_t *module)
     darktable.develop->header_buttons_module = NULL;
   g_slist_free_full(module->widget_list, g_free);
   module->widget_list = NULL;
+  module->widget_list_bh = NULL;
   DT_CONTROL_SIGNAL_DISCONNECT_ALL(module, module->so->op);
   if(module->gui_cleanup) module->gui_cleanup(module);
   // before the destroy below: while hosted, the masks panel is parented in its
@@ -2631,7 +2644,8 @@ void dt_iop_gui_update(dt_iop_module_t *module)
   DT_ENTER_GUI_UPDATE();
   if(!dt_iop_is_hidden(module))
   {
-    if(module->gui_data)
+    // modules with only bound controls need no private GUI data
+    if(module->gui_data || module->widget_list_bh)
     {
       dt_bauhaus_update_from_field(module, NULL, NULL, NULL);
 
@@ -3455,11 +3469,16 @@ static gboolean _mask_indicator_tooltip(GtkWidget *treeview,
   g_hash_table_destroy(c.params);
 
   gchar *part2 = NULL;
-  if(raster && module->raster_mask.sink.source)
+  // the pipe can be between the default and the selected history step
+  const dt_develop_blend_params_t *bp = module->blend_params;
+  const dt_iop_module_t *source_module = raster && bp->raster_mask_instance >= 0
+    ? dt_iop_get_module_by_op_priority(module->dev->iop, bp->raster_mask_source, bp->raster_mask_instance)
+    : NULL;
+  if(source_module)
   {
     // the name is markup and the tooltip plain text: unescaped, a "&" in an
     // instance name would read "&amp;"
-    gchar *markup = dt_history_item_get_name(module->raster_mask.sink.source);
+    gchar *markup = dt_history_item_get_name(source_module);
     gchar *source = NULL;
     if(!pango_parse_markup(markup, -1, 0, NULL, &source, NULL, NULL))
       source = g_strdup(markup);
@@ -3875,6 +3894,10 @@ void dt_iop_gui_set_expander(dt_iop_module_t *module)
   GtkWidget *lab = gtk_event_box_new();
   module->label = gtk_label_new(module->name());
   gtk_widget_set_name(module->label, "iop-panel-label");
+  // a long name such as highlight reconstruction takes a second line beside
+  // the header buttons rather than losing its end
+  gtk_label_set_line_wrap(GTK_LABEL(module->label), TRUE);
+  gtk_label_set_lines(GTK_LABEL(module->label), 2);
   gtk_label_set_ellipsize(GTK_LABEL(module->label), PANGO_ELLIPSIZE_END);
   gtk_widget_set_valign(module->label, GTK_ALIGN_BASELINE);
   g_object_set(G_OBJECT(module->label), "xalign", 0.0, (gchar *)0);
@@ -3885,6 +3908,10 @@ void dt_iop_gui_set_expander(dt_iop_module_t *module)
 
   module->instance_name = gtk_label_new("");
   gtk_widget_set_name(module->instance_name, "iop-module-name");
+  // shares the room left by the name, so it wraps too
+  gtk_label_set_line_wrap(GTK_LABEL(module->instance_name), TRUE);
+  gtk_label_set_line_wrap_mode(GTK_LABEL(module->instance_name), PANGO_WRAP_WORD_CHAR);
+  gtk_label_set_lines(GTK_LABEL(module->instance_name), 3);
   gtk_label_set_ellipsize(GTK_LABEL(module->instance_name), PANGO_ELLIPSIZE_MIDDLE);
   gtk_widget_set_valign(module->instance_name, GTK_ALIGN_BASELINE);
   g_object_set(G_OBJECT(module->instance_name), "xalign", 0.0, (gchar *)0);

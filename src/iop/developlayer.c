@@ -13,6 +13,7 @@
 #include "develop/masks.h"
 #include "develop/tiling.h"
 #include "gui/gtk.h"
+#include "iop/develop_tone.h"
 #include "iop/iop_api.h"
 
 DT_MODULE_INTROSPECTION(1, dt_iop_developlayer_params_t)
@@ -149,15 +150,9 @@ static float *_detail(const dt_iop_developlayer_params_t *p,
   return detail;
 }
 
-// four overlapping bands in stops relative to middle gray. The weights
-// sum to one, so setting all four equally gives a uniform exposure shift
 static inline float _tone(const dt_iop_developlayer_params_t *p, const float ev)
 {
-  const float low = CLAMPF((ev + 5.f) / 3.f, 0.f, 1.f);
-  const float mid = CLAMPF((ev + 2.f) / 3.f, 0.f, 1.f);
-  const float high = CLAMPF((ev - 1.f) / 3.f, 0.f, 1.f);
-  return .015f * (p->black * (1.f - low) + p->shadow * (low - mid)
-                  + p->highlight * (mid - high) + p->white * high)
+  return dt_develop_tone_bands(ev, p->black, p->shadow, p->highlight, p->white)
          + .005f * p->contrast * CLAMPF(ev, -6.f, 6.f)
          + .015f * p->brightness / (1.f + .16f * ev * ev);
 }

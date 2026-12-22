@@ -32,6 +32,7 @@
 #include "dtgtk/drawingarea.h"
 #include "gui/accelerators.h"
 #include "gui/gtk.h"
+#include "gui/studio_private.h"
 #include "gui/presets.h"
 #include "iop/iop_api.h"
 #include "iop/gaussian_elimination.h"
@@ -1308,8 +1309,8 @@ static gboolean checker_draw(GtkWidget *widget,
   cairo_surface_t *cst =
     dt_cairo_image_surface_create(CAIRO_FORMAT_ARGB32, width, height);
   cairo_t *cr = cairo_create(cst);
-  // clear bg
-  cairo_set_source_rgb(cr, .2, .2, .2);
+  dt_studio_painted(widget, "ds-graph");
+  cairo_set_source_rgb(cr, 35/255., 35/255., 35/255.);
   cairo_paint(cr);
 
   cairo_set_antialias(cr, CAIRO_ANTIALIAS_NONE);
@@ -1360,20 +1361,12 @@ static gboolean checker_draw(GtkWidget *widget,
     }
   }
 
-  if(g->drawn_patch != -1)
+  if(g->drawn_patch >= 0 && g->drawn_patch < p->num_patches)
   {
-    const int draw_i = g->drawn_patch % cells_x;
-    const int draw_j = g->drawn_patch / cells_x;
-    float color = 1.0;
-    if(p->source_L[g->drawn_patch] > 80) color = 0.0;
-    cairo_set_line_width(cr, DT_PIXEL_APPLY_DPI(2.));
-    cairo_set_source_rgb(cr, color, color, color);
-    cairo_rectangle(cr,
-                    width * draw_i / (float) cells_x + DT_PIXEL_APPLY_DPI(5),
-                    height * draw_j / (float) cells_y + DT_PIXEL_APPLY_DPI(5),
-                    width / (float) cells_x - DT_PIXEL_APPLY_DPI(11),
-                    height / (float) cells_y - DT_PIXEL_APPLY_DPI(11));
-    cairo_stroke(cr);
+    const double x = width * (g->drawn_patch % cells_x + .5) / cells_x;
+    const double y = height * (g->drawn_patch / cells_x + .5) / cells_y;
+    cairo_set_antialias(cr, CAIRO_ANTIALIAS_DEFAULT);
+    dt_studio_color_point(cr, x, y, TRUE);
   }
 
   cairo_destroy(cr);
@@ -1421,6 +1414,28 @@ static void checker_motion_notify(
         "shift+click while color picking to replace patch"),
       p->source_L[patch], p->source_a[patch], p->source_b[patch]);
   gtk_widget_set_tooltip_text(g->area, tooltip);
+}
+
+static gboolean _patch_key(GtkEventControllerKey *controller, guint key, guint code,
+                           GdkModifierType state, dt_iop_module_t *self)
+{
+  dt_iop_colorchecker_gui_data_t *g = self->gui_data;
+  const dt_iop_colorchecker_params_t *p = self->params;
+  if(p->num_patches == 0) return FALSE;
+  const int columns = p->num_patches > 24 ? 7 : 6;
+  int patch = g->patch;
+  switch(key)
+  {
+    case GDK_KEY_Left: patch--; break;
+    case GDK_KEY_Right: patch++; break;
+    case GDK_KEY_Up: patch -= columns; break;
+    case GDK_KEY_Down: patch += columns; break;
+    case GDK_KEY_Home: patch = 0; break;
+    case GDK_KEY_End: patch = p->num_patches - 1; break;
+    default: return FALSE;
+  }
+  dt_bauhaus_combobox_set(g->combobox_patch, CLAMP(patch, 0, p->num_patches - 1));
+  return TRUE;
 }
 
 static void checker_button_press(
@@ -1544,6 +1559,11 @@ void gui_init(dt_iop_module_t *self)
 
   // custom 24-patch widget in addition to combo box
   g->area = dtgtk_drawing_area_new_with_aspect_ratio(4.0/6.0);
+  dt_gui_add_class(g->area, "ds-graph");
+  gtk_widget_set_name(g->area, "studio-patches");
+  gtk_widget_set_can_focus(g->area, TRUE);
+  atk_object_set_name(gtk_widget_get_accessible(g->area), _("color patches"));
+  dt_gui_connect_key(g->area, _patch_key, self);
   g_signal_connect(G_OBJECT(g->area), "draw",
                    G_CALLBACK(checker_draw), self);
   dt_gui_connect_click_all(g->area, checker_button_press, NULL, self);

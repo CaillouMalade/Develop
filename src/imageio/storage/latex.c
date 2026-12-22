@@ -29,6 +29,7 @@
 #include "dtgtk/button.h"
 #include "dtgtk/paint.h"
 #include "gui/gtk.h"
+#include "gui/studio_files.h"
 #include "gui/gtkentry.h"
 #include "gui/accelerators.h"
 #include "imageio/imageio_common.h"
@@ -142,18 +143,18 @@ static void button_clicked(GtkWidget *widget, dt_imageio_module_storage_t *self)
 {
   latex_t *d = (latex_t *)self->gui_data;
   GtkWidget *win = dt_ui_main_window(darktable.gui->ui);
-  GtkFileChooserNative *filechooser = gtk_file_chooser_native_new(
+  dt_studio_file_t *filechooser = dt_studio_file_new(
         _("select directory"), GTK_WINDOW(win), GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER,
         _("_select as output destination"), _("_cancel"));
 
   gchar *old = g_strdup(gtk_entry_get_text(d->entry));
   char *c = g_strstr_len(old, -1, "$");
   if(c) *c = '\0';
-  gtk_file_chooser_set_current_folder(GTK_FILE_CHOOSER(filechooser), old);
+  dt_studio_file_set_folder(filechooser, old);
   g_free(old);
-  if(gtk_native_dialog_run(GTK_NATIVE_DIALOG(filechooser)) == GTK_RESPONSE_ACCEPT)
+  if(dt_studio_file_run(filechooser) == GTK_RESPONSE_ACCEPT)
   {
-    gchar *dir = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(filechooser));
+    gchar *dir = dt_studio_file_get_filename(filechooser);
     char *composed = g_build_filename(dir, "$(FILE_NAME)", NULL);
 
     // composed can now contain '\': on Windows it's the path separator,

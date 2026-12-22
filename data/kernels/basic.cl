@@ -4244,6 +4244,27 @@ histogram_collect(read_only image2d_t in,
     if(count) atomic_add(&bins[4 * (i % bins_count) + i / bins_count], count);
   }
 }
+
+// same four weights as dt_develop_tone_bands in iop/develop_tone.h
+kernel void develophdr(read_only image2d_t in, write_only image2d_t out,
+                       const int width, const int height,
+                       constant dt_colorspaces_iccprofile_info_cl_t *profile_info,
+                       read_only image2d_t lut, const int use_work_profile,
+                       const float black, const float shadow, const float highlight, const float white)
+{
+  const int x = get_global_id(0);
+  const int y = get_global_id(1);
+  if(x >= width || y >= height) return;
+  float4 pixel = Areadpixel(in, x, y);
+  const float lum = dt_rgb_norm(pixel, DT_RGB_NORM_LUMINANCE, use_work_profile, profile_info, lut);
+  const float ev = log2(fmax(lum, .00001f) / .18f);
+  const float low = clamp((ev + 5.f) / 3.f, 0.f, 1.f);
+  const float mid = clamp((ev + 2.f) / 3.f, 0.f, 1.f);
+  const float high = clamp((ev - 1.f) / 3.f, 0.f, 1.f);
+  pixel.xyz *= exp2(.015f * (black * (1.f - low) + shadow * (low - mid)
+                              + highlight * (mid - high) + white * high));
+  write_imagef(out, (int2)(x, y), pixel);
+}
 // clang-format off
 // modelines: These editor modelines have been set for all relevant files by tools/update_modelines.py
 // vim: shiftwidth=2 expandtab tabstop=2 cindent

@@ -19,6 +19,7 @@
 #include "common/color_picker.h"
 #include "common/colorspaces.h"
 #include "common/histogram.h"
+#include "common/interpolation.h"
 #include "common/opencl.h"
 #include "common/iop_order.h"
 #include "common/imagebuf.h"
@@ -288,6 +289,13 @@ static gboolean _dev_pixelpipe_init_cached(dt_dev_pixelpipe_t *pipe,
   pipe->processed_height = pipe->backbuf_height = pipe->iheight = pipe->final_height = 0;
   pipe->nodes = NULL;
   pipe->cache_obsolete_order = INT_MAX;
+  pipe->adjusting = pipe->rendering_adjustment = 0;
+  pipe->drag_frame = NULL;
+  pipe->synced_edit = pipe->frame_edit = pipe->released_edit = 0;
+  pipe->scope_gesture = 0;
+  pipe->scope_updated = 0;
+  pipe->fit_source = (dt_iop_roi_t){ 0 };
+  pipe->fit_pos = 0;
   pipe->backbuf = NULL;
   pipe->frame = NULL;
   pipe->output_imgid = NO_IMGID;
@@ -451,6 +459,8 @@ void dt_dev_pixelpipe_cleanup(dt_dev_pixelpipe_t *pipe)
 
   dt_frame_unref(pipe->frame);
   pipe->frame = NULL;
+  dt_frame_unref(pipe->drag_frame);
+  pipe->drag_frame = NULL;
   pipe->backbuf = NULL;
   pipe->backbuf_width = 0;
   pipe->backbuf_height = 0;
@@ -1004,6 +1014,7 @@ void dt_dev_pixelpipe_change(dt_dev_pixelpipe_t *pipe, dt_develop_t *dev)
       dt_dev_pixelpipe_synch_all(pipe, dev);
     }
   }
+  pipe->synced_edit = dev->timestamp;
   pipe->changed = DT_DEV_PIPE_UNCHANGED;
   dt_pthread_mutex_unlock(&dev->history_mutex);
 
@@ -1552,6 +1563,11 @@ static inline dt_hash_t _bcache_hash(const dt_dev_pixelpipe_iop_t *piece,
 {
   const dt_iop_module_t *module = piece->module;
   dt_hash_t phash = dt_dev_pixelpipe_cache_hash(roi, piece->pipe, position -1);
+  if(piece->pipe->fit_source.width)
+  {
+    phash = dt_hash(phash, &piece->pipe->fit_source, sizeof(dt_iop_roi_t));
+    phash = dt_hash(phash, &piece->pipe->fit_pos, sizeof(piece->pipe->fit_pos));
+  }
   phash = dt_hash(phash, roi, sizeof(dt_iop_roi_t));
   phash = dt_hash(phash, &module->so->op, strlen(module->so->op));
   phash = dt_hash(phash, &module->instance, sizeof(module->instance));
@@ -1816,6 +1832,18 @@ static gboolean _pixelpipe_process_on_CPU(dt_dev_pixelpipe_t *pipe,
 
   dt_dev_prepare_piece_cfa(piece, roi_in);
 
+  // allow a new drag to interrupt long, pointwise CPU stages between
+  // aligned bands. Blending, histograms and cache entries still use the full ROI
+  const size_t in_bpp = dt_iop_buffer_dsc_to_bpp(input_format);
+  const size_t bpp = dt_iop_buffer_dsc_to_bpp(*out_format);
+  const int rows = 64;
+  const gboolean bands = pipe->rendering_adjustment == DT_DEV_ADJUSTMENT_FINAL
+    && dt_pipe_is_full(pipe) && (size_t)roi_out->width * roi_out->height > 2000000
+    && in_bpp == sizeof(dt_aligned_pixel_t) && bpp == in_bpp && piece->colors == 4
+    && _piece_may_tile(piece) && !tiling->overlap && !memcmp(roi_in, roi_out, sizeof(*roi_in))
+    && (dt_iop_module_is(module, "channelmixerrgb") || dt_iop_module_is(module, "sigmoid")
+        || dt_iop_module_is(module, "colorout"));
+
   /* We don't want to modify the input cacheline data via colorspace transforms for less
      required invalidations and thus more cacheline hits for the next pipe run.
      So we use a temporary buffer for transformed content.
@@ -1838,18 +1866,25 @@ static gboolean _pixelpipe_process_on_CPU(dt_dev_pixelpipe_t *pipe,
                     ? dt_colorspaces_get_name(work_profile->type, work_profile->filename)
                     : "no work profile");
 
-    // transform input cacheline to module input colorspace
-    dt_ioppr_transform_image_colorspace(module, input, tmp,
-                                      roi_in->width, roi_in->height,
-                                      cst_tmp, cst_to, &cst_tmp,
-                                      work_profile);
+    // never interrupt an in-place transform with a partially converted input
+    const gboolean split = bands && input != tmp && work_profile
+      && dt_is_valid_colormatrix(work_profile->matrix_in[0][0])
+      && dt_is_valid_colormatrix(work_profile->matrix_out[0][0]);
+    const int step = split ? rows : roi_in->height;
+    for(int y = 0; y < roi_in->height; y += step)
+    {
+      if(split && g_atomic_int_get(&pipe->adjusting) != DT_DEV_ADJUSTMENT_FINAL)
+        goto interrupted;
+      const size_t offset = (size_t)y * roi_in->width * 4;
+      dt_ioppr_transform_image_colorspace(module, input + offset, tmp + offset,
+                                         roi_in->width, MIN(step, roi_in->height - y),
+                                         cst_from, cst_to, &cst_tmp, work_profile);
+    }
     if(tmp == input) // sorry, buffer allocation failed
       dt_dev_pixelpipe_invalidate_cacheline(pipe, input, "inspace transform colorspace, no tmp");
   }
   _collect_histogram_on_CPU(pipe, dev, tmp, roi_in, module, piece, pixelpipe_flow);
 
-  const size_t in_bpp = dt_iop_buffer_dsc_to_bpp(input_format);
-  const size_t bpp = dt_iop_buffer_dsc_to_bpp(*out_format);
   const size_t m_bpp = MAX(in_bpp, bpp);
   const size_t m_width = MAX(roi_in->width, roi_out->width);
   const size_t m_height = MAX(roi_in->height, roi_out->height);
@@ -1926,7 +1961,21 @@ static gboolean _pixelpipe_process_on_CPU(dt_dev_pixelpipe_t *pipe,
       if(darktable.bench_module && _is_debug_pipe(pipe) && dt_str_commasubstring(darktable.bench_module, module->op))
         _cpu_benchmark(pipe, module, piece, tmp, *output, roi_out, roi_in);
 
-      module->process(module, piece, tmp, *output, roi_in, roi_out);
+      if(bands)
+      {
+        for(int y = 0; y < roi_out->height; y += rows)
+        {
+          if(g_atomic_int_get(&pipe->adjusting) != DT_DEV_ADJUSTMENT_FINAL)
+            goto interrupted;
+          dt_iop_roi_t band = *roi_out;
+          band.y += y;
+          band.height = MIN(rows, roi_out->height - y);
+          const size_t offset = (size_t)y * roi_out->width * 4;
+          module->process(module, piece, tmp + offset, (float *)*output + offset, &band, &band);
+        }
+      }
+      else
+        module->process(module, piece, tmp, *output, roi_in, roi_out);
       if(want_bcache)
       {
         if(dt_pipe_no_mask_display(pipe))
@@ -2035,6 +2084,11 @@ static gboolean _pixelpipe_process_on_CPU(dt_dev_pixelpipe_t *pipe,
     tmp = NULL;
   }
   return FALSE;
+
+interrupted:
+  dt_dev_pixelpipe_invalidate_cacheline(pipe, *output, "superseded release");
+  if(input != tmp) dt_free_align(tmp);
+  return TRUE;
 }
 
 #ifdef HAVE_OPENCL
@@ -2384,6 +2438,13 @@ static gboolean _dev_pixelpipe_process_rec(dt_dev_pixelpipe_t *pipe,
 
   // 1) if cached buffer is still available, return data
   dt_hash_t hash = dt_dev_pixelpipe_cache_hash(roi_out, pipe, pos);
+  const dt_iop_roi_t *fit = &pipe->fit_source;
+  // a second resampling must never become a normal zoom's cached result
+  if(fit->width)
+  {
+    hash = dt_hash(hash, fit, sizeof(*fit));
+    hash = dt_hash(hash, &pipe->fit_pos, sizeof(pipe->fit_pos));
+  }
 
   // we do not want data from the preview pixelpipe cache
   // for gamma so we can compute the final scope
@@ -2411,6 +2472,32 @@ static gboolean _dev_pixelpipe_process_rec(dt_dev_pixelpipe_t *pipe,
     // input -- which is unavailable via cache -- there's no need to
     // run these
     return FALSE;
+  }
+
+  if(fit->width && module && pos == pipe->fit_pos && bpp == sizeof(dt_aligned_pixel_t))
+  {
+    const float ratio = roi_out->scale / fit->scale;
+    const dt_hash_t source = dt_dev_pixelpipe_cache_hash(fit, pipe, pos);
+    const size_t bytes = (size_t)bpp * fit->width * fit->height;
+    // both dimensions were truncated independently, including at
+    // nonintegral device scales. A second truncation can miss by a pixel
+    if(ratio > 0.f && ratio < 1.f
+       && fabsf(roi_out->x - fit->x * ratio) < 1.f && fabsf(roi_out->y - fit->y * ratio) < 1.f
+       && fabsf(roi_out->width - fit->width * ratio) < 1.f
+       && fabsf(roi_out->height - fit->height * ratio) < 1.f
+       && dt_dev_pixelpipe_cache_available(pipe, source, bytes))
+    {
+      dt_dev_pixelpipe_cache_get(pipe, source, bytes, &input, out_format, module, TRUE);
+      // cache hits mark the input important, so reserving the smaller
+      // buffer cannot reclaim it during this call
+      dt_dev_pixelpipe_cache_get(pipe, hash, bufsize, output, out_format, module, TRUE);
+      if(!*output) return TRUE;
+      const dt_iop_roi_t from = { .width = fit->width, .height = fit->height, .scale = 1.f };
+      const dt_iop_roi_t to = { .width = roi_out->width, .height = roi_out->height, .scale = ratio };
+      dt_interpolation_resample(dt_interpolation_new(DT_INTERPOLATION_BILINEAR),
+                                *output, &to, input, &from);
+      return FALSE;
+    }
   }
 
   // if history changed, zoomed ... stop pipe processing, reasons will be handled in dt_dev_process_image_job()
@@ -2610,9 +2697,12 @@ static gboolean _dev_pixelpipe_process_rec(dt_dev_pixelpipe_t *pipe,
       Before actually processing a module we can use a simplified test for a
       shutdown request ensuring input cl_mem is released.
   */
-  if(_pipe_has_shutdown(pipe))
+  // the fitted draft cannot be published once the full render is requested
+  const gboolean superseded = pipe->rendering_adjustment > 0 && pipe->fit_source.width
+    && g_atomic_int_get(&pipe->adjusting) == DT_DEV_ADJUSTMENT_FINAL;
+  if(_pipe_has_shutdown(pipe) || superseded)
   {
-    dt_print_pipe(DT_DEBUG_PIPE, "pipe has shutdown",
+    dt_print_pipe(DT_DEBUG_PIPE, superseded ? "draft superseded" : "pipe has shutdown",
       pipe, module, pipe->devid, &roi_in, roi_out, "%s",
       dt_dev_pixelpipe_shutdown_to_str(dt_atomic_get_int(&pipe->shutdown)));
 #ifdef HAVE_OPENCL
@@ -2730,7 +2820,11 @@ static gboolean _dev_pixelpipe_process_rec(dt_dev_pixelpipe_t *pipe,
   */
   const gboolean has_focus = module == dt_dev_gui_module() && module->enabled;
   const gboolean last_history = darktable.develop->history_last_module == module;
-  const gboolean iop_wanting = module->flags() & IOP_FLAGS_WRITE_PIPECACHE_IN;
+  // a fitted RAW grade can reuse the scaled input without another
+  // demosaic. Keep it on the host even when the next module runs on GPU
+  const gboolean fit_input = dt_pipe_is_full(pipe) && !pipe->fit_source.width
+                             && dt_iop_module_is(module, "exposure");
+  const gboolean iop_wanting = fit_input || (module->flags() & IOP_FLAGS_WRITE_PIPECACHE_IN);
   const gboolean important_input =
           dt_pipe_no_mask_display(pipe)
             && dt_pipe_is_screen(pipe)
@@ -3664,13 +3758,31 @@ static gboolean _dev_pixelpipe_process_rec(dt_dev_pixelpipe_t *pipe,
   // 4) colorpicker and scopes:
   if(dev->gui_attached
       && !dev->gui_leaving
-      && pipe == dev->preview_pipe
       && dt_iop_module_is_gamma(module)
       && input) // gamma provides meaningful host bound RGB data as not having OpenCL code
   {
+    dt_dev_pixelpipe_t *preview = dev->preview_pipe;
+    const gboolean draft = pipe != preview;
+    if(draft)
+    {
+      // only borrow an unmasked, complete fitted frame. Never block the
+      // viewer on another worker or publish samples for a stale gesture.
+      if(pipe != dev->full.pipe || !pipe->fit_source.width || pipe->rendering_adjustment <= 0
+         || dt_pthread_mutex_trylock(&preview->mutex)) return FALSE;
+      const gint64 now = g_get_monotonic_time();
+      if(preview->scope_gesture != pipe->rendering_adjustment
+         || pipe->rendering_adjustment != g_atomic_int_get(&pipe->adjusting)
+         || now - preview->scope_updated < 100000)
+      {
+        dt_pthread_mutex_unlock(&preview->mutex);
+        return FALSE;
+      }
+      preview->scope_updated = now;
+    }
+
     // Pick RGB/Lab for the primary colorpicker and live samples
-    if(darktable.lib->proxy.colorpicker.picker_proxy
-       || darktable.lib->proxy.colorpicker.live_samples)
+    if(!draft && (darktable.lib->proxy.colorpicker.picker_proxy
+                  || darktable.lib->proxy.colorpicker.live_samples))
     {
       _pixelpipe_pick_samples(dev, pipe, module, *out_format, input, &roi_in);
     }
@@ -3689,6 +3801,13 @@ static gboolean _dev_pixelpipe_process_rec(dt_dev_pixelpipe_t *pipe,
                                            roi_in.width, roi_in.height,
                                            display_profile,
                                            dt_ioppr_get_scope_profile_info(dev, &pipe->output_encoding));
+    if(draft)
+    {
+      dt_pthread_mutex_unlock(&preview->mutex);
+      dt_control_queue_redraw_widget(darktable.lib->proxy.histogram.module->widget);
+      GtkWidget *presenter = darktable.lib->proxy.histogram.presenter;
+      if(presenter) dt_control_queue_redraw_widget(presenter);
+    }
   }
   return FALSE;
 }
@@ -3839,6 +3958,31 @@ static void _resolve_output_encoding(dt_dev_pixelpipe_t *pipe,
   dt_pthread_mutex_unlock(&pipe->busy_mutex);
 }
 
+#ifdef HAVE_OPENCL
+// on small previews the cost of repeated transfers across CPU-only
+// modules can exceed the kernels' savings. Keep a mixed draft on the host
+static gboolean _host_draft(const dt_dev_pixelpipe_t *pipe)
+{
+  gboolean on_device = FALSE;
+  int downloads = 0;
+  gboolean scaled = FALSE;
+  for(const GList *it = pipe->nodes; it; it = it->next)
+  {
+    const dt_dev_pixelpipe_iop_t *piece = it->data;
+    if(!piece->enabled) continue;
+    if(!scaled)
+    {
+      scaled = dt_iop_module_is(piece->module, "demosaicscale");
+      continue;
+    }
+    const gboolean device = piece->module->process_cl && piece->process_cl_ready;
+    if(on_device && !device && ++downloads >= 3) return TRUE;
+    on_device = device;
+  }
+  return FALSE;
+}
+#endif
+
 gboolean dt_dev_pixelpipe_process(dt_dev_pixelpipe_t *pipe,
                                   dt_develop_t *dev,
                                   const int x,
@@ -3860,6 +4004,11 @@ gboolean dt_dev_pixelpipe_process(dt_dev_pixelpipe_t *pipe,
 
   // if devid is a valid CL device we don't lock it as the caller has done so already
   const gboolean claimed = devid > DT_DEVICE_CPU;
+#ifdef HAVE_OPENCL
+  if(!claimed && pipe->opencl_enabled && pipe->fit_source.width
+     && (size_t)width * height < 400000 && _host_draft(pipe))
+    pipe->opencl_enabled = FALSE;
+#endif
   pipe->devid = pipe->opencl_enabled
     ? (claimed ? devid : dt_opencl_lock_device(pipe->type))
     : DT_DEVICE_CPU;
@@ -4007,7 +4156,8 @@ restart:
   dt_frame_t *frame = NULL;
   if(dt_pipe_is_screen(pipe))
   {
-    dt_frame_geometry_t geometry = { .width = width, .height = height, .scale = scale };
+    dt_frame_geometry_t geometry = { .width = width, .height = height, .scale = scale,
+                                     .reduced = pipe->fit_source.width != 0 };
     for(int i = 0; i < 6; i++) geometry.zoom_pos[i] = pts[i] * pipe->iscale;
     frame = dt_frame_new(buf, &geometry, pipe->output.format, &pipe->output_encoding,
                          pipe->output.serial);
@@ -4021,11 +4171,23 @@ restart:
       dt_frame_surface(frame, &pipe->output.device);
   }
 
+  // a release (or another gesture) can supersede the in-flight frame
+  if(pipe->rendering_adjustment && pipe->rendering_adjustment != g_atomic_int_get(&pipe->adjusting))
+  {
+    dt_frame_unref(frame);
+    return TRUE;
+  }
   dt_pthread_mutex_lock(&pipe->backbuf_mutex);
   pipe->backbuf_hash = dt_dev_pixelpipe_cache_hash(&roi, pipe, pos);
   if(frame)
   {
     dt_frame_t *old = pipe->frame;
+    if(pipe->output_imgid != pipe->image.id)
+    {
+      dt_frame_unref(pipe->drag_frame);
+      pipe->drag_frame = NULL;
+    }
+    pipe->frame_edit = pipe->synced_edit;
     pipe->frame = frame;
     frame = old;
     pipe->output_imgid = pipe->image.id;

@@ -32,6 +32,7 @@
 #include "develop/imageop_gui.h"
 #include "develop/tiling.h"
 #include "dtgtk/drawingarea.h"
+#include "gui/studio_private.h"
 #include "gui/draw.h"
 #include "gui/gtk.h"
 #include "gui/presets.h"
@@ -1566,6 +1567,7 @@ static float to_lin(const float x, const float base)
 
 static gboolean dt_iop_basecurve_draw(GtkWidget *widget, cairo_t *crf, dt_iop_module_t *self)
 {
+  dt_studio_painted(widget, "ds-graph");
   dt_iop_basecurve_gui_data_t *g = self->gui_data;
   dt_iop_basecurve_params_t *p = self->params;
 
@@ -1672,8 +1674,7 @@ static gboolean dt_iop_basecurve_draw(GtkWidget *widget, cairo_t *crf, dt_iop_mo
   for(int k = 0; k < nodes; k++)
   {
     const float x = to_log(basecurve[k].x, g->loglogscale), y = to_log(basecurve[k].y, g->loglogscale);
-    cairo_arc(cr, x * width, y * height, DT_PIXEL_APPLY_DPI(3), 0, 2. * M_PI);
-    cairo_stroke(cr);
+    dt_studio_point(cr, x * width, y * height, FALSE);
   }
 
   // draw selected cursor
@@ -1684,8 +1685,7 @@ static gboolean dt_iop_basecurve_draw(GtkWidget *widget, cairo_t *crf, dt_iop_mo
     cairo_set_source_rgb(cr, .9, .9, .9);
     const float x = to_log(basecurve[g->selected].x, g->loglogscale),
                 y = to_log(basecurve[g->selected].y, g->loglogscale);
-    cairo_arc(cr, x * width, y * height, DT_PIXEL_APPLY_DPI(4), 0, 2. * M_PI);
-    cairo_stroke(cr);
+    dt_studio_point(cr, x * width, y * height, TRUE);
   }
 
   // draw curve
@@ -2135,6 +2135,7 @@ void gui_init(dt_iop_module_t *self)
   dt_gui_box_add(self->widget, g->logbase);
 
   gtk_widget_set_can_focus(GTK_WIDGET(g->area), TRUE);
+  dt_gui_add_class(GTK_WIDGET(g->area), "ds-graph");
   g_signal_connect(G_OBJECT(g->area), "draw", G_CALLBACK(dt_iop_basecurve_draw), self);
   gtk_widget_add_events(GTK_WIDGET(g->area),
                         GDK_POINTER_MOTION_MASK | GDK_BUTTON_PRESS_MASK

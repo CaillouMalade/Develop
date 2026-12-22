@@ -20,6 +20,7 @@
 #include "common/extra_optimizations.h"
 
 #include "dtgtk/thumbnail.h"
+#include "gui/studio_private.h"
 
 #include "bauhaus/bauhaus.h"
 #include "common/collection.h"
@@ -432,6 +433,7 @@ static gboolean _event_cursor_draw(GtkWidget *widget,
                                    cairo_t *cr,
                                    gpointer user_data)
 {
+  dt_studio_painted(widget, "ds-canvas");
   const double w_width  = gtk_widget_get_allocated_width(widget);
   const double w_height = gtk_widget_get_allocated_height(widget);
   GtkStyleContext *context = gtk_widget_get_style_context(widget);
@@ -698,6 +700,7 @@ static gboolean _event_image_draw(GtkWidget *widget,
                                   cairo_t *cr,
                                   gpointer user_data)
 {
+  dt_studio_painted(widget, "ds-canvas");
   if(!user_data)
     return TRUE;
   dt_thumbnail_t *thumb = (dt_thumbnail_t *)user_data;

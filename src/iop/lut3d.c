@@ -17,6 +17,7 @@
 */
 
 #include "common/gdk_event_utils.h"
+#include "gui/studio_private.h"
 
 #include "bauhaus/bauhaus.h"
 #include "common/imagebuf.h"
@@ -30,6 +31,7 @@
 #include "develop/imageop_gui.h"
 #include "dtgtk/button.h"
 #include "gui/gtk.h"
+#include "gui/studio_files.h"
 #include "gui/accelerators.h"
 #include "imageio/imageio_png.h"
 #include "iop/iop_api.h"
@@ -1667,16 +1669,16 @@ static void _button_clicked(GtkWidget *widget, dt_iop_module_t *self)
     return;
   }
   GtkWidget *win = dt_ui_main_window(darktable.gui->ui);
-  GtkFileChooserNative *filechooser = gtk_file_chooser_native_new(
+  dt_studio_file_t *filechooser = dt_studio_file_new(
         _("select LUT file"), GTK_WINDOW(win), GTK_FILE_CHOOSER_ACTION_OPEN,
         _("_select"), _("_cancel"));
-  gtk_file_chooser_set_select_multiple(GTK_FILE_CHOOSER(filechooser), FALSE);
+  dt_studio_file_multiple(filechooser, FALSE);
 
   char *composed = g_build_filename(lutfolder, p->filepath, NULL);
   if(strlen(p->filepath) == 0 || g_access(composed, F_OK) == -1)
-    gtk_file_chooser_set_current_folder(GTK_FILE_CHOOSER(filechooser), lutfolder);
+    dt_studio_file_set_folder(filechooser, lutfolder);
   else
-    gtk_file_chooser_select_filename(GTK_FILE_CHOOSER(filechooser), composed);
+    dt_studio_file_set_filename(filechooser, composed);
   g_free(composed);
 
   GtkFileFilter* filter = GTK_FILE_FILTER(gtk_file_filter_new());
@@ -1693,19 +1695,19 @@ static void _button_clicked(GtkWidget *widget, dt_iop_module_t *self)
 #else
   gtk_file_filter_set_name(filter, _("hald CLUT (png) or 3D LUT (cube or 3dl)"));
 #endif // HAVE_GMIC
-  gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(filechooser), filter);
-  gtk_file_chooser_set_filter(GTK_FILE_CHOOSER(filechooser), filter);
+  dt_studio_file_add_filter(filechooser, filter);
+  dt_studio_file_set_filter(filechooser, filter);
 
   // let this option to allow the user to see the actual content of the folder
   // but any selected file with ext <> png or cube will be ignored
   filter = GTK_FILE_FILTER(gtk_file_filter_new());
   gtk_file_filter_add_pattern(filter, "*");
   gtk_file_filter_set_name(filter, _("all files"));
-  gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(filechooser), filter);
+  dt_studio_file_add_filter(filechooser, filter);
 
-  if(gtk_native_dialog_run(GTK_NATIVE_DIALOG(filechooser)) == GTK_RESPONSE_ACCEPT)
+  if(dt_studio_file_run(filechooser) == GTK_RESPONSE_ACCEPT)
   {
-    gchar *filepath = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(filechooser));
+    gchar *filepath = dt_studio_file_get_filename(filechooser);
     if(strcmp(lutfolder, filepath) < 0)
     {
       _remove_root_from_path(lutfolder, filepath);
@@ -1826,7 +1828,7 @@ void gui_init(dt_iop_module_t *self)
   gtk_tree_model_filter_set_visible_column(GTK_TREE_MODEL_FILTER(lutfilter), DT_LUT3D_COL_VISIBLE);
   g_object_unref(lutmodel);
 
-  g->lutname = (GtkWidget *)gtk_tree_view_new();
+  g->lutname = (GtkWidget *)dt_studio_tree_new();
   gtk_widget_set_name(g->lutname, "lutname");
   gtk_tree_view_set_model((GtkTreeView *)g->lutname, lutfilter);
   gtk_tree_view_set_hover_selection((GtkTreeView *)g->lutname, FALSE);

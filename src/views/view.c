@@ -17,6 +17,7 @@
 */
 
 #include "common/extra_optimizations.h"
+#include "gui/studio_private.h"
 
 #include "views/view.h"
 #include "bauhaus/bauhaus.h"
@@ -1674,12 +1675,11 @@ static void _accels_window_sticky(GtkWidget *widget,
   // creating new window
   GtkWindow *win = GTK_WINDOW(gtk_window_new(GTK_WINDOW_TOPLEVEL));
   dt_gui_add_class(GTK_WIDGET(win), "dt_accels_window");
-  gtk_window_set_title(win, _("darktable - accels window"));
+  gtk_window_set_title(win, _("Develop - shortcuts"));
   GtkAllocation alloc;
   gtk_widget_get_allocation(dt_ui_main_window(darktable.gui->ui), &alloc);
 
   gtk_window_set_resizable(win, TRUE);
-  gtk_window_set_icon_name(win, "darktable");
   gtk_window_set_default_size(win, alloc.width * 0.7, alloc.height * 0.7);
   g_signal_connect(win, "destroy", G_CALLBACK(_accels_window_destroy), vm);
 
@@ -1823,7 +1823,7 @@ void dt_view_accels_refresh(dt_view_manager_t *vm)
     GtkTreeModel *model = GTK_TREE_MODEL(g_hash_table_lookup(blocks, category));
     if(model)
     {
-      GtkWidget *list = gtk_tree_view_new_with_model(model);
+      GtkWidget *list = dt_studio_tree_new_with_model(model);
       g_object_unref(model);
       GtkCellRenderer *renderer = gtk_cell_renderer_text_new();
       GtkTreeViewColumn *column =
@@ -2011,11 +2011,17 @@ static void _paint_surface(cairo_t *cr,
   {
     if(dev->full_preview)
       dt_gui_gtk_set_source_rgb(cr, DT_GUI_COLOR_DARKROOM_PREVIEW_BG);
+    else if(dt_studio_active() && window == DT_WINDOW_MAIN)
+      cairo_set_source_rgb(cr, 45. / 255, 45. / 255, 45. / 255);
     else
       dt_gui_gtk_set_source_rgb(cr, DT_GUI_COLOR_DARKROOM_BG);
   }
 
-  cairo_paint(cr);
+  // Studio's window has already painted the viewer background. Avoid
+  // filling the entire display again on each fitted adjustment frame
+  if(!g->reduced || !own_frame || window != DT_WINDOW_MAIN || zoom != DT_ZOOM_FIT
+     || port->color_assessment || dev->full_preview || !dt_studio_active())
+    cairo_paint(cr);
 
   cairo_translate(cr, 0.5 * width, 0.5 * height);
 
@@ -2153,7 +2159,7 @@ static void _paint_surface(cairo_t *cr,
   const gboolean use_preview_fallback =
     own_frame && (dev == darktable.develop) && preview && pp->output_imgid == dev->image_storage.id &&
     (port->pipe->output_imgid != dev->image_storage.id ||
-     fabsf(backbuf_scale / buf_scale - 1.0f) > .09f ||
+     (!(g->reduced && zoom == DT_ZOOM_FIT) && fabsf(backbuf_scale / buf_scale - 1.0f) > .09f) ||
      floor(maxw / 2 / back_scale) - 1 > MIN(-cov_trans_x, cov_trans_x + buf_width) ||
      floor(maxh / 2 / back_scale) - 1 > MIN(-cov_trans_y, cov_trans_y + buf_height)) &&
     (port == &dev->full || port == &dev->preview2);
@@ -2221,6 +2227,23 @@ static void _paint_surface(cairo_t *cr,
   cairo_restore(cr);
 }
 
+// a worker can publish the penultimate value just before button-up.
+// keep the last visible pixels until the released edit reaches the canvas.
+static dt_frame_t *_studio_frame(dt_dev_pixelpipe_t *pipe)
+{
+  dt_pthread_mutex_lock(&pipe->backbuf_mutex);
+  dt_frame_t *frame = pipe->frame;
+  dt_frame_t *previous = pipe->drag_frame;
+  const gboolean hold = previous && frame && pipe->released_edit
+    && dt_frame_geometry(frame)->reduced && pipe->frame_edit < pipe->released_edit;
+  if(hold) frame = previous;
+  dt_frame_ref(frame);
+  pipe->drag_frame = hold || g_atomic_int_get(&pipe->adjusting) > 0 ? dt_frame_ref(frame) : NULL;
+  dt_pthread_mutex_unlock(&pipe->backbuf_mutex);
+  dt_frame_unref(previous);
+  return frame;
+}
+
 void dt_view_paint_surface(cairo_t *cr,
                            const size_t width,
                            const size_t height,
@@ -2231,7 +2254,9 @@ void dt_view_paint_surface(cairo_t *cr,
   // NULL is the port's pipe's own frame, taken once, here: compared with a
   // second take, it could look foreign when the pipe publishes a newer one
   // in between
-  dt_frame_t *own = frame ? NULL : dt_dev_pixelpipe_frame(port->pipe);
+  dt_frame_t *own = frame ? NULL
+    : window == DT_WINDOW_MAIN && dt_studio_active()
+    ? _studio_frame(port->pipe) : dt_dev_pixelpipe_frame(port->pipe);
   if(frame || own)
     _paint_surface(cr, width, height, port, window, frame ? frame : own, !frame);
   dt_frame_unref(own);

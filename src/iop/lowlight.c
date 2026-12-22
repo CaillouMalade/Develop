@@ -26,6 +26,7 @@
 #include "develop/develop.h"
 #include "develop/imageop_gui.h"
 #include "dtgtk/drawingarea.h"
+#include "gui/studio_private.h"
 #include "gui/accelerators.h"
 #include "gui/draw.h"
 #include "gui/gtk.h"
@@ -474,6 +475,7 @@ static void dt_iop_lowlight_get_params(dt_iop_lowlight_params_t *p, const double
 
 static gboolean lowlight_draw(GtkWidget *widget, cairo_t *crf, dt_iop_module_t *self)
 {
+  dt_studio_painted(widget, "ds-graph");
   dt_iop_lowlight_gui_data_t *g = self->gui_data;
   dt_iop_lowlight_params_t p = *(dt_iop_lowlight_params_t *)self->params;
 
@@ -547,15 +549,7 @@ static gboolean lowlight_draw(GtkWidget *widget, cairo_t *crf, dt_iop_module_t *
   const float arrw = DT_PIXEL_APPLY_DPI(7.0f);
   for(int k = 0; k < DT_IOP_LOWLIGHT_BANDS; k++)
   {
-    cairo_move_to(cr, width * p.transition_x[k], height + inset - DT_PIXEL_APPLY_DPI(1));
-    cairo_rel_line_to(cr, -arrw * .5f, 0);
-    cairo_rel_line_to(cr, arrw * .5f, -arrw);
-    cairo_rel_line_to(cr, arrw * .5f, arrw);
-    cairo_close_path(cr);
-    if(g->x_move == k)
-      cairo_fill(cr);
-    else
-      cairo_stroke(cr);
+    dt_studio_point(cr, width * p.transition_x[k], height + inset - arrw * .65f, g->x_move == k);
   }
 
   // draw selected cursor
@@ -584,12 +578,7 @@ static gboolean lowlight_draw(GtkWidget *widget, cairo_t *crf, dt_iop_module_t *
   cairo_set_line_width(cr, DT_PIXEL_APPLY_DPI(1.));
   for(int k = 0; k < DT_IOP_LOWLIGHT_BANDS; k++)
   {
-    cairo_arc(cr, width * p.transition_x[k], -height * p.transition_y[k], DT_PIXEL_APPLY_DPI(3.0), 0.0,
-              2.0 * M_PI);
-    if(g->x_move == k)
-      cairo_fill(cr);
-    else
-      cairo_stroke(cr);
+    dt_studio_point(cr, width * p.transition_x[k], -height * p.transition_y[k], g->x_move == k);
   }
 
   if(g->mouse_y > 0 || g->dragging)
@@ -803,6 +792,7 @@ void gui_init(dt_iop_module_t *self)
   dt_action_define_iop(self, NULL, N_("graph"), GTK_WIDGET(g->area), NULL);
   self->widget = dt_gui_vbox(g->area);
 
+  dt_gui_add_class(GTK_WIDGET(g->area), "ds-graph");
   g_signal_connect(G_OBJECT(g->area), "draw", G_CALLBACK(lowlight_draw), self);
   dt_gui_connect_click(g->area, lowlight_button_press, lowlight_button_release, self);
   dt_gui_connect_motion(g->area, lowlight_motion_notify, NULL, lowlight_leave_notify, self);

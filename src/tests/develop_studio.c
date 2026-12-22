@@ -13,15 +13,21 @@
 #include "control/jobs/control_jobs.h"
 #include "develop/blend.h"
 #include "develop/develop.h"
+#include "develop/frame.h"
 #include "develop/masks.h"
 #include "develop/imageop.h"
+#include "develop/pixelpipe_hb.h"
+#include "dtgtk/expander.h"
 #include "gui/accelerators.h"
 #include "gui/cull.h"
 #include "gui/studio_private.h"
+#include "gui/studio_files.h"
+#include "gui/gtkentry.h"
 #include "imageio/imageio_module.h"
 #include "libs/lib.h"
 #include "views/view.h"
 #include <glib/gstdio.h>
+#include <locale.h>
 
 #ifdef _WIN32
 #include "win/main_wrapper.h"
@@ -30,6 +36,9 @@
 static int result = EXIT_FAILURE;
 static int step;
 static gboolean editor_test;
+static int audit_scale;
+// params before the vignetting Method round trip, compared across steps
+static unsigned char vignette_shape[512];
 static gint64 deadline;
 
 static gboolean _fail(const char *condition, const int line)
@@ -63,14 +72,23 @@ static GtkWidget *_child(GtkWidget *box, int index)
 
 // dispatch through GTK so focus, shortcut resolution, and the production
 // gesture controllers all participate. No system input leaves this process.
-static void _send(GtkWidget *widget, GdkEventType type, int x, int y,
+static void _send_at(GtkWidget *widget, GdkEventType type, double x, double y,
                   GdkModifierType state, guint key)
 {
   static guint32 time = 40000;
   GdkDisplay *display = gtk_widget_get_display(widget);
   GdkSeat *seat = gdk_display_get_default_seat(display);
   GdkWindow *window = GTK_IS_BUTTON(widget) ? gtk_button_get_event_window(GTK_BUTTON(widget))
-                                            : gtk_widget_get_window(widget);
+    : GTK_IS_TREE_VIEW(widget) ? gtk_tree_view_get_bin_window(GTK_TREE_VIEW(widget))
+    : gtk_widget_get_window(widget);
+  // an input-only event box hears events on its own child window
+  if(GTK_IS_EVENT_BOX(widget) && !gtk_event_box_get_visible_window(GTK_EVENT_BOX(widget)))
+    for(GList *l = gdk_window_peek_children(window); l; l = l->next)
+    {
+      gpointer owner = NULL;
+      gdk_window_get_user_data(l->data, &owner);
+      if(owner == widget) window = l->data;
+    }
   GdkEvent *event = gdk_event_new(type);
   event->any.window = g_object_ref(window);
   event->any.send_event = TRUE;
@@ -91,7 +109,8 @@ static void _send(GtkWidget *widget, GdkEventType type, int x, int y,
                                              mods, 0, &mapped, NULL, NULL, NULL) && mapped == key)
       {
         index = i;
-        break;
+        // Windows may list Shift+Space before Space on the same key
+        if(keys[i].level == 0) break;
       }
     }
     event->key.keyval = key;
@@ -126,7 +145,8 @@ static void _send(GtkWidget *widget, GdkEventType type, int x, int y,
       event->button.y = y;
       event->button.x_root = x + left;
       event->button.y_root = y + top;
-      event->button.button = GDK_BUTTON_PRIMARY;
+      // a button event with key 3 stands for the secondary button
+      event->button.button = key == GDK_BUTTON_SECONDARY ? GDK_BUTTON_SECONDARY : GDK_BUTTON_PRIMARY;
       event->button.state = state;
       event->button.time = time += type == GDK_BUTTON_PRESS && key != 2 ? 720 : 20;
     }
@@ -137,6 +157,12 @@ static void _send(GtkWidget *widget, GdkEventType type, int x, int y,
   gdk_event_free(event);
 }
 
+static void _send(GtkWidget *widget, GdkEventType type, int x, int y,
+                  GdkModifierType state, guint key)
+{
+  _send_at(widget, type, x, y, state, key);
+}
+
 static void _key(guint key, GdkModifierType state)
 {
   GtkWidget *window = dt_studio_instance()->window;
@@ -144,38 +170,51 @@ static void _key(guint key, GdkModifierType state)
   _send(window, GDK_KEY_RELEASE, 0, 0, state, key);
 }
 
-static void _wheel(GtkWidget *track, GdkScrollDirection direction, double dx, double dy,
-                   GdkModifierType state)
+static void _wheel_at(GdkWindow *window, double px, double py, GdkScrollDirection direction,
+                      double dx, double dy, GdkModifierType state)
 {
   static guint32 time = 80000;
   GdkEvent *event = gdk_event_new(GDK_SCROLL);
-  event->scroll.window = g_object_ref(gtk_widget_get_window(track));
+  event->scroll.window = g_object_ref(window);
   event->scroll.send_event = TRUE;
   event->scroll.direction = direction;
   event->scroll.delta_x = dx;
   event->scroll.delta_y = dy;
   event->scroll.state = state;
   event->scroll.time = time += 18;
-  event->scroll.x = gtk_widget_get_allocated_width(track) * .5;
-  event->scroll.y = gtk_widget_get_allocated_height(track) * .5;
+  event->scroll.x = px;
+  event->scroll.y = py;
   int x, y;
-  gdk_window_get_origin(event->scroll.window, &x, &y);
-  event->scroll.x_root = x + event->scroll.x;
-  event->scroll.y_root = y + event->scroll.y;
-  GdkSeat *seat = gdk_display_get_default_seat(gtk_widget_get_display(track));
+  gdk_window_get_origin(window, &x, &y);
+  event->scroll.x_root = x + px;
+  event->scroll.y_root = y + py;
+  GdkSeat *seat = gdk_display_get_default_seat(gdk_window_get_display(window));
   gdk_event_set_device(event, gdk_seat_get_pointer(seat));
   gdk_event_set_source_device(event, gdk_event_get_device(event));
   gtk_main_do_event(event);
   gdk_event_free(event);
 }
 
+static void _wheel(GtkWidget *track, GdkScrollDirection direction, double dx, double dy,
+                   GdkModifierType state)
+{
+  _wheel_at(gtk_widget_get_window(track), gtk_widget_get_allocated_width(track) * .5,
+            gtk_widget_get_allocated_height(track) * .5, direction, dx, dy, state);
+}
+
 static void _thumbnail(GtkWidget *area, int index, GdkModifierType state)
 {
-  const int width = gtk_widget_get_allocated_width(area);
-  const int height = (width - DT_PIXEL_APPLY_DPI(18)) * 2 / 3 + DT_PIXEL_APPLY_DPI(49);
-  const int y = height * index + height / 3;
-  _send(area, GDK_BUTTON_PRESS, width / 2, y, state, 0);
-  _send(area, GDK_BUTTON_RELEASE, width / 2, y, state | GDK_BUTTON1_MASK, 0);
+  dt_studio_t *s = dt_studio_instance();
+  const gboolean strip = gtk_widget_get_parent(s->side) == s->bottom;
+  const int w = gtk_widget_get_allocated_width(area);
+  const int h = gtk_widget_get_allocated_height(area);
+  const int width = strip ? lroundf((h - DT_PIXEL_APPLY_DPI(35)) * 98.f / 68.f)
+                            + DT_PIXEL_APPLY_DPI(16) : w;
+  const int height = strip ? h : (w - DT_PIXEL_APPLY_DPI(18)) * 2 / 3 + DT_PIXEL_APPLY_DPI(49);
+  const int x = width / 2 + (strip ? width * index : 0);
+  const int y = height / 3 + (strip ? 0 : height * index);
+  _send(area, GDK_BUTTON_PRESS, x, y, state, 0);
+  _send(area, GDK_BUTTON_RELEASE, x, y, state | GDK_BUTTON1_MASK, 0);
 }
 
 static float _exposure(void)
@@ -193,22 +232,34 @@ static void _input(GtkWidget *entry, const char *value)
 static gboolean _capture(GtkWidget *widget, const char *name)
 {
   // switching a channel can queue a new allocation just before this timer
-  gtk_container_check_resize(GTK_CONTAINER(widget));
+  if(GTK_IS_CONTAINER(widget)) gtk_container_check_resize(GTK_CONTAINER(widget));
   cairo_surface_t *surface = cairo_image_surface_create(CAIRO_FORMAT_RGB24,
                                                         gtk_widget_get_allocated_width(widget),
                                                         gtk_widget_get_allocated_height(widget));
   cairo_t *cr = cairo_create(surface);
   gtk_widget_draw(widget, cr);
-  const gboolean rendered = cairo_status(cr) == CAIRO_STATUS_SUCCESS;
+  const gboolean rendered = cairo_status(cr) == CAIRO_STATUS_SUCCESS
+    && (!g_getenv("DEVELOP_AUDIT_CONTROLS") || !dt_studio_surface_check(widget));
   cairo_destroy(cr);
   cairo_surface_flush(surface);
   const int h = cairo_image_surface_get_height(surface);
   const int w = cairo_image_surface_get_width(surface);
   const int stride = cairo_image_surface_get_stride(surface);
   const unsigned char *pixels = cairo_image_surface_get_data(surface);
-  const gboolean visible = rendered && pixels && w > 0 && h > 0
-                           && pixels[h / 2 * stride + w / 2 * 4 + 3];
-  const gboolean saved = visible && cairo_surface_write_to_png(surface, name) == CAIRO_STATUS_SUCCESS;
+  // RGB24 has an unused high byte. Check painted color differences,
+  // including in the loupe, without treating that byte as an alpha channel.
+  gboolean varied = FALSE;
+  if(rendered && pixels && w > 0 && h > 0)
+  {
+    const uint32_t origin = *(const uint32_t *)pixels;
+    for(int y = 0; y < h && !varied; y += 4)
+    {
+      const uint32_t *row = (const uint32_t *)(pixels + stride * y);
+      for(int x = 0; x < w; x += 4)
+        if((row[x] ^ origin) & 0xffffff) { varied = TRUE; break; }
+    }
+  }
+  const gboolean saved = varied && (!name || cairo_surface_write_to_png(surface, name) == CAIRO_STATUS_SUCCESS);
   cairo_surface_destroy(surface);
   return saved;
 }
@@ -218,6 +269,51 @@ static gboolean _ready(dt_studio_t *s, const dt_imgid_t id)
   dt_develop_t *dev = darktable.develop;
   return s->ready && !s->pending && s->primary == id && s->target == id
          && dev->image_storage.id == id && dev->requested_id == id;
+}
+
+static gboolean _select_choice(dt_studio_t *s, const char *name, const int index)
+{
+  GtkWidget *button = _find(s->sidebar, name);
+  if(!GTK_IS_BUTTON(button) || !gtk_widget_is_sensitive(button)) return FALSE;
+  gtk_button_clicked(GTK_BUTTON(button));
+  GtkWidget *focus = gtk_window_get_focus(GTK_WINDOW(s->window));
+  GtkWidget *popup = focus ? gtk_widget_get_ancestor(focus, GTK_TYPE_POPOVER) : NULL;
+  GtkWidget *list = popup ? _find(popup, "studio-choices") : NULL;
+  if(!GTK_IS_LIST_BOX(list)) return FALSE;
+  GtkListBoxRow *row = gtk_list_box_get_row_at_index(GTK_LIST_BOX(list), index);
+  if(!row || !gtk_widget_is_sensitive(GTK_WIDGET(row))) return FALSE;
+  g_signal_emit_by_name(list, "row-activated", row);
+  return TRUE;
+}
+
+// opens a selector's choices and confirms the row at index with a key
+static gboolean _key_choice(dt_studio_t *s, const char *name, const int index, const guint key)
+{
+  GtkWidget *button = _find(s->sidebar, name);
+  if(!GTK_IS_BUTTON(button) || !gtk_widget_is_sensitive(button)) return FALSE;
+  gtk_button_clicked(GTK_BUTTON(button));
+  GtkWidget *focus = gtk_window_get_focus(GTK_WINDOW(s->window));
+  GtkWidget *popup = focus ? gtk_widget_get_ancestor(focus, GTK_TYPE_POPOVER) : NULL;
+  GtkWidget *list = popup ? _find(popup, "studio-choices") : NULL;
+  if(!GTK_IS_LIST_BOX(list)) return FALSE;
+  GtkListBoxRow *row = gtk_list_box_get_row_at_index(GTK_LIST_BOX(list), index);
+  if(!row || !gtk_widget_is_sensitive(GTK_WIDGET(row))) return FALSE;
+  gtk_list_box_select_row(GTK_LIST_BOX(list), row);
+  gtk_widget_grab_focus(GTK_WIDGET(row));
+  _key(key, 0);
+  return TRUE;
+}
+
+static gboolean _choice_shows(dt_studio_t *s, const char *name, const char *mode)
+{
+  GtkWidget *button = _find(s->sidebar, name);
+  GtkLabel *value = button ? g_object_get_data(G_OBJECT(button), "studio-value") : NULL;
+  return value && !g_strcmp0(gtk_label_get_text(value), mode);
+}
+
+static gboolean _grain_mode(dt_studio_t *s, const char *mode)
+{
+  return _choice_shows(s, "studio-grain-mode", mode);
 }
 
 static gboolean _marked(GtkWidget *button)
@@ -232,6 +328,376 @@ static gboolean _end(void)
   return G_SOURCE_REMOVE;
 }
 
+
+typedef struct file_check_t
+{
+  int stage;
+  gint64 expires;
+  gboolean done;
+  guint sorted;
+} file_check_t;
+
+static void _dialog_key(GtkWidget *dialog, const guint key, const GdkModifierType state)
+{
+  _send(dialog, GDK_KEY_PRESS, 0, 0, state, key);
+  _send(dialog, GDK_KEY_RELEASE, 0, 0, state, key);
+}
+
+typedef struct suggestion_check_t
+{
+  int phase;
+  gint64 expires;
+  GtkWidget *dialog, *pattern, *plain;
+} suggestion_check_t;
+
+static void _suggestion_list(GtkWidget *widget, gpointer data)
+{
+  GtkWidget **list = data;
+  if(!gtk_widget_get_mapped(widget) || *list) return;
+  if(!strcmp(gtk_widget_get_name(widget), "studio-suggestions")) *list = widget;
+  else if(GTK_IS_CONTAINER(widget)) gtk_container_forall(GTK_CONTAINER(widget), _suggestion_list, list);
+}
+
+static gboolean _suggestion_step(gpointer data)
+{
+  suggestion_check_t *test = data;
+  GtkWidget *dialog = test->dialog;
+  GtkEntry *entry = GTK_ENTRY(test->pattern);
+  GtkWidget *list = NULL;
+  _suggestion_list(dialog, &list);
+  if(g_get_monotonic_time() >= test->expires) goto failed;
+  switch(test->phase)
+  {
+    case 0:
+      gtk_widget_grab_focus(test->pattern);
+      gtk_entry_set_text(entry, "caf\303\251/$(file.");
+      gtk_editable_set_position(GTK_EDITABLE(entry), -1);
+      break;
+    case 1:
+      if(!list) return G_SOURCE_CONTINUE;
+      if(gtk_window_get_focus(GTK_WINDOW(dialog)) != test->pattern
+         || gtk_entry_completion_get_popup_completion(gtk_entry_get_completion(entry))
+         || !dt_studio_is_list(list)
+         || dt_studio_list_count(gtk_widget_get_parent(list), TRUE) != 4)
+        goto failed;
+      _dialog_key(dialog, GDK_KEY_Down, 0);
+      _dialog_key(dialog, GDK_KEY_Down, 0);
+      break;
+    case 2:
+    {
+      GtkWidget *popup = list ? gtk_widget_get_ancestor(list, GTK_TYPE_POPOVER) : NULL;
+      if(!popup) goto failed;
+      if(gtk_widget_get_opacity(popup) < .99) return G_SOURCE_CONTINUE;
+      if(dt_studio_list_selected(gtk_widget_get_parent(list)) != 1
+         || !_capture(popup, "suggestions.png") || dt_studio_surface_check(list)) goto failed;
+      _dialog_key(dialog, GDK_KEY_Return, 0);
+      if(strcmp(gtk_entry_get_text(entry), "caf\303\251/$(FILE.NAME)")) goto failed;
+      gtk_entry_set_text(entry, "$(FILE.B)-suffix");
+      gtk_editable_set_position(GTK_EDITABLE(entry), 8);
+      break;
+    }
+    case 3:
+      if(!list) return G_SOURCE_CONTINUE;
+      _dialog_key(dialog, GDK_KEY_Down, 0);
+      _dialog_key(dialog, GDK_KEY_Tab, 0);
+      if(strcmp(gtk_entry_get_text(entry), "$(FILE.BASE_NAME)-suffix")) goto failed;
+      gtk_widget_grab_focus(test->plain);
+      gtk_entry_set_text(GTK_ENTRY(test->plain), "Ro");
+      break;
+    case 4:
+      if(!list) return G_SOURCE_CONTINUE;
+      _dialog_key(dialog, GDK_KEY_Escape, 0);
+      if(strcmp(gtk_entry_get_text(GTK_ENTRY(test->plain)), "Ro")) goto failed;
+      _dialog_key(dialog, GDK_KEY_space, GDK_CONTROL_MASK);
+      break;
+    case 5:
+    {
+      if(!list) return G_SOURCE_CONTINUE;
+      // the second row of a list without a header
+      const GdkRectangle cell = { 0, DT_PIXEL_APPLY_DPI(26), gtk_widget_get_allocated_width(list),
+                                  DT_PIXEL_APPLY_DPI(26) };
+      g_object_ref(list);
+      // a suggestion may appear under a stationary pointer
+      if(audit_scale == 1) _send(list, GDK_MOTION_NOTIFY, cell.x + 10, cell.y + cell.height / 2, 0, 0);
+      _send(list, GDK_BUTTON_PRESS, cell.x + 10, cell.y + cell.height / 2, 0, 0);
+      if(gtk_widget_get_mapped(list))
+        _send(list, GDK_BUTTON_RELEASE, cell.x + 10, cell.y + cell.height / 2, GDK_BUTTON1_MASK, 0);
+      g_object_unref(list);
+      break;
+    }
+    case 6:
+      if(list || strcmp(gtk_entry_get_text(GTK_ENTRY(test->plain)), "Rose")
+         || gtk_window_get_focus(GTK_WINDOW(dialog)) != test->plain) goto failed;
+      gtk_dialog_response(GTK_DIALOG(dialog), GTK_RESPONSE_ACCEPT);
+      return G_SOURCE_REMOVE;
+  }
+  test->phase++;
+  return G_SOURCE_CONTINUE;
+
+failed:
+  g_printerr("suggestion test failed in phase %d, text '%s' and '%s'\n", test->phase,
+             gtk_entry_get_text(entry), gtk_entry_get_text(GTK_ENTRY(test->plain)));
+  gtk_dialog_response(GTK_DIALOG(dialog), GTK_RESPONSE_CANCEL);
+  return G_SOURCE_REMOVE;
+}
+
+static gboolean _suggestion_checks(GtkWindow *parent)
+{
+  suggestion_check_t test = { 0, g_get_monotonic_time() + 6 * G_USEC_PER_SEC };
+  test.dialog = g_object_new(GTK_TYPE_DIALOG, "transient-for", parent, "modal", TRUE, NULL);
+  test.pattern = gtk_entry_new();
+  dt_gtkentry_setup_variables_completion(GTK_ENTRY(test.pattern));
+  test.plain = gtk_entry_new();
+  GtkListStore *model = gtk_list_store_new(1, G_TYPE_STRING);
+  gtk_list_store_insert_with_values(model, NULL, -1, 0, "Rock", -1);
+  gtk_list_store_insert_with_values(model, NULL, -1, 0, "Rose", -1);
+  gtk_list_store_insert_with_values(model, NULL, -1, 0, "Sky", -1);
+  GtkEntryCompletion *completion = gtk_entry_completion_new();
+  gtk_entry_completion_set_text_column(completion, 0);
+  gtk_entry_completion_set_model(completion, GTK_TREE_MODEL(model));
+  gtk_entry_completion_set_inline_completion(completion, TRUE);
+  dt_studio_suggestions(GTK_ENTRY(test.plain), completion, NULL);
+  g_object_unref(completion);
+  g_object_unref(model);
+  GtkWidget *box = dt_gui_vbox(test.pattern, test.plain);
+  gtk_widget_set_size_request(box, DT_PIXEL_APPLY_DPI(450), DT_PIXEL_APPLY_DPI(255));
+  dt_gui_dialog_add(test.dialog, box);
+  gtk_widget_show_all(box);
+  const guint id = g_timeout_add(200, _suggestion_step, &test);
+  const int response = dt_gui_dialog_run(GTK_DIALOG(test.dialog));
+  if(g_main_context_find_source_by_id(NULL, id)) g_source_remove(id);
+  gtk_widget_destroy(test.dialog);
+  if(response != GTK_RESPONSE_ACCEPT || test.phase != 6) return FALSE;
+  g_print("studio suggestions passed for UTF-8, cursor offsets, Escape, Tab, Enter and pointer selection\n");
+  return TRUE;
+}
+
+static gboolean _picker_step(gpointer data)
+{
+  file_check_t *test = data;
+  GtkWidget *dialog = NULL;
+  GList *windows = gtk_window_list_toplevels();
+  for(GList *w = windows; w; w = w->next)
+    if(!g_strcmp0(gtk_widget_get_name(w->data), "studio-files") && gtk_widget_get_mapped(w->data))
+      dialog = w->data;
+  g_list_free(windows);
+  if(!dialog) return G_SOURCE_CONTINUE;
+  if(g_get_monotonic_time() >= test->expires || test->done) goto failed;
+  GtkWidget *tree = _find(dialog, "studio-file-list");
+  GtkWidget *search = _find(dialog, "studio-file-search");
+  GtkWidget *location = _find(dialog, "studio-file-location");
+  GtkWidget *accept = _find(dialog, "studio-file-submit");
+  GtkWidget *name = _find(dialog, "studio-file-name");
+  if(!tree || !location || !search || !accept) goto failed;
+  const int count = gtk_tree_model_iter_n_children(gtk_tree_view_get_model(GTK_TREE_VIEW(tree)), NULL);
+  switch(test->stage)
+  {
+    case 0:
+      if(count != 4) return G_SOURCE_CONTINUE;
+      // column headers have their own window and need a separate draw
+      if(test->sorted < 3)
+      {
+        GtkTreeViewColumn *first = gtk_tree_view_get_column(GTK_TREE_VIEW(tree), 0);
+        GtkWidget *header = gtk_tree_view_column_get_button(first);
+        GtkTreeModel *model = gtk_tree_view_get_model(GTK_TREE_VIEW(tree));
+        GtkTreeIter iter;
+        if(!gtk_tree_view_column_get_sort_indicator(first) || !gtk_widget_get_mapped(header)
+           || gtk_tree_view_column_get_sort_order(first) != (test->sorted == 1 ? GTK_SORT_DESCENDING
+                                                                               : GTK_SORT_ASCENDING)
+           || !gtk_tree_model_get_iter_first(model, &iter)) goto failed;
+        g_autofree gchar *path = NULL;
+        gtk_tree_model_get(model, &iter, 0, &path, -1);
+        if(!path || !g_str_has_suffix(path, test->sorted == 1 ? "frame-04.png" : "frame-01.png"))
+          goto failed;
+        if(test->sorted++ < 2)
+        {
+          if(!_capture(header, test->sorted == 1 ? "files-ascending.png" : "files-descending.png"))
+            goto failed;
+          gtk_tree_view_column_clicked(first);
+          return G_SOURCE_CONTINUE;
+        }
+      }
+      if(!_capture(dialog, "choose.png")) goto failed;
+      _dialog_key(dialog, GDK_KEY_f, GDK_CONTROL_MASK);
+      if(gtk_window_get_focus(GTK_WINDOW(dialog)) != search) goto failed;
+      gtk_entry_set_text(GTK_ENTRY(search), "-03");
+      break;
+    case 1:
+      if(count != 1) return G_SOURCE_CONTINUE;
+      _dialog_key(dialog, GDK_KEY_Escape, 0);
+      if(*gtk_entry_get_text(GTK_ENTRY(search))) goto failed;
+      break;
+    case 2:
+      if(count != 4) return G_SOURCE_CONTINUE;
+      gtk_tree_selection_select_all(gtk_tree_view_get_selection(GTK_TREE_VIEW(tree)));
+      gtk_button_clicked(GTK_BUTTON(accept));
+      break;
+    case 3:
+      gtk_entry_set_text(GTK_ENTRY(location), "not-a-file.png");
+      gtk_widget_activate(location);
+      gtk_entry_set_text(GTK_ENTRY(location), "frame-05.dng");
+      gtk_widget_activate(location);
+      gtk_entry_set_text(GTK_ENTRY(location), "frame-02.png");
+      gtk_widget_activate(location);
+      break;
+    case 4:
+      gtk_entry_set_text(GTK_ENTRY(location), "card");
+      gtk_widget_activate(location);
+      break;
+    case 5:
+      if(count != 0) goto failed;
+      if(!_capture(dialog, "folder.png")) goto failed;
+      gtk_button_clicked(GTK_BUTTON(accept));
+      break;
+    case 6:
+      if(!name || strcmp(gtk_entry_get_text(GTK_ENTRY(name)), "frame-01.png")) goto failed;
+      gtk_widget_activate(name);
+      break;
+    case 7:
+      if(!gtk_widget_get_mapped(_find(dialog, "studio-file-replace"))
+          || !_capture(dialog, "replace.png")) goto failed;
+      gtk_button_clicked(GTK_BUTTON(_find(dialog, "studio-file-keep")));
+      gtk_entry_set_text(GTK_ENTRY(name), "untitled.png");
+      gtk_widget_activate(name);
+      break;
+    case 8:
+      gtk_entry_set_text(GTK_ENTRY(location), ".");
+      gtk_widget_activate(location);
+      gtk_button_clicked(GTK_BUTTON(_find(dialog, "studio-file-cancel")));
+      break;
+    case 9:
+      if(count != 4) return G_SOURCE_CONTINUE;
+      _dialog_key(dialog, GDK_KEY_f, GDK_CONTROL_MASK);
+      gtk_entry_set_text(GTK_ENTRY(search), "-03");
+      _dialog_key(dialog, GDK_KEY_l, GDK_CONTROL_MASK);
+      if(gtk_window_get_focus(GTK_WINDOW(dialog)) != location) goto failed;
+      gtk_entry_set_text(GTK_ENTRY(location), "frame-02.png");
+      break;
+    case 10:
+      if(count != 1) return G_SOURCE_CONTINUE;
+      if(strcmp(gtk_entry_get_text(GTK_ENTRY(location)), "frame-02.png")) goto failed;
+      gtk_widget_activate(location);
+      break;
+    case 11:
+      gtk_entry_set_text(GTK_ENTRY(location), "card");
+      gtk_widget_activate(location);
+      _dialog_key(dialog, GDK_KEY_Left, GDK_MOD1_MASK);
+      if(g_strcmp0(gtk_entry_get_text(GTK_ENTRY(location)), g_getenv("DEVELOP_TEST_ROOT"))) goto failed;
+      _dialog_key(dialog, GDK_KEY_Right, GDK_MOD1_MASK);
+      if(!g_str_has_suffix(gtk_entry_get_text(GTK_ENTRY(location)), "card")) goto failed;
+      _dialog_key(dialog, GDK_KEY_n, GDK_CONTROL_MASK | GDK_SHIFT_MASK);
+      if(!gtk_widget_get_visible(_find(dialog, "studio-file-new-folder"))) goto failed;
+      _dialog_key(dialog, GDK_KEY_Escape, 0);
+      if(gtk_widget_get_visible(_find(dialog, "studio-file-new-folder"))) goto failed;
+      break;
+    case 12:
+      _dialog_key(dialog, GDK_KEY_Return, GDK_CONTROL_MASK);
+      break;
+    case 13:
+      if(count != 4) return G_SOURCE_CONTINUE;
+      gtk_button_clicked(GTK_BUTTON(_find(dialog, "studio-file-filter")));
+      break;
+    case 14:
+      if(!GTK_IS_LIST_BOX_ROW(gtk_window_get_focus(GTK_WINDOW(dialog)))) goto failed;
+      _dialog_key(dialog, GDK_KEY_Down, 0);
+      _dialog_key(dialog, GDK_KEY_Return, 0);
+      break;
+    case 15:
+      if(count != 1) return G_SOURCE_CONTINUE;
+      gtk_entry_set_text(GTK_ENTRY(location), "frame-05.dng");
+      gtk_widget_activate(location);
+      break;
+    default:
+      goto failed;
+  }
+  switch(test->stage++)
+  {
+    case 0:
+    case 1:
+    case 4:
+    case 6:
+    case 9:
+    case 11:
+    case 13:
+    case 14:
+      return G_SOURCE_CONTINUE;
+  }
+  // if the dialog ignored its final action, cancel it on the next tick
+  test->done = TRUE;
+  return G_SOURCE_CONTINUE;
+failed:
+  g_printerr("location dialog step %d failed\n", test->stage);
+  gtk_dialog_response(GTK_DIALOG(dialog), GTK_RESPONSE_CANCEL);
+  test->done = TRUE;
+  test->stage = -1;
+  return G_SOURCE_REMOVE;
+}
+
+static gboolean _choose(dt_studio_file_t *picker, const int start, const int end, int response)
+{
+  file_check_t test = { start, g_get_monotonic_time() + 6 * G_USEC_PER_SEC };
+  const guint id = g_timeout_add(100, _picker_step, &test);
+  const int answer = dt_studio_file_run(picker);
+  if(g_main_context_find_source_by_id(NULL, id)) g_source_remove(id);
+  return answer == response && test.done && test.stage == end;
+}
+
+static gboolean _picker_checks(GtkWindow *parent)
+{
+  const char *root = g_getenv("DEVELOP_TEST_ROOT");
+  g_autofree gchar *folder = g_build_filename(root, "card", NULL);
+  g_autofree gchar *expected = g_build_filename(folder, "frame-02.png", NULL);
+  dt_studio_file_t *open = dt_studio_file_new("Choose files", parent, GTK_FILE_CHOOSER_ACTION_OPEN, NULL, NULL);
+  GtkFileFilter *filter = gtk_file_filter_new();
+  gtk_file_filter_set_name(filter, "PNG");
+  gtk_file_filter_add_pattern(filter, "*.png");
+  dt_studio_file_add_filter(open, filter);
+  dt_studio_file_multiple(open, TRUE);
+  dt_studio_file_set_folder(open, folder);
+  gboolean ok = _choose(open, 0, 3, GTK_RESPONSE_ACCEPT);
+  GSList *files = dt_studio_file_get_filenames(open);
+  ok = ok && g_slist_length(files) == 4 && !g_strcmp0(g_slist_nth_data(files, 1), expected);
+  g_slist_free_full(files, g_free);
+  dt_studio_file_multiple(open, FALSE);
+  ok = ok && _choose(open, 3, 4, GTK_RESPONSE_ACCEPT);
+  g_autofree gchar *file = dt_studio_file_get_filename(open);
+  ok = ok && !g_strcmp0(file, expected) && _choose(open, 8, 9, GTK_RESPONSE_CANCEL);
+  ok = ok && _choose(open, 9, 11, GTK_RESPONSE_ACCEPT);
+  g_autofree gchar *typed = dt_studio_file_get_filename(open);
+  ok = ok && !g_strcmp0(typed, expected);
+  GtkFileFilter *raw = gtk_file_filter_new();
+  gtk_file_filter_set_name(raw, "DNG");
+  gtk_file_filter_add_pattern(raw, "*.dng");
+  dt_studio_file_add_filter(open, raw);
+  ok = ok && _choose(open, 13, 16, GTK_RESPONSE_ACCEPT);
+  g_autofree gchar *dng = dt_studio_file_get_filename(open);
+  g_autofree gchar *fifth = g_build_filename(folder, "frame-05.dng", NULL);
+  ok = ok && !g_strcmp0(dng, fifth);
+  g_object_unref(open);
+
+  dt_studio_file_t *directory = dt_studio_file_new("Select folder", parent,
+                                                   GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER, NULL, NULL);
+  dt_studio_file_set_folder(directory, root);
+  ok = ok && _choose(directory, 4, 6, GTK_RESPONSE_ACCEPT);
+  g_autofree gchar *selected = dt_studio_file_get_filename(directory);
+  ok = ok && !g_strcmp0(folder, selected);
+  dt_studio_file_set_folder(directory, root);
+  ok = ok && _choose(directory, 11, 13, GTK_RESPONSE_ACCEPT);
+  g_autofree gchar *forward = dt_studio_file_get_filename(directory);
+  ok = ok && !g_strcmp0(folder, forward);
+  g_object_unref(directory);
+
+  dt_studio_file_t *save = dt_studio_file_new("Save as", parent, GTK_FILE_CHOOSER_ACTION_SAVE, "_save", NULL);
+  dt_studio_file_set_folder(save, folder);
+  dt_studio_file_set_name(save, "frame-01.png");
+  ok = ok && _choose(save, 6, 8, GTK_RESPONSE_ACCEPT);
+  g_autofree gchar *destination = dt_studio_file_get_filename(save);
+  g_autofree gchar *untitled = g_build_filename(folder, "untitled.png", NULL);
+  ok = ok && !g_strcmp0(destination, untitled) && !g_file_test(untitled, G_FILE_TEST_EXISTS);
+  g_object_unref(save);
+  if(ok) g_print("studio file selection, search, navigation, cancellation and overwrite review passed\n");
+  return ok;
+}
 
 static void _import(void)
 {
@@ -292,6 +758,36 @@ static gboolean _stroke(GtkWidget *widget, double x, double y, double dest_x, do
   return TRUE;
 }
 
+static GtkPopover *_section_options(dt_studio_t *s, const char *section)
+{
+  GtkWidget *header = _child(_find(s->sidebar, section), 0);
+  if(!header) return NULL;
+  GtkWidget *more = _child(header, dt_gui_container_num_children(GTK_CONTAINER(header)) - 1);
+  if(!GTK_IS_MENU_BUTTON(more)) return NULL;
+  GtkPopover *popup = gtk_menu_button_get_popover(GTK_MENU_BUTTON(more));
+  if(popup && !gtk_widget_get_mapped(GTK_WIDGET(popup))) gtk_button_clicked(GTK_BUTTON(more));
+  return popup;
+}
+
+static gboolean _secondary_value(dt_studio_t *s, const char *section, const char *name,
+                                 const char *value, gboolean edit)
+{
+  if(_find(s->sidebar, name)) return FALSE;
+  GtkPopover *popup = _section_options(s, section);
+  if(!popup) return FALSE;
+  GtkWidget *entry = _child(_find(GTK_WIDGET(popup), name), 2);
+  if(!GTK_IS_ENTRY(entry) || !gtk_widget_get_mapped(entry) || !gtk_widget_is_sensitive(entry))
+    return FALSE;
+  if(edit)
+  {
+    _input(entry, value);
+    _key(GDK_KEY_Return, 0);
+  }
+  const gboolean matches = !g_strcmp0(gtk_entry_get_text(GTK_ENTRY(entry)), value);
+  gtk_popover_popdown(popup);
+  return matches;
+}
+
 static gboolean _edit(dt_studio_t *s, const char *name, const char *value)
 {
   GtkWidget *entry = _child(_find(s->sidebar, name), 2);
@@ -300,6 +796,64 @@ static gboolean _edit(dt_studio_t *s, const char *name, const char *value)
   _input(entry, value);
   _key(GDK_KEY_Return, 0);
   return TRUE;
+}
+
+static gboolean _shows(dt_studio_t *s, const char *name, const char *value)
+{
+  GtkWidget *entry = _child(_find(s->sidebar, name), 2);
+  if(!GTK_IS_ENTRY(entry) || !gtk_widget_get_mapped(entry) || !gtk_widget_is_sensitive(entry))
+    return FALSE;
+  const char *text = gtk_entry_get_text(GTK_ENTRY(entry));
+  if(!g_strcmp0(text, value)) return TRUE;
+  g_printerr("%s shows '%s', expected '%s'\n", name, text, value);
+  return FALSE;
+}
+
+// exercise every field with a non-default value, including the separate blend opacity
+static gboolean _raw_controls(dt_studio_t *s, const gboolean write)
+{
+  static const char *const layer[][2] = {
+    { "opacity", "50" }, { "exposure", "1.00" }, { "contrast", "12" },
+    { "brightness", "-4" }, { "saturation", "-100" }, { "highlight", "-21" },
+    { "shadow", "9" }, { "white", "5" }, { "black", "-3" }, { "warmth", "10" },
+    { "green-magenta", "-2" }, { "vibrance", "8" }, { "clarity", "6" }, { "structure", "3" }
+  };
+  static const char *const detail[][2] = {
+    { "amount", "145" }, { "radius", "1.25" }, { "threshold", "1.5" },
+    { "halo suppression", "68" }, { "luminance", "30" }, { "details", "45" },
+    { "color", "12" }, { "single pixel", "7" }
+  };
+  const gboolean local = s->tab == DS_TAB_ADJUST;
+  if(!local && s->tab != DS_TAB_REFINE) return FALSE;
+  const char *const (*fields)[2] = local ? layer : detail;
+  const size_t count = local ? G_N_ELEMENTS(layer) : G_N_ELEMENTS(detail);
+  for(size_t i = 0; i < count; i++)
+  {
+    char name[80];
+    g_snprintf(name, sizeof(name), "studio-%s-%s", local ? "developlayer" : "developdetail", fields[i][0]);
+    const gboolean ok = write ? _edit(s, name, fields[i][1]) : _shows(s, name, fields[i][1]);
+    if(!ok)
+    {
+      g_printerr("could not %s %s\n", write ? "edit" : "verify", name);
+      return FALSE;
+    }
+  }
+  return TRUE;
+}
+
+static gboolean _pipe_rendered(dt_dev_pixelpipe_t *pipe, const dt_imgid_t id)
+{
+  // a render holds this mutex until it has published its frame
+  if(dt_pthread_mutex_trylock(&pipe->mutex)) return FALSE;
+  const gboolean ready = pipe->status == DT_DEV_PIXELPIPE_VALID && pipe->output_imgid == id;
+  dt_pthread_mutex_unlock(&pipe->mutex);
+  return ready;
+}
+
+static gboolean _rendered(const dt_studio_t *s)
+{
+  return !s->preview_id && _pipe_rendered(darktable.develop->full.pipe, s->primary)
+         && _pipe_rendered(darktable.develop->preview_pipe, s->primary);
 }
 
 static gboolean _channel(dt_iop_module_t *module, const int channel)
@@ -346,12 +900,61 @@ static gboolean _channel_drag(dt_studio_t *s, dt_iop_module_t *color, const gboo
                  cx + end * cos(to) / w, .5 - end * sin(to) / h);
 }
 
+// replay the original 282 x 266 curve gestures in graph coordinates.
+// The five-pixel margins stay fixed as the tool column changes width.
+static gboolean _curve_stroke(dt_studio_t *s, dt_iop_module_t *curve, const gboolean luma)
+{
+  GtkWidget *graph = _find(s->sidebar, "developcurve-graph");
+  if(!graph || !gtk_widget_get_mapped(graph) || !gtk_widget_is_sensitive(graph)) return FALSE;
+  const int pad = DT_PIXEL_APPLY_DPI(5);
+  const double w = gtk_widget_get_allocated_width(graph) - 2 * pad;
+  const double h = gtk_widget_get_allocated_height(graph) - 2 * pad;
+  if(w <= 0. || h <= 0.) return FALSE;
+  const double x = pad + w * (luma ? 54. : 164.) / 272.;
+  const double y = pad + h * (luma ? 205. : 101.) / 256.;
+  const double dx = w * (luma ? 3. : -9.) / 272.;
+  const double dy = h * (luma ? -35. : 40.) / 256.;
+  _send_at(graph, GDK_MOTION_NOTIFY, x, y, 0, 0);
+  _send_at(graph, GDK_BUTTON_PRESS, x, y, 0, 0);
+  for(int i = 1; i <= 25; i++)
+    _send_at(graph, GDK_MOTION_NOTIFY, x + dx * i / 25., y + dy * i / 25., GDK_BUTTON1_MASK, 0);
+  _send_at(graph, GDK_BUTTON_RELEASE, x + dx, y + dy, GDK_BUTTON1_MASK, 0);
+
+  // version 1 stores twenty pairs per channel. A new point starts on the
+  // curve, offset from the pointer, so also check its final ordinate.
+  const void *nodes = curve->get_p(curve->params, "nodes");
+  float points[3][20][2];
+  if(!nodes || curve->params_size < sizeof(points)) return FALSE;
+  memcpy(points, nodes, sizeof(points));
+  const float *point = points[luma ? 1 : 2][1];
+  return fabs(point[0] - (luma ? .20955883 : .56985295)) < 1.e-6
+         && fabs(point[1] - (luma ? .33524817 : .44669116)) < 1.e-6;
+}
+
+// exercise the same polar edit even when the physical wheel size changes
+static gboolean _midtone_stroke(dt_studio_t *s)
+{
+  GtkWidget *wheel = _find(s->sidebar, "studio-balance-wheels");
+  if(!wheel || !gtk_widget_get_mapped(wheel) || !gtk_widget_is_sensitive(wheel)) return FALSE;
+  // full chroma is reached 4 pixels inside the 39 pixel midtone ring
+  const double r = DT_PIXEL_APPLY_DPI(35);
+  const double cx = DT_PIXEL_APPLY_DPI(136), cy = DT_PIXEL_APPLY_DPI(57);
+  const double angle = 119.04 * .75 * G_PI / 180.;
+  const double dx = .583 * r * cos(angle), dy = -.583 * r * sin(angle);
+  _send_at(wheel, GDK_MOTION_NOTIFY, cx, cy, 0, 0);
+  _send_at(wheel, GDK_BUTTON_PRESS, cx, cy, 0, 0);
+  for(int i = 1; i <= 12; i++)
+    _send_at(wheel, GDK_MOTION_NOTIFY, cx + dx * i / 12., cy + dy * i / 12., GDK_BUTTON1_MASK, 0);
+  _send_at(wheel, GDK_BUTTON_RELEASE, cx + dx, cy + dy, GDK_BUTTON1_MASK, 0);
+  return TRUE;
+}
+
 static gboolean _edit_hdr(dt_studio_t *s, const char *value)
 {
-  return _edit(s, "studio-toneequal--2 EV", value)
-         && _edit(s, "studio-toneequal--4 EV", value)
-         && _edit(s, "studio-toneequal--1 EV", value)
-         && _edit(s, "studio-toneequal--5 EV", value);
+  return _edit(s, "studio-develophdr-highlight", value)
+         && _edit(s, "studio-develophdr-shadow", value)
+         && _edit(s, "studio-develophdr-white", value)
+         && _edit(s, "studio-develophdr-black", value);
 }
 
 static gboolean _editor(dt_studio_t *s, GtkWidget *area, dt_imgid_t a, dt_imgid_t b,
@@ -363,7 +966,14 @@ static gboolean _editor(dt_studio_t *s, GtkWidget *area, dt_imgid_t a, dt_imgid_
   dt_iop_module_t *detail = dt_studio_base_module("developdetail");
   dt_iop_module_t *layer = dt_studio_layer_current(s);
   GtkWidget *center = dt_ui_center(darktable.gui->ui);
-  static float boundary, inner;
+  static float boundary, inner, exposure;
+  dt_iop_module_t *balance = dt_studio_base_module("colorbalancergb");
+  dt_iop_module_t *haze = dt_studio_base_module("hazeremoval");
+  CHECK(balance && haze);
+  const float *tone = haze->get_p(haze->params, "shadow_tone");
+  CHECK(tone);
+  const float *mid = balance->get_p(balance->params, "midtones_C");
+  CHECK(mid);
   CHECK(color && curve && levels && detail);
   const int *count = color->get_p(color->params, "num_ranges");
   const float *range = color->get_p(color->params, "range[0].hue_from");
@@ -376,6 +986,8 @@ static gboolean _editor(dt_studio_t *s, GtkWidget *area, dt_imgid_t a, dt_imgid_
   {
     case 100:
       WAIT(_ready(s, a));
+      g_print("editor viewport %d x %d, border %d\n", gtk_widget_get_allocated_width(center),
+              gtk_widget_get_allocated_height(center), darktable.develop->full.border_size);
       CHECK(dt_test_develop_processing());
       CHECK(_save_edit(s, "original.xmp"));
       gtk_button_clicked(GTK_BUTTON(s->tabs[DS_TAB_RETOUCH]));
@@ -390,7 +1002,68 @@ static gboolean _editor(dt_studio_t *s, GtkWidget *area, dt_imgid_t a, dt_imgid_
       break;
     case 103:
       WAIT(!layer);
+      CHECK(_click(_find(s->viewerbar, "studio-add-layer-options"), .5, .5));
+      step = 198;
+      break;
+    case 198:
+    {
+      GtkWidget *focus = gtk_window_get_focus(GTK_WINDOW(s->window));
+      GtkWidget *popup = focus ? gtk_widget_get_ancestor(focus, GTK_TYPE_POPOVER) : NULL;
+      WAIT(popup && gtk_widget_get_opacity(popup) > .99);
+      GtkWidget *body = gtk_bin_get_child(GTK_BIN(popup));
+      CHECK(gtk_popover_get_relative_to(GTK_POPOVER(popup)) == _find(s->viewerbar, "studio-add-layer-options"));
+      CHECK(dt_gui_container_num_children(GTK_CONTAINER(body)) == 2);
+      CHECK(_click(_child(body, 1), .5, .5));
+      break;
+    }
+    case 199:
+    {
+      WAIT(layer && layer->enabled);
+      const gboolean *filled = layer->get_p(layer->params, "filled");
+      CHECK(filled && *filled && layer->blend_params->opacity == 100.f);
+      _key(GDK_KEY_z, GDK_CONTROL_MASK);
+      step = 167;
+      break;
+    }
+    case 167:
+      WAIT(!layer);
+      dt_studio_focus();
+      _key(GDK_KEY_F6, 0);
+      step = 232;
+      break;
+    case 232:
+      WAIT(gtk_widget_is_focus(s->adjustment));
+      _key(GDK_KEY_Tab, 0);
+      CHECK(gtk_widget_is_focus(s->actions[DS_PLUS]));
+      _key(GDK_KEY_Tab, 0);
+      CHECK(gtk_widget_is_focus(_find(s->viewerbar, "studio-add-layer-options")));
+      _key(GDK_KEY_space, 0);
+      break;
+    case 233:
+    {
+      GtkWidget *focus = gtk_window_get_focus(GTK_WINDOW(s->window));
+      GtkWidget *popup = focus ? gtk_widget_get_ancestor(focus, GTK_TYPE_POPOVER) : NULL;
+      WAIT(popup && gtk_widget_get_opacity(popup) > .99);
+      GtkWidget *body = gtk_bin_get_child(GTK_BIN(popup));
+      CHECK(gtk_popover_get_relative_to(GTK_POPOVER(popup)) == _find(s->viewerbar, "studio-add-layer-options"));
+      CHECK(focus == _child(body, 0));
+      _key(GDK_KEY_Down, 0);
+      CHECK(gtk_widget_is_focus(_child(body, 1)));
+      _key(GDK_KEY_space, 0);
+      break;
+    }
+    case 234:
+    {
+      WAIT(layer && layer->enabled);
+      const gboolean *filled = layer->get_p(layer->params, "filled");
+      CHECK(filled && *filled && _ready(s, a));
+      _key(GDK_KEY_z, GDK_CONTROL_MASK);
+      break;
+    }
+    case 235:
+      WAIT(!layer);
       CHECK(_click(s->actions[DS_PLUS], .5, .5));
+      step = 104;
       break;
     case 104:
       CHECK(layer && _edit(s, "studio-developlayer-exposure", "1"));
@@ -595,7 +1268,7 @@ static gboolean _editor(dt_studio_t *s, GtkWidget *area, dt_imgid_t a, dt_imgid_
       break;
     case 148:
       CHECK(nodes[1] == 3 && nodes[0] == 2);
-      CHECK(_stroke(_find(s->sidebar, "developcurve-graph"), .21, .79, .22, .66));
+      CHECK(_curve_stroke(s, curve, TRUE));
       break;
     case 149:
       CHECK(nodes[1] == 4);
@@ -611,7 +1284,7 @@ static gboolean _editor(dt_studio_t *s, GtkWidget *area, dt_imgid_t a, dt_imgid_
       CHECK(_channel(curve, 2));
       break;
     case 152:
-      CHECK(_stroke(_find(s->sidebar, "developcurve-graph"), .6, .4, .57, .55));
+      CHECK(_curve_stroke(s, curve, FALSE));
       break;
     case 153:
       CHECK(nodes[2] == 3 && nodes[1] == 4);
@@ -624,9 +1297,66 @@ static gboolean _editor(dt_studio_t *s, GtkWidget *area, dt_imgid_t a, dt_imgid_
       CHECK(_edit(s, "studio-developdetail-color", "12"));
       break;
     case 155:
+    {
+      GtkWidget *loupe = _find(s->sidebar, "studio-focus-pixels");
+      dt_dev_viewport_t *port = &darktable.develop->preview2;
+      WAIT(_rendered(s) && loupe && loupe == port->widget && _pipe_rendered(port->pipe, b));
+      dt_frame_t *frame = dt_dev_pixelpipe_frame(port->pipe);
+      const gboolean actual = frame && fabsf(dt_frame_geometry(frame)->scale - 1.f) < .001f;
+      dt_frame_unref(frame);
+      CHECK(actual && _capture(loupe, "focus.png"));
       CHECK(detail->enabled && fabs(*(float *)detail->get_p(detail->params, "amount") - 1.45) < .001);
       CHECK(_capture(s->window, "detail.png") && _save_edit(s, "detail.xmp"));
+      CHECK(_edit(s, "studio-grain-strength", "51"));
+      step = 188;
+      break;
+    }
+    case 188:
+      CHECK(dt_studio_base_module("grain")->enabled && _shows(s, "studio-grain-strength", "51"));
+      CHECK(_save_edit(s, "grain.xmp"));
+      // two quick presets on the same parameter must undo separately
+      CHECK(_select_choice(s, "studio-grain-mode", 0));
+      CHECK(_save_edit(s, "uniform.xmp"));
+      CHECK(_select_choice(s, "studio-grain-mode", 1));
+      step = 187;
+      break;
+    case 187:
+      WAIT(_grain_mode(s, "Balanced"));
+      _key(GDK_KEY_z, GDK_CONTROL_MASK);
+      step = 230;
+      break;
+    case 230:
+      WAIT(_grain_mode(s, "Uniform"));
+      CHECK(_secondary_value(s, "studio-section-film", "studio-grain-mid-tones bias", "37", TRUE));
+      break;
+    case 231:
+    {
+      dt_iop_module_t *grain = dt_studio_base_module("grain");
+      CHECK(grain);
+      const float *bias = grain->get_p(grain->params, "midtones_bias");
+      CHECK(bias && fabsf(*bias - 37.f) < .001f);
+      _key(GDK_KEY_z, GDK_CONTROL_MASK);
+      step = 228;
+      break;
+    }
+    case 228:
+      WAIT(_grain_mode(s, "Uniform"));
+      CHECK(_secondary_value(s, "studio-section-film", "studio-grain-mid-tones bias", "0", FALSE)
+            && _save_edit(s, "uniform-undo.xmp"));
+      _key(GDK_KEY_z, GDK_CONTROL_MASK);
+      break;
+    case 229:
+      WAIT(_grain_mode(s, "Midtones"));
+      CHECK(_secondary_value(s, "studio-section-film", "studio-grain-mid-tones bias", "100", FALSE)
+            && _save_edit(s, "grain-restored.xmp"));
+      _key(GDK_KEY_z, GDK_CONTROL_MASK);
+      step = 189;
+      break;
+    case 189:
+      WAIT(!dt_studio_base_module("grain")->enabled);
+      CHECK(_save_edit(s, "grain-undo.xmp"));
       gtk_button_clicked(GTK_BUTTON(s->tabs[DS_TAB_SHAPE]));
+      step = 156;
       break;
     case 156:
       CHECK(_open_section(s, "studio-section-lens"));
@@ -681,7 +1411,120 @@ static gboolean _editor(dt_studio_t *s, GtkWidget *area, dt_imgid_t a, dt_imgid_
       CHECK(_save_edit(s, "tone-zero.xmp") && _edit_hdr(s, "50"));
       break;
     case 174:
-      CHECK(_save_edit(s, "tone-high.xmp"));
+      CHECK(_save_edit(s, "tone-high.xmp") && _open_section(s, "studio-section-color"));
+      step = 180;
+      break;
+    case 180:
+      CHECK(*mid == 0.f);
+      CHECK(_midtone_stroke(s));
+      break;
+    case 181:
+      WAIT(_rendered(s));
+      CHECK(*mid > .001f && !g_atomic_int_get(&darktable.develop->full.pipe->adjusting));
+      const float *angle = balance->get_p(balance->params, "midtones_H");
+      CHECK(angle && fabsf(*angle - 119.04f) < .001f && fabsf(*mid - .0583f) < .00001f);
+      CHECK(_save_edit(s, "wheel.xmp"));
+      _key(GDK_KEY_z, GDK_CONTROL_MASK);
+      break;
+    case 182:
+      WAIT(*mid == 0.f);
+      CHECK(_save_edit(s, "wheel-undo.xmp"));
+      _key(GDK_KEY_y, GDK_CONTROL_MASK);
+      break;
+    case 183:
+      WAIT(*mid > .001f);
+      CHECK(_save_edit(s, "wheel-redo.xmp"));
+      exposure = _exposure();
+      dt_studio_open_tool("exposure");
+      break;
+    case 184:
+    {
+      GtkWidget *slider = dt_studio_control(dt_studio_base_module("exposure"), "exposure");
+      WAIT(slider && gtk_widget_get_mapped(slider));
+      CHECK(dt_studio_slider_active(slider));
+      gchar *tip = dt_bauhaus_widget_get_tooltip_markup(slider, 120, 15);
+      gchar *value = dt_bauhaus_slider_get_text(slider, dt_bauhaus_slider_get(slider));
+      CHECK(tip && strstr(tip, dt_bauhaus_widget_get_label(slider)) && strstr(tip, value));
+      g_free(value);
+      g_free(tip);
+      _wheel(slider, GDK_SCROLL_UP, 0, 0, 0);
+      break;
+    }
+    case 185:
+      CHECK(fabsf(_exposure() - exposure - .1f) < .001f);
+      _key(GDK_KEY_z, GDK_CONTROL_MASK);
+      break;
+    case 186:
+      WAIT(fabsf(_exposure() - exposure) < .001f);
+      dt_studio_drawer_close();
+      step = 190;
+      break;
+    case 190:
+      WAIT(s->ready && !s->drawer_tool);
+      CHECK(_open_section(s, "studio-section-dehaze"));
+      break;
+    case 191:
+      CHECK(_edit(s, "studio-hazeremoval-strength", "0.55"));
+      CHECK(_secondary_value(s, "studio-section-dehaze", "studio-hazeremoval-distance", "0.60", TRUE));
+      break;
+    case 192:
+    {
+      WAIT(_rendered(s));
+      const float *distance = haze->get_p(haze->params, "distance");
+      CHECK(distance && fabsf(*distance - .6f) < .001f);
+      CHECK(haze->enabled && tone[0] == 0.f && _save_edit(s, "haze-auto.xmp"));
+      gtk_button_clicked(GTK_BUTTON(_find(s->sidebar, "studio-haze-pick")));
+      break;
+    }
+    case 193:
+      WAIT(haze->request_color_pick != DT_REQUEST_COLORPICK_OFF);
+      CHECK(_click(center, .35, .64));
+      break;
+    case 194:
+      WAIT(tone[0] > 0.f && haze->request_color_pick == DT_REQUEST_COLORPICK_OFF && _rendered(s));
+      CHECK(_save_edit(s, "haze-sampled.xmp"));
+      _key(GDK_KEY_z, GDK_CONTROL_MASK);
+      break;
+    case 195:
+      WAIT(tone[0] == 0.f);
+      CHECK(_save_edit(s, "haze-undo.xmp"));
+      _key(GDK_KEY_y, GDK_CONTROL_MASK);
+      break;
+    case 196:
+    {
+      WAIT(tone[0] > 0.f);
+      CHECK(_save_edit(s, "haze-redo.xmp"));
+      GtkWidget *automatic = _find(s->sidebar, "studio-haze-auto");
+      CHECK(automatic && gtk_widget_get_mapped(automatic) && gtk_widget_is_sensitive(automatic));
+      CHECK(_select_choice(s, "studio-haze-auto", 0));
+      break;
+    }
+    case 197:
+      CHECK(tone[0] == 0.f && _save_edit(s, "haze-reset.xmp"));
+      _thumbnail(area, 4, 0);
+      step = 175;
+      break;
+    case 175:
+      WAIT(_ready(s, raw) && _rendered(s));
+      CHECK(_click(s->actions[DS_PLUS], .5, .5));
+      break;
+    case 176:
+      CHECK(layer && _raw_controls(s, TRUE));
+      gtk_button_clicked(GTK_BUTTON(s->actions[DS_SELECT]));
+      _key(GDK_KEY_b, 0);
+      break;
+    case 177:
+      WAIT(layer && dt_dev_gui_module() == layer && darktable.develop->form_visible && _rendered(s));
+      CHECK(_stroke(center, .25, .37, .68, .69));
+      break;
+    case 178:
+      WAIT(_masked(layer));
+      gtk_button_clicked(GTK_BUTTON(s->actions[DS_SELECT]));
+      gtk_button_clicked(GTK_BUTTON(s->tabs[DS_TAB_REFINE]));
+      break;
+    case 179:
+      CHECK(_raw_controls(s, TRUE) && _save_edit(s, "raw-edited.xmp"));
+      gtk_button_clicked(GTK_BUTTON(s->tabs[DS_TAB_ADJUST]));
       _thumbnail(area, 0, 0);
       step = 164;
       break;
@@ -703,10 +1546,14 @@ static gboolean _editor(dt_studio_t *s, GtkWidget *area, dt_imgid_t a, dt_imgid_
       break;
     case 201:
       CHECK(_click(_find(s->sidebar, "studio-pick-layer"), .5, .5));
+      CHECK(_shows(s, "studio-developlayer-exposure", "1.00"));
+      CHECK(_shows(s, "studio-developlayer-saturation", "-100"));
+      CHECK(_shows(s, "studio-developlayer-opacity", "50"));
       break;
     case 202:
       CHECK(_masked(layer) && layer->blend_params->opacity == 50.f);
       CHECK(*(float *)layer->get_p(layer->params, "saturation") == -100.f);
+      WAIT(_rendered(s));
       CHECK(_capture(s->window, "reopened-layer.png") && _save_edit(s, "reopened-layer.xmp"));
       _thumbnail(area, 1, 0);
       break;
@@ -716,60 +1563,1234 @@ static gboolean _editor(dt_studio_t *s, GtkWidget *area, dt_imgid_t a, dt_imgid_
       CHECK(detail->enabled && dt_studio_base_module("ashift")->enabled);
       CHECK(fabs(black[1] * 255 - 14) < .1 && fabs(gamma[1] - 1.28) < .001);
       CHECK(_save_edit(s, "reopened-tools.xmp"));
-      _thumbnail(area, 4, 0);
+      gtk_button_clicked(GTK_BUTTON(s->tabs[DS_TAB_REFINE]));
+      CHECK(_shows(s, "studio-developdetail-amount", "145"));
+      CHECK(_shows(s, "studio-developdetail-luminance", "30"));
+      CHECK(_shows(s, "studio-developdetail-color", "12"));
       break;
     case 204:
+      WAIT(_rendered(s));
+      CHECK(_capture(s->window, "reopened-detail.png"));
+      gtk_button_clicked(GTK_BUTTON(s->tabs[DS_TAB_ADJUST]));
+      _thumbnail(area, 4, 0);
+      break;
+    case 205:
       WAIT(_ready(s, raw));
+      gtk_button_clicked(GTK_BUTTON(s->tabs[DS_TAB_REFINE]));
+      CHECK(_raw_controls(s, FALSE));
+      gtk_button_clicked(GTK_BUTTON(s->tabs[DS_TAB_ADJUST]));
+      CHECK(_open_section(s, "studio-section-layers"));
+      break;
+    case 206:
+      CHECK(_click(_find(s->sidebar, "studio-pick-layer"), .5, .5));
+      CHECK(_raw_controls(s, FALSE));
+      break;
+    case 207:
+      WAIT(_rendered(s));
+      CHECK(layer && g_hash_table_contains(layer->raster_mask.source.masks, GINT_TO_POINTER(BLEND_RASTER_ID)));
+      CHECK(_masked(layer) && _capture(s->window, "raw-layer.png") && _save_edit(s, "raw-reopened.xmp"));
+      _wheel(_child(_find(s->sidebar, "studio-developlayer-exposure"), 1), GDK_SCROLL_UP, 0, 0, 0);
+      break;
+    case 208:
+      CHECK(_shows(s, "studio-developlayer-exposure", "1.10"));
+      CHECK(layer && fabs(*(float *)layer->get_p(layer->params, "exposure") - 1.1) < .001);
+      CHECK(_save_edit(s, "raw-exposure-step.xmp"));
+      _key(GDK_KEY_z, GDK_CONTROL_MASK);
+      break;
+    case 209:
+      CHECK(_masked(layer) && _raw_controls(s, FALSE) && _save_edit(s, "raw-exposure-undo.xmp"));
+      _wheel(_child(_find(s->sidebar, "studio-developlayer-saturation"), 1), GDK_SCROLL_UP, 0, 0, 0);
+      break;
+    case 210:
+      CHECK(_shows(s, "studio-developlayer-saturation", "-99"));
+      CHECK(layer && *(float *)layer->get_p(layer->params, "saturation") == -99.f);
+      CHECK(_save_edit(s, "raw-saturation-step.xmp"));
+      _key(GDK_KEY_z, GDK_CONTROL_MASK);
+      CHECK(_save_edit(s, "raw-saturation-undo.xmp"));
+      break;
+    case 211:
+      CHECK(_masked(layer) && _raw_controls(s, FALSE));
+      _wheel(_child(_find(s->sidebar, "studio-developlayer-opacity"), 1), GDK_SCROLL_UP, 0, 0, 0);
+      break;
+    case 212:
+      CHECK(_shows(s, "studio-developlayer-opacity", "51"));
+      CHECK(layer && layer->blend_params->opacity == 51.f);
+      CHECK(_save_edit(s, "raw-opacity-step.xmp"));
+      _key(GDK_KEY_z, GDK_CONTROL_MASK);
+      break;
+    case 213:
+      CHECK(_masked(layer) && _raw_controls(s, FALSE) && _save_edit(s, "raw-opacity-undo.xmp"));
+      gtk_button_clicked(GTK_BUTTON(s->tabs[DS_TAB_REFINE]));
+      CHECK(_raw_controls(s, FALSE));
+      break;
+    case 214:
+      WAIT(_rendered(s));
+      CHECK(_capture(s->window, "raw-detail.png"));
+      _wheel(_child(_find(s->sidebar, "studio-developdetail-amount"), 1), GDK_SCROLL_UP, 0, 0, 0);
+      break;
+    case 215:
+      CHECK(_shows(s, "studio-developdetail-amount", "146"));
+      CHECK(fabs(*(float *)detail->get_p(detail->params, "amount") - 1.46) < .001);
+      CHECK(_save_edit(s, "raw-amount-step.xmp"));
+      _key(GDK_KEY_z, GDK_CONTROL_MASK);
+      break;
+    case 216:
+      CHECK(_raw_controls(s, FALSE) && _save_edit(s, "raw-amount-undo.xmp"));
       gtk_button_clicked(GTK_BUTTON(s->tabs[DS_TAB_SHAPE]));
       CHECK(_open_section(s, "studio-section-lens"));
       break;
-    case 205:
+    case 217:
       CHECK(!dt_studio_base_module("lens")->enabled);
       CHECK(_save_edit(s, "lens-off.xmp"));
       CHECK(_click(_find(s->sidebar, "studio-lens-enable"), .5, .5));
       break;
-    case 206:
+    case 218:
       CHECK(dt_studio_base_module("lens")->enabled);
       CHECK(_save_edit(s, "lens-both.xmp"));
       CHECK(_edit(s, "studio-lens-distortion", "0"));
       break;
-    case 207:
+    case 219:
       CHECK(_save_edit(s, "lens-falloff.xmp"));
       CHECK(_edit(s, "studio-lens-vignetting", "0"));
       break;
-    case 208:
+    case 220:
       CHECK(_save_edit(s, "lens-zero.xmp"));
       CHECK(_edit(s, "studio-lens-distortion", "1"));
       break;
-    case 209:
+    case 221:
       CHECK(_save_edit(s, "lens-distortion.xmp"));
       _key(GDK_KEY_z, GDK_CONTROL_MASK);
       break;
-    case 210:
+    case 222:
       CHECK(_save_edit(s, "lens-undo.xmp"));
       _key(GDK_KEY_y, GDK_CONTROL_MASK);
       break;
-    case 211:
+    case 223:
       CHECK(_save_edit(s, "lens-redo.xmp"));
       CHECK(_edit(s, "studio-lens-vignetting", "0.65"));
       break;
-    case 212:
+    case 224:
       CHECK(_save_edit(s, "lens-mix.xmp"));
       _thumbnail(area, 0, 0);
       break;
-    case 213:
+    case 225:
       WAIT(_ready(s, a));
       CHECK(!gtk_widget_get_visible(_find(s->sidebar, "studio-lens-distortion")));
       CHECK(!gtk_widget_get_visible(_find(s->sidebar, "studio-lens-vignetting")));
       _thumbnail(area, 4, 0);
       break;
-    case 214:
-      WAIT(_ready(s, raw));
+    case 226:
+      WAIT(_ready(s, raw) && _rendered(s));
       CHECK(_save_edit(s, "lens-returned.xmp") && _capture(s->window, "lens.png"));
+      gtk_button_clicked(GTK_BUTTON(s->tabs[DS_TAB_REFINE]));
+      CHECK(_raw_controls(s, FALSE));
+      gtk_button_clicked(GTK_BUTTON(s->tabs[DS_TAB_ADJUST]));
+      CHECK(_open_section(s, "studio-section-layers"));
+      break;
+    case 227:
+      CHECK(_click(_find(s->sidebar, "studio-pick-layer"), .5, .5));
+      CHECK(_raw_controls(s, FALSE));
       g_print("editor gestures, layers, color, tone, geometry, optics and detail passed\n");
       return _end();
     default:
       return _fail("unexpected editor step", __LINE__);
+  }
+  deadline = g_get_monotonic_time() + 20 * G_USEC_PER_SEC;
+  return G_SOURCE_CONTINUE;
+}
+
+// A revealer maps its children before it starts allocating them any paint area.
+static gboolean _revealed(GtkWidget *widget)
+{
+  if(!gtk_widget_get_mapped(widget)) return TRUE;
+  if(GTK_IS_REVEALER(widget)
+     && gtk_revealer_get_reveal_child(GTK_REVEALER(widget)) != gtk_revealer_get_child_revealed(GTK_REVEALER(widget)))
+    return FALSE;
+  if(GTK_IS_CONTAINER(widget))
+    for(int i = 0, n = dt_gui_container_num_children(GTK_CONTAINER(widget)); i < n; i++)
+      if(!_revealed(_child(widget, i))) return FALSE;
+  return TRUE;
+}
+
+// Visit the mapped children first. Hidden notebook pages have no allocation
+// until they become current. Remember the initial page for linked tools.
+static gboolean _audit_next_page(GtkWidget *widget)
+{
+  if(!gtk_widget_get_mapped(widget)) return FALSE;
+  if(GTK_IS_CONTAINER(widget))
+    for(int i = 0, n = dt_gui_container_num_children(GTK_CONTAINER(widget)); i < n; i++)
+      if(_audit_next_page(_child(widget, i))) return TRUE;
+  // the same controls move from the Studio drawer back into the dock
+  const gboolean studio = dt_studio_active();
+  const char *opened = studio ? "audit-open" : "dock-open";
+  if(DTGTK_IS_EXPANDER(widget) && !dtgtk_expander_get_expanded(DTGTK_EXPANDER(widget))
+     && !g_object_get_data(G_OBJECT(widget), opened))
+  {
+    g_object_set_data(G_OBJECT(widget), opened, GINT_TO_POINTER(1));
+    dtgtk_expander_set_expanded(DTGTK_EXPANDER(widget), TRUE);
+    return TRUE;
+  }
+  if(!GTK_IS_NOTEBOOK(widget)) return FALSE;
+  GtkNotebook *book = GTK_NOTEBOOK(widget);
+  const int active = gtk_notebook_get_current_page(book);
+  const int count = gtk_notebook_get_n_pages(book);
+  if(active < 0) return FALSE;
+  const char *tab = studio ? "audit-tab" : "dock-tab";
+  const char *visited = studio ? "audit-visited" : "dock-visited";
+  if(!g_object_get_data(G_OBJECT(book), tab))
+    g_object_set_data(G_OBJECT(book), tab, GINT_TO_POINTER(active + 1));
+  for(int i = 0; i < count; i++)
+  {
+    GtkWidget *page = gtk_notebook_get_nth_page(book, i);
+    if(!gtk_widget_get_visible(page) || g_object_get_data(G_OBJECT(page), visited)) continue;
+    g_object_set_data(G_OBJECT(page), visited, GINT_TO_POINTER(1));
+    if(i == active) continue;
+    gtk_notebook_set_current_page(book, i);
+    return TRUE;
+  }
+  const int initial = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(book), tab)) - 1;
+  if(initial >= 0 && initial < count && active != initial)
+  {
+    g_object_set_data(G_OBJECT(book), tab, GINT_TO_POINTER(-1));
+    gtk_notebook_set_current_page(book, initial);
+    return TRUE;
+  }
+  return FALSE;
+}
+
+static gboolean _at(GtkWidget *widget, GtkWidget *window, double left, double top, double width, double height)
+{
+  int x, y;
+  if(!widget || !gtk_widget_get_mapped(widget)
+     || !gtk_widget_translate_coordinates(widget, window, 0, 0, &x, &y)) return FALSE;
+  const int w = gtk_widget_get_allocated_width(widget);
+  const int h = gtk_widget_get_allocated_height(widget);
+  if((left < 0 || fabs(x - left * audit_scale) <= 1)
+     && fabs(y - top * audit_scale) <= 1
+     && (width < 0 || fabs(w - width * audit_scale) <= 1)
+     && (height < 0 || fabs(h - height * audit_scale) <= 1)) return TRUE;
+  g_printerr("%s at %dx%d+%d+%d (%dx)\n", gtk_widget_get_name(widget), w, h, x, y, audit_scale);
+  return FALSE;
+}
+
+// GTK groups presses by its actual timeout even when the event timestamps are synthetic
+static gint64 _next_single_click(GtkWidget *widget)
+{
+  gint delay = 0;
+  g_object_get(gtk_widget_get_settings(widget), "gtk-double-click-time", &delay, NULL);
+  return g_get_monotonic_time() + 1000 * (gint64)delay;
+}
+
+static gboolean _zoom_sweep(GtkWidget *rail, const gboolean viewer)
+{
+  const double center = (viewer ? 22. : 52.) * audit_scale;
+  const double y = gtk_widget_get_allocated_height(rail) / 2.;
+  const double initial = dt_studio_range_get(rail);
+  const double width = gtk_widget_get_allocated_width(rail);
+  dt_dev_viewport_t *port = &darktable.develop->full;
+  if(viewer && port->zoom != DT_ZOOM_FIT) return FALSE;
+  _send_at(rail, GDK_MOTION_NOTIFY, center, y, 0, 0);
+  _send_at(rail, GDK_BUTTON_PRESS, center, y, 0, 0);
+  if(dt_studio_range_get(rail) != initial) return FALSE;
+  _send_at(rail, GDK_MOTION_NOTIFY, 1., y, GDK_BUTTON1_MASK, 0);
+  if(dt_studio_range_get(rail) != (viewer ? -4. : 25.)) return FALSE;
+  _send_at(rail, GDK_MOTION_NOTIFY, width - 1., y, GDK_BUTTON1_MASK, 0);
+  if(dt_studio_range_get(rail) != (viewer ? 4. : 400.)) return FALSE;
+  _send_at(rail, GDK_MOTION_NOTIFY, width / 2., y, GDK_BUTTON1_MASK, 0);
+  if(viewer)
+  {
+    const double stops = dt_studio_range_get(rail);
+    const double actual = dt_dev_get_zoom_scale(port, port->zoom, 1 << port->closeup, FALSE)
+                          * darktable.gui->ppd;
+    if(port->zoom != DT_ZOOM_FREE || stops <= initial || stops >= 4.
+       || fabs(actual - exp2(stops)) > 1.e-5) return FALSE;
+  }
+  else if(dt_studio_range_get(rail) != 155.) return FALSE;
+  _send_at(rail, GDK_MOTION_NOTIFY, center, y, GDK_BUTTON1_MASK, 0);
+  _send_at(rail, GDK_BUTTON_RELEASE, center, y, GDK_BUTTON1_MASK, 0);
+  return dt_studio_range_get(rail) == initial && (!viewer || port->zoom == DT_ZOOM_FIT);
+}
+
+static int _viewer_rating_at(dt_studio_t *s, const int left, const gboolean second)
+{
+  // metadata length changes the origin of the rating widget
+  int x, y;
+  if(!gtk_widget_translate_coordinates(s->window, s->rating, left * audit_scale, 910 * audit_scale, &x, &y)
+     || x < 0 || x >= gtk_widget_get_allocated_width(s->rating)
+     || y < 0 || y >= gtk_widget_get_allocated_height(s->rating))
+    return -1;
+  _send(s->rating, GDK_MOTION_NOTIFY, x, y, 0, 0);
+  _send(s->rating, GDK_BUTTON_PRESS, x, y, 0, second ? 2 : 0);
+  _send(s->rating, GDK_BUTTON_RELEASE, x, y, GDK_BUTTON1_MASK, 0);
+  return dt_ratings_get(s->primary);
+}
+
+static gboolean _number_fits(GtkWidget *field)
+{
+  gint offset, width;
+  gtk_entry_get_layout_offsets(GTK_ENTRY(field), &offset, NULL);
+  pango_layout_get_pixel_size(gtk_entry_get_layout(GTK_ENTRY(field)), &width, NULL);
+  GdkRectangle clip;
+  gtk_entry_get_text_area(GTK_ENTRY(field), &clip);
+  return offset >= clip.x && offset + width <= clip.x + clip.width;
+}
+
+static gboolean _row_at(dt_studio_t *s, const char *name, int center)
+{
+  GtkWidget *row = _find(s->sidebar, name);
+  // the name column is 72 wide, then a 4 pixel gap before the rail's margin
+  return row && _at(_child(row, 0), s->window, 8, center - 12, 72, 24)
+             && _at(_child(row, 1), s->window, 92, center - 12, 140, 24)
+             && _at(_child(row, 2), s->window, 240, center - 9, 40, 18);
+}
+
+static gchar *numeric_saved;
+
+static gboolean _scroll_section(dt_studio_t *s, const char *name, int offset)
+{
+  GtkWidget *section = _find(s->sidebar, name);
+  if(!section || !gtk_widget_get_mapped(section)) return FALSE;
+  GtkWidget *scroll = gtk_widget_get_ancestor(section, GTK_TYPE_SCROLLED_WINDOW);
+  if(!scroll) return FALSE;
+  GtkAdjustment *adj = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroll));
+  GtkAllocation allocation;
+  gtk_widget_get_allocation(section, &allocation);
+  const double page = gtk_adjustment_get_page_size(adj);
+  const double target = CLAMP(allocation.y + audit_scale * offset, gtk_adjustment_get_lower(adj),
+                              gtk_adjustment_get_upper(adj) - page);
+  // turn the wheel over the stack itself, as a user does, so a handler that
+  // swallowed wheel events between the tools would leave rows out of reach
+  GtkWidget *view = gtk_bin_get_child(GTK_BIN(scroll));
+  GdkWindow *window = GTK_IS_VIEWPORT(view) ? gtk_viewport_get_bin_window(GTK_VIEWPORT(view))
+                                            : gtk_widget_get_window(view);
+  // gtk moves a smooth wheel delta of 1 by the page size to the power 2/3
+  const double unit = pow(page, 2. / 3.);
+  for(int i = 0; i < 200 && fabs(gtk_adjustment_get_value(adj) - target) > .01; i++)
+  {
+    const double value = gtk_adjustment_get_value(adj);
+    _wheel_at(window, audit_scale * 4., value + audit_scale * 4., GDK_SCROLL_SMOOTH, 0.,
+              CLAMP((target - value) / unit, -1., 1.), 0);
+  }
+  return fabs(gtk_adjustment_get_value(adj) - target) <= .01;
+}
+
+static gboolean _collapse(dt_studio_t *s, const char *name)
+{
+  GtkWidget *section = _find(s->sidebar, name);
+  if(!section) return FALSE;
+  if(gtk_widget_get_visible(_child(section, 1)))
+    gtk_button_clicked(GTK_BUTTON(_child(_child(section, 0), 0)));
+  return !gtk_widget_get_visible(_child(section, 1));
+}
+
+// walk the live directory so added tools and restored instances join the audit
+static gboolean _audit_drawers(dt_studio_t *s, const dt_imgid_t raw)
+{
+  static int index, count, pages, panels, docked, regions, dock_offset;
+  static GList *next_iop;
+  static dt_iop_module_t *dock;
+  static gboolean library, saw_rating_filter;
+  static const char *const metered[][2] = {
+    { "studio-section-exposure", "exposure" }, { "studio-section-range", "develophdr" },
+    { "studio-section-balance", "temperature" }
+  };
+  static guint adjustment;
+  static GBytes *initial, *corrected;
+  static gboolean initial_enable;
+  static GtkPopover *nav_options;
+  static gint64 click_deadline;
+  static GList *next_panel;
+  static dt_lib_module_t *panel;
+  switch(step++)
+  {
+    case 300:
+    {
+      WAIT(_ready(s, raw) && _rendered(s));
+      CHECK(_capture(s->window, "adjust.png"));
+      CHECK(_at(s->frame, s->window, 407, 183, 1078, 726));
+      dt_studio_focus();
+      _key(GDK_KEY_Tab, 0);
+      step = 347;
+      break;
+    }
+    case 347:
+      WAIT(s->no_tools && s->no_browser && _rendered(s)
+           && _at(s->frame, s->window, 0, 113, 1585, 990));
+      CHECK(!gtk_widget_get_mapped(s->sidebar) && !gtk_widget_get_mapped(s->side));
+      _key(GDK_KEY_Tab, 0);
+      break;
+    case 348:
+    {
+      WAIT(!s->no_tools && !s->no_browser && _rendered(s)
+           && _at(s->frame, s->window, 407, 183, 1078, 726));
+      CHECK(_ready(s, raw) && darktable.develop->full.zoom == DT_ZOOM_FIT);
+      GtkWidget *kelvin = _child(_find(s->sidebar, "studio-temperature-temperature"), 2);
+      CHECK(GTK_IS_ENTRY(kelvin) && gtk_widget_is_sensitive(kelvin));
+      _input(kelvin, "12000");
+      step = 346;
+      break;
+    }
+    case 346:
+    {
+      GtkWidget *kelvin = _child(_find(s->sidebar, "studio-temperature-temperature"), 2);
+      CHECK(!g_strcmp0(gtk_entry_get_text(GTK_ENTRY(kelvin)), "12000") && _number_fits(kelvin));
+      _key(GDK_KEY_Escape, 0);
+      dt_studio_focus();
+      _key(GDK_KEY_2, 0);
+      CHECK(dt_ratings_get(raw) == 2);
+      CHECK(_edit(s, "studio-exposure-exposure", "0") && _collapse(s, "studio-section-balance"));
+      CHECK(_open_section(s, "studio-section-color") && _open_section(s, "studio-section-clarity")
+            && _open_section(s, "studio-section-dehaze") && _open_section(s, "studio-section-vignette"));
+      GtkWidget *three = _find(s->sidebar, "studio-grade-1");
+      CHECK(GTK_IS_BUTTON(three));
+      gtk_button_clicked(GTK_BUTTON(three));
+      step = 311;
+      break;
+    }
+    case 311:
+      WAIT(_rendered(s));
+      CHECK(_edit(s, "studio-hazeremoval-strength", "0"));
+      CHECK(_scroll_section(s, "studio-section-brushes", 0));
+      break;
+    case 312:
+    {
+      WAIT(_rendered(s));
+      CHECK(_at(s->toolbar, s->window, 0, 0, -1, 85));
+      CHECK(dt_gui_container_num_children(GTK_CONTAINER(s->tabbar)) == 9);
+      CHECK(_at(s->info_button, s->window, 32, 85, 32, -1));
+      CHECK(_at(s->tabs[DS_TAB_ADJUST], s->window, 128, 85, 32, -1));
+      CHECK(_at(s->tabs[DS_TAB_REFINE], s->window, 192, 85, 32, -1));
+      CHECK(_at(s->history_button, s->window, 224, 85, 32, -1));
+      CHECK(_at(_find(s->side, "studio-browser-order"), s->window, 383, 1000, 152, 19));
+      CHECK(_at(_find(s->side, "studio-search"), s->window, 1133, 997, 444, 26));
+      CHECK(gtk_label_get_xalign(GTK_LABEL(gtk_bin_get_child(GTK_BIN(s->zoom)))) == 1.f);
+      CHECK(gtk_label_get_xalign(GTK_LABEL(s->layer_name)) == .5f);
+      CHECK(_shows(s, "studio-hazeremoval-strength", "0"));
+      CHECK(_at(_find(s->root, "studio-viewer-bar"), s->window, 305, 85, -1, 28));
+      CHECK(_at(_find(s->root, "studio-cursors"), s->window, 565, 29, 481, 29));
+      CHECK(_at(s->adjustment, s->window, 380, 85, 121, 27));
+      CHECK(!g_strcmp0(atk_object_get_name(gtk_widget_get_accessible(s->adjustment)),
+                       gtk_label_get_text(GTK_LABEL(s->layer_name))));
+      CHECK(_at(_find(s->viewerbar, "studio-add-layer-options"), s->window, 524, 88, 16, 21));
+      CHECK(_at(_find(s->sidebar, "studio-section-scope"), s->window, 0, 119, -1, 121));
+      GtkWidget *scope = _find(s->sidebar, "studio-scope");
+      CHECK(GTK_IS_DRAWING_AREA(scope) && darktable.lib->proxy.histogram.presenter == scope);
+      CHECK(atk_object_get_role(gtk_widget_get_accessible(scope)) == ATK_ROLE_CHART);
+      CHECK(!gtk_widget_get_mapped(dt_lib_get_module("histogram")->widget));
+      CHECK(_at(_find(s->sidebar, "studio-section-layers"), s->window, 0, 240, -1, 26));
+      CHECK(_at(_find(s->sidebar, "studio-section-brushes"), s->window, 0, 266, -1, 28));
+      CHECK(_at(_find(s->sidebar, "studio-section-match"), s->window, 0, 294, -1, 28.5));
+      CHECK(_at(s->side, s->window, 305, 996, -1, 135));
+      CHECK(_at(_find(s->side, "studio-thumbnails"), s->window, 306, 1023, -1, 103));
+      CHECK(_shows(s, "studio-exposure-exposure", "0"));
+      CHECK(_row_at(s, "studio-exposure-exposure", 365));
+      CHECK(_row_at(s, "studio-colorbalancergb-contrast", 389));
+      CHECK(_row_at(s, "studio-colorbalancergb-global brilliance", 413));
+      CHECK(_row_at(s, "studio-colorbalancergb-global saturation", 437));
+      CHECK(_row_at(s, "studio-develophdr-highlight", 497));
+      CHECK(_row_at(s, "studio-develophdr-shadow", 521));
+      CHECK(_row_at(s, "studio-develophdr-white", 545));
+      CHECK(_row_at(s, "studio-develophdr-black", 569));
+      CHECK(_capture(s->window, "exposure-stack.png"));
+      CHECK(_at(_find(s->sidebar, "studio-section-range"), s->window, 0, 453, 288, -1));
+      CHECK(s->primary == raw);
+      CHECK(_viewer_rating_at(s, 1472, FALSE) == 5);
+      for(int i = 0; i < 4; i++)
+        CHECK(_viewer_rating_at(s, 1393 + 17 * i, FALSE) == i + 1);
+      GtkWidget *filter = _find(s->side, "studio-search-options");
+      CHECK(filter && gtk_widget_get_mapped(filter) && !_marked(filter));
+      CHECK(_click(filter, .5, .5));
+      step = 349;
+      break;
+    }
+    case 349:
+    case 351:
+    {
+      GtkWidget *focus = gtk_window_get_focus(GTK_WINDOW(s->window));
+      GtkWidget *popup = focus ? gtk_widget_get_ancestor(focus, GTK_TYPE_POPOVER) : NULL;
+      WAIT(popup && gtk_widget_get_opacity(popup) > .99);
+      GtkWidget *body = gtk_bin_get_child(GTK_BIN(popup));
+      CHECK(gtk_popover_get_relative_to(GTK_POPOVER(popup)) == _find(s->side, "studio-search-options"));
+      CHECK(dt_gui_container_num_children(GTK_CONTAINER(body)) == 7);
+      CHECK(_click(_child(body, step == 350 ? 2 : 0), .5, .5));
+      break;
+    }
+    case 350:
+    {
+      WAIT(s->searching && s->count == 1 && _ready(s, raw));
+      GtkWidget *filter = _find(s->side, "studio-search-options");
+      CHECK(_marked(filter));
+      gtk_widget_grab_focus(filter);
+      _key(GDK_KEY_space, 0);
+      break;
+    }
+    case 352:
+      WAIT(!s->searching && s->count == 5 && _ready(s, raw));
+      CHECK(!_marked(_find(s->side, "studio-search-options")));
+      dt_studio_focus();
+      click_deadline = _next_single_click(s->rating);
+      step = 340;
+      break;
+    case 340:
+    {
+      WAIT(g_get_monotonic_time() > click_deadline);
+      // a double-click must not toggle the rating off
+      CHECK(_viewer_rating_at(s, 1461, FALSE) == 5);
+      CHECK(_viewer_rating_at(s, 1461, TRUE) == 5);
+      click_deadline = _next_single_click(s->rating);
+      break;
+    }
+    case 341:
+    {
+      WAIT(g_get_monotonic_time() > click_deadline);
+      CHECK(_viewer_rating_at(s, 1461, FALSE) == 0);
+      CHECK(_viewer_rating_at(s, 1380, FALSE) == 1);
+      GtkWidget *strip = _find(s->side, "studio-thumbnails");
+      // the raw is fifth in this batch, with its tag just left of the compact count
+      for(int stars = 5; stars > 0; stars--)
+      {
+        const int x = (494 + stars * 13) * audit_scale;
+        const int y = 80 * audit_scale;
+        _send(strip, GDK_MOTION_NOTIFY, x, y, 0, 0);
+        _send(strip, GDK_BUTTON_PRESS, x, y, 0, 0);
+        _send(strip, GDK_BUTTON_RELEASE, x, y, GDK_BUTTON1_MASK, 0);
+        CHECK(dt_ratings_get(raw) == stars && s->primary == raw);
+      }
+      _key(GDK_KEY_2, 0);
+      CHECK(dt_ratings_get(raw) == 2);
+      CHECK(_at(s->magnify, s->window, 1436, 85, 120, -1));
+      CHECK(_zoom_sweep(s->magnify, TRUE));
+      click_deadline = _next_single_click(s->magnify);
+      step = 342;
+      break;
+    }
+    case 342:
+    case 343:
+    {
+      WAIT(g_get_monotonic_time() > click_deadline && _rendered(s));
+      // the thumb snaps to a step between two independent drags
+      GtkWidget *rail = s->magnify;
+      const gboolean away = step == 343;
+      const int start = (away ? 22 : 60) * audit_scale;
+      const int end = (away ? 60 : 22) * audit_scale;
+      const int y = gtk_widget_get_allocated_height(rail) / 2;
+      _send(rail, GDK_MOTION_NOTIFY, start, y, 0, 0);
+      _send(rail, GDK_BUTTON_PRESS, start, y, 0, 0);
+      _send(rail, GDK_MOTION_NOTIFY, end, y, GDK_BUTTON1_MASK, 0);
+      _send(rail, GDK_BUTTON_RELEASE, end, y, GDK_BUTTON1_MASK, 0);
+      CHECK(darktable.develop->full.zoom == (away ? DT_ZOOM_FREE : DT_ZOOM_FIT));
+      click_deadline = _next_single_click(rail);
+      break;
+    }
+    case 344:
+    {
+      WAIT(g_get_monotonic_time() > click_deadline && _rendered(s));
+      dt_dev_viewport_t *port = &darktable.develop->full;
+      const float fit = dt_dev_get_zoom_scale(port, DT_ZOOM_FIT, 1, FALSE) * darktable.gui->ppd;
+      CHECK(port->zoom == DT_ZOOM_FIT && fabs(exp2(dt_studio_range_get(s->magnify)) - fit) < 1.e-5);
+      gtk_widget_grab_focus(s->magnify);
+      _key(GDK_KEY_BackSpace, 0);
+      CHECK(dt_studio_range_get(s->magnify) == 0.);
+      break;
+    }
+    case 345:
+    {
+      WAIT(_rendered(s));
+      dt_frame_t *frame = dt_dev_pixelpipe_frame(darktable.develop->full.pipe);
+      const gboolean native = frame && fabsf(dt_frame_geometry(frame)->scale - 1.f) < .001f;
+      dt_frame_unref(frame);
+      CHECK(native);
+      dt_studio_focus();
+      _key(GDK_KEY_comma, 0);
+      CHECK(darktable.develop->full.zoom == DT_ZOOM_FIT);
+      step = 335;
+      break;
+    }
+    case 335:
+    case 336:
+    case 337:
+    case 338:
+    {
+      WAIT(_rendered(s));
+      dt_iop_module_t *m = dt_studio_base_module(metered[adjustment][1]);
+      CHECK(m);
+      g_autoptr(GBytes) now = g_bytes_new(m->params, m->params_size);
+      if(step == 336)
+      {
+        GtkWidget *section = _find(s->sidebar, metered[adjustment][0]);
+        GtkWidget *wand = _child(_child(section, 0), 1);
+        CHECK(GTK_IS_BUTTON(wand) && gtk_widget_is_sensitive(wand));
+        initial = g_bytes_ref(now);
+        initial_enable = m->enabled;
+        CHECK(_click(wand, .5, .5));
+      }
+      else if(step == 337)
+      {
+        CHECK(m->enabled && !g_bytes_equal(initial, now));
+        corrected = g_bytes_ref(now);
+        _key(GDK_KEY_z, GDK_CONTROL_MASK);
+      }
+      else if(step == 338)
+      {
+        CHECK(m->enabled == initial_enable && g_bytes_equal(initial, now));
+        _key(GDK_KEY_y, GDK_CONTROL_MASK);
+      }
+      else
+      {
+        CHECK(m->enabled && g_bytes_equal(corrected, now));
+        _key(GDK_KEY_z, GDK_CONTROL_MASK);
+        g_clear_pointer(&initial, g_bytes_unref);
+        g_clear_pointer(&corrected, g_bytes_unref);
+        if(++adjustment < G_N_ELEMENTS(metered)) step = 335;
+      }
+      break;
+    }
+    case 339:
+    {
+      WAIT(_rendered(s));
+      g_print("studio viewer rating, automatic exposure, HDR and white balance undo/redo passed at %dx\n",
+              audit_scale);
+      step = 313;
+      dt_iop_module_t *clarity = dt_studio_base_module("contrastntexture");
+      CHECK(clarity);
+      g_autofree void *response = g_malloc(clarity->params_size);
+      memcpy(response, clarity->params, clarity->params_size);
+      CHECK(_select_choice(s, "studio-contrastntexture-mode", 2));
+      CHECK(memcmp(response, clarity->params, clarity->params_size));
+      CHECK(_select_choice(s, "studio-contrastntexture-mode", 1));
+      CHECK(!memcmp(response, clarity->params, clarity->params_size));
+      // Elliptic turns on the automatic ratio as one undo step
+      dt_iop_module_t *vignette = dt_studio_base_module("vignette");
+      CHECK(vignette && vignette->params_size <= sizeof(vignette_shape));
+      memcpy(vignette_shape, vignette->params, vignette->params_size);
+      CHECK(_choice_shows(s, "studio-vignette-mode", "Circular"));
+      CHECK(_select_choice(s, "studio-vignette-mode", 0));
+      CHECK(memcmp(vignette_shape, vignette->params, vignette->params_size));
+      step = 353;
+      break;
+    }
+    case 353:
+      WAIT(_choice_shows(s, "studio-vignette-mode", "Elliptic"));
+      _key(GDK_KEY_z, GDK_CONTROL_MASK);
+      step = 354;
+      break;
+    case 354:
+    {
+      WAIT(_choice_shows(s, "studio-vignette-mode", "Circular"));
+      const dt_iop_module_t *vignette = dt_studio_base_module("vignette");
+      CHECK(!memcmp(vignette_shape, vignette->params, vignette->params_size));
+      _key(GDK_KEY_y, GDK_CONTROL_MASK);
+      step = 355;
+      break;
+    }
+    case 355:
+    {
+      WAIT(_choice_shows(s, "studio-vignette-mode", "Elliptic"));
+      // Circular sets the default shape back rather than undoing
+      CHECK(_select_choice(s, "studio-vignette-mode", 1));
+      step = 356;
+      break;
+    }
+    case 356:
+    {
+      WAIT(_choice_shows(s, "studio-vignette-mode", "Circular"));
+      const dt_iop_module_t *vignette = dt_studio_base_module("vignette");
+      CHECK(!memcmp(vignette_shape, vignette->params, vignette->params_size));
+      g_print("studio vignetting method, undo and redo passed at %dx\n", audit_scale);
+      CHECK(_collapse(s, "studio-section-exposure"));
+      step = 313;
+      break;
+    }
+    case 313:
+    case 318:
+    {
+      WAIT(_rendered(s));
+      GtkWidget *wheel = _find(s->sidebar, "studio-balance-wheels");
+      CHECK(_at(wheel, s->window, 8, 644.5, -1, 212));
+      CHECK(_at(_find(s->sidebar, "studio-section-mono"), s->window, 0, 869, -1, 26));
+      CHECK(_at(_find(s->sidebar, "studio-section-clarity"), s->window, 0, 895, -1, 110));
+      CHECK(_at(_find(s->sidebar, "studio-section-dehaze"), s->window, 0, 1005, -1, 88));
+      CHECK(_at(_find(s->sidebar, "studio-contrastntexture-mode"), s->window, 102, 926, 176, 20));
+      CHECK(_row_at(s, "studio-hazeremoval-strength", 1049));
+      CHECK(_at(_find(s->sidebar, "studio-haze-auto"), s->window, 102, 1059, 120, 20));
+      CHECK(_at(_find(s->sidebar, "studio-haze-color"), s->window, 236, 1056, 25, 27));
+      CHECK(_at(_find(s->sidebar, "studio-haze-pick"), s->window, 263, 1056, 20, 27));
+      CHECK(_at(_find(s->sidebar, "studio-section-vignette"), s->window, 0, 1093, -1, -1));
+      CHECK(gtk_widget_get_visible(_child(_find(s->sidebar, "studio-section-vignette"), 1)));
+      if(step == 314) CHECK(_capture(s->window, "three-way.png"));
+      gtk_widget_grab_focus(wheel);
+      _key(GDK_KEY_Return, 0);
+      if(step == 314) step = 317;
+      break;
+    }
+    case 317:
+    case 319:
+    {
+      GtkWidget *field = gtk_window_get_focus(GTK_WINDOW(s->window));
+      CHECK(GTK_IS_ENTRY(field));
+      GtkWidget *popup = gtk_widget_get_ancestor(field, GTK_TYPE_POPOVER);
+      CHECK(popup);
+      WAIT(gtk_widget_get_opacity(popup) > .99);
+      if(step == 318)
+      {
+        _input(field, "117.50");
+        _key(GDK_KEY_Return, 0);
+      }
+      else
+      {
+        CHECK(!g_strcmp0(gtk_entry_get_text(GTK_ENTRY(field)), "117.50"));
+        CHECK(_capture(popup, "midtones.png"));
+        CHECK(_number_fits(field));
+      }
+      gtk_popover_popdown(GTK_POPOVER(popup));
+      if(step == 320)
+      {
+        dt_studio_focus();
+        _key(GDK_KEY_z, GDK_CONTROL_MASK);
+      }
+      break;
+    }
+    case 320:
+    case 322:
+    {
+      WAIT(_rendered(s));
+      GtkWidget *wheel = _find(s->sidebar, "studio-balance-wheels");
+      GtkWidget *saturation = dt_studio_control(dt_studio_base_module("colorbalancergb"),
+                                                "saturation/mid-tones");
+      CHECK(wheel && saturation);
+      if(step == 321)
+      {
+        CHECK(fabsf(dt_bauhaus_slider_get(saturation)) < 1e-5f);
+        _send(wheel, GDK_BUTTON_PRESS, 80 * audit_scale, 57 * audit_scale, 0, 0);
+        _send(wheel, GDK_BUTTON_RELEASE, 80 * audit_scale, 57 * audit_scale, GDK_BUTTON1_MASK, 0);
+        CHECK(fabsf(dt_bauhaus_slider_get(saturation) - .5f) < 1e-5f);
+        click_deadline = _next_single_click(wheel);
+        step = 322;
+      }
+      else
+      {
+        WAIT(g_get_monotonic_time() > click_deadline);
+        _send(wheel, GDK_MOTION_NOTIFY, 86 * audit_scale, 34 * audit_scale, 0, 0);
+        // a double-click away from the current handle must undo to the
+        // earlier value, never to the transient position of its first press
+        for(int i = 0; i < 2; i++)
+        {
+          _send(wheel, GDK_BUTTON_PRESS, 86 * audit_scale, 34 * audit_scale, 0, i ? 2 : 0);
+          _send(wheel, GDK_BUTTON_RELEASE, 86 * audit_scale, 34 * audit_scale, GDK_BUTTON1_MASK, 0);
+        }
+        CHECK(fabsf(dt_bauhaus_slider_get(saturation)) < 1e-5f);
+        _key(GDK_KEY_z, GDK_CONTROL_MASK);
+      }
+      break;
+    }
+    case 323:
+    {
+      WAIT(_rendered(s));
+      GtkWidget *saturation = dt_studio_control(dt_studio_base_module("colorbalancergb"),
+                                                "saturation/mid-tones");
+      CHECK(saturation && fabsf(dt_bauhaus_slider_get(saturation) - .5f) < 1e-5f);
+      _key(GDK_KEY_z, GDK_CONTROL_MASK);
+      break;
+    }
+    case 324:
+      WAIT(_rendered(s));
+      CHECK(_open_section(s, "studio-section-exposure"));
+      gtk_button_clicked(GTK_BUTTON(s->tabs[DS_TAB_REFINE]));
+      step = 314;
+      break;
+    case 314:
+      WAIT(gtk_widget_get_mapped(_find(s->sidebar, "studio-focus-pixels")));
+      CHECK(_select_choice(s, "studio-focus-area", 1));
+      CHECK(_open_section(s, "studio-section-spots"));
+      // the reference was taken under a decimal comma; switch this process
+      // only, and only for these rows, leaving every setting alone
+      g_free(numeric_saved);
+      numeric_saved = g_strdup(setlocale(LC_NUMERIC, NULL));
+      {
+        static const char *const comma[] = { "fr-FR", "fr_FR.UTF-8", "French_France.1252", "de_DE.UTF-8" };
+        for(guint i = 0; i < G_N_ELEMENTS(comma) && !setlocale(LC_NUMERIC, comma[i]); i++);
+      }
+      CHECK(!g_strcmp0(localeconv()->decimal_point, ","));
+      CHECK(_edit(s, "studio-developdetail-radius", "0.8"));
+      CHECK(_edit(s, "studio-developdetail-threshold", "1"));
+      CHECK(_edit(s, "studio-developdetail-halo suppression", "0"));
+      CHECK(_edit(s, "studio-developdetail-luminance", "50"));
+      CHECK(_edit(s, "studio-developdetail-color", "50"));
+      CHECK(_select_choice(s, "studio-grain-mode", 3));
+      CHECK(_edit(s, "studio-grain-strength", "0"));
+      break;
+    case 315:
+      WAIT(_rendered(s) && _pipe_rendered(darktable.develop->preview2.pipe, raw));
+      CHECK(_scroll_section(s, "studio-section-sharp", 51));
+      break;
+    case 316:
+    {
+      CHECK(_grain_mode(s, "Fine Grain"));
+      // a pointer choice of focus area leaves the loupe without a focus ring
+      CHECK(!gtk_widget_has_focus(_find(s->sidebar, "studio-focus-pixels")));
+      CHECK(_shows(s, "studio-grain-strength", "0") && _shows(s, "studio-grain-coarseness", "50"));
+      CHECK(_shows(s, "studio-developdetail-radius", "0,8"));
+      CHECK(_shows(s, "studio-developdetail-threshold", "1"));
+      CHECK(_shows(s, "studio-developdetail-halo suppression", "0"));
+      CHECK(_shows(s, "studio-developdetail-luminance", "50"));
+      CHECK(_shows(s, "studio-developdetail-color", "50"));
+      CHECK(_shows(s, "studio-developdetail-details", "50"));
+      CHECK(_shows(s, "studio-developdetail-single pixel", "0"));
+      GtkWidget *denoise = _find(s->sidebar, "studio-enhanced-denoise");
+      CHECK(GTK_IS_TOGGLE_BUTTON(denoise) && !gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(denoise)));
+      CHECK(atk_object_get_role(gtk_widget_get_accessible(denoise)) == ATK_ROLE_CHECK_BOX);
+      GtkWidget *impact = _child(_find(s->sidebar, "studio-denoiseprofile-strength"), 2);
+      CHECK(GTK_IS_ENTRY(impact) && !gtk_widget_is_sensitive(impact));
+      CHECK(!g_strcmp0(gtk_entry_get_text(GTK_ENTRY(impact)), "50"));
+      CHECK(_at(_find(s->sidebar, "studio-loupe-minus"), s->window, 51, 599, 35, 27));
+      CHECK(_at(_find(s->sidebar, "studio-focus-scale"), s->window, 86, 599, 145, 27));
+      CHECK(_at(_find(s->sidebar, "studio-loupe-plus"), s->window, 231, 599, 18, 27));
+      CHECK(_at(_find(s->sidebar, "studio-loupe-reset"), s->window, 249, 599, 50, 27));
+      CHECK(_at(_find(s->sidebar, "studio-focus-area"), s->window, 102, 628, 194, 20));
+      CHECK(!_find(s->sidebar, "studio-nav-zoom"));
+      CHECK(_at(_find(s->sidebar, "studio-focus-pixels"), s->window, 0, 341, 304, 250));
+      CHECK(_row_at(s, "studio-developdetail-radius", 682));
+      CHECK(_row_at(s, "studio-developdetail-threshold", 706));
+      GtkWidget *halo = _find(s->sidebar, "studio-developdetail-halo suppression");
+      // its name wraps, and the two lines end 4 pixels nearer the rail, which
+      // stays in line with its neighbors
+      CHECK(_at(_child(halo, 0), s->window, 12, 718, 72, 24) && _at(_child(halo, 1), s->window, 92, 718, 140, 24)
+            && _at(_child(halo, 2), s->window, 240, 721, 40, 18));
+      GtkWidget *label = _child(halo, 0);
+      CHECK(GTK_IS_LABEL(label));
+      // the reference breaks this name into two smaller lines, "Halo" over
+      // "Suppression", in a row as tall as its neighbors
+      CHECK(gtk_label_get_line_wrap(GTK_LABEL(label)));
+      CHECK(!pango_layout_is_ellipsized(gtk_label_get_layout(GTK_LABEL(label))));
+      CHECK(pango_layout_get_line_count(gtk_label_get_layout(GTK_LABEL(label))) == 2);
+      CHECK(gtk_widget_get_allocated_height(halo)
+            == gtk_widget_get_allocated_height(_find(s->sidebar, "studio-developdetail-threshold")));
+      g_autofree gchar *tip = gtk_widget_get_tooltip_text(label);
+      CHECK(!g_strcmp0(tip, "Halo Suppression"));
+      CHECK(!g_strcmp0(atk_object_get_name(gtk_widget_get_accessible(label)), tip));
+      CHECK(!g_strcmp0(atk_object_get_name(gtk_widget_get_accessible(_child(halo, 1))), tip));
+      CHECK(!g_strcmp0(atk_object_get_name(gtk_widget_get_accessible(_child(halo, 2))), tip));
+      // the reference shows these names whole, each on one line
+      static const char *whole[] = { "studio-developdetail-luminance", "studio-developdetail-single pixel",
+                                     "studio-grain-coarseness" };
+      for(guint i = 0; i < G_N_ELEMENTS(whole); i++)
+      {
+        GtkWidget *name = _child(_find(s->sidebar, whole[i]), 0);
+        CHECK(GTK_IS_LABEL(name) && !pango_layout_is_ellipsized(gtk_label_get_layout(GTK_LABEL(name)))
+              && !gtk_label_get_line_wrap(GTK_LABEL(name)));
+      }
+      GtkWidget *size = _find(s->sidebar, "studio-grain-coarseness");
+      CHECK(size && gtk_widget_is_sensitive(_child(size, 2))
+            && gtk_style_context_has_class(gtk_widget_get_style_context(size), "ds-idle"));
+      CHECK(_row_at(s, "studio-denoiseprofile-strength", 918));
+      CHECK(_at(_find(s->sidebar, "studio-section-film"), s->window, 0, 939, -1, 107));
+      CHECK(_at(_find(s->sidebar, "studio-grain-mode"), s->window, 102, 971, 176, 20));
+      CHECK(_at(_find(s->sidebar, "studio-remove-dust"), s->window, 12, 1078, 228, 26));
+      CHECK(_at(_find(s->sidebar, "studio-dust-options"), s->window, 240, 1078, 32, 26));
+      CHECK(_at(_find(s->sidebar, "studio-section-defringe"), s->window, 0, 1112, -1, 26));
+      CHECK(_capture(s->window, "detail-stack.png"));
+      {
+        // the wheel reaches the last row below the reference cut and comes back
+        GtkWidget *last = _find(s->sidebar, "studio-section-defringe");
+        GtkWidget *scroll = gtk_widget_get_ancestor(last, GTK_TYPE_SCROLLED_WINDOW);
+        GtkAdjustment *adj = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroll));
+        CHECK(_scroll_section(s, "studio-section-defringe", 100000));
+        GtkAllocation end;
+        gtk_widget_get_allocation(last, &end);
+        CHECK(gtk_adjustment_get_value(adj) + gtk_adjustment_get_page_size(adj)
+              >= end.y + end.height);
+        CHECK(_capture(s->window, "detail-end.png"));
+        CHECK(_scroll_section(s, "studio-section-sharp", 51));
+        CHECK(_at(_find(s->sidebar, "studio-section-defringe"), s->window, 0, 1112, -1, 26));
+      }
+      setlocale(LC_NUMERIC, numeric_saved);
+      CHECK(_edit(s, "studio-developdetail-radius", "0.8"));
+      CHECK(_shows(s, "studio-developdetail-radius", "0.8"));
+      // Return and Space are keyboard choices and hand focus to the loupe;
+      // a pointer choice leaves focus where it was
+      GtkWidget *loupe = _find(s->sidebar, "studio-focus-pixels");
+      CHECK(_key_choice(s, "studio-focus-area", 1, GDK_KEY_Return) && gtk_widget_has_focus(loupe));
+      gtk_window_set_focus(GTK_WINDOW(s->window), NULL);
+      CHECK(_key_choice(s, "studio-focus-area", 1, GDK_KEY_space) && gtk_widget_has_focus(loupe));
+      gtk_window_set_focus(GTK_WINDOW(s->window), NULL);
+      CHECK(_select_choice(s, "studio-focus-area", 1) && !gtk_widget_has_focus(loupe));
+      step = 333;
+      break;
+    }
+    case 333:
+    {
+      // start at the measured thumb, sweep both limits and return to the same pixel
+      static const struct { const char *row, *value; int from, to; } strokes[] = {
+        { "studio-developdetail-radius", "6", 136, 215 },
+        { "studio-developdetail-radius", "0.25", 215, 109 },
+        { "studio-developdetail-radius", "0.8", 109, 136 },
+        { "studio-developdetail-threshold", "50", 137, 215 },
+        { "studio-developdetail-threshold", "0", 215, 109 },
+        { "studio-developdetail-threshold", "1", 109, 137 }
+      };
+      static guint next_stroke;
+      WAIT(_rendered(s));
+      const guint i = next_stroke++;
+      GtkWidget *track = _child(_find(s->sidebar, strokes[i].row), 1);
+      CHECK(gtk_widget_get_mapped(track) && gtk_widget_is_sensitive(track));
+      // converting a measured pixel to a fraction and back with fast-math
+      // truncates the x = 137 threshold target to x = 136
+      const int x0 = (strokes[i].from - 92) * audit_scale;
+      const int x1 = (strokes[i].to - 92) * audit_scale;
+      const int y = gtk_widget_get_allocated_height(track) / 2;
+      _send(track, GDK_MOTION_NOTIFY, x0, y, 0, 0);
+      _send(track, GDK_BUTTON_PRESS, x0, y, 0, 0);
+      for(int j = 1; j <= 25; j++)
+        _send(track, GDK_MOTION_NOTIFY, x0 + (x1 - x0) * j / 25, y, GDK_BUTTON1_MASK, 0);
+      _send(track, GDK_BUTTON_RELEASE, x1, y, GDK_BUTTON1_MASK, 0);
+      CHECK(_shows(s, strokes[i].row, strokes[i].value));
+      if(next_stroke < G_N_ELEMENTS(strokes)) step = 333;
+      break;
+    }
+    case 334:
+    {
+      WAIT(_rendered(s));
+      GtkWidget *scale = _find(s->sidebar, "studio-focus-scale");
+      CHECK(scale && dt_studio_range_get(scale) == 100.);
+      CHECK(_zoom_sweep(scale, FALSE));
+      CHECK(_click(_find(s->sidebar, "studio-loupe-plus"), .5, .5));
+      CHECK(dt_studio_range_get(scale) == 125.);
+      CHECK(_click(_find(s->sidebar, "studio-loupe-minus"), 23. / 35., .5));
+      CHECK(dt_studio_range_get(scale) == 100.);
+      CHECK(_click(_find(s->sidebar, "studio-loupe-minus"), 23. / 35., .5));
+      CHECK(dt_studio_range_get(scale) == 75.);
+      CHECK(_click(_find(s->sidebar, "studio-loupe-reset"), 38. / 50., .5));
+      CHECK(dt_studio_range_get(scale) == 100.);
+      CHECK(_select_choice(s, "studio-focus-area", 0));
+      CHECK(!_find(s->sidebar, "studio-focus-peaking"));
+      nav_options = _section_options(s, "studio-section-focus");
+      CHECK(nav_options);
+      step = 325;
+      break;
+    }
+    case 325:
+    {
+      GtkWidget *popup = GTK_WIDGET(nav_options);
+      GtkWidget *peak = _find(popup, "studio-focus-peaking");
+      WAIT(peak && gtk_widget_get_mapped(peak) && gtk_widget_get_allocated_width(peak) > 1);
+      WAIT(gtk_widget_get_opacity(popup) > .99);
+      CHECK(_capture(popup, "focus-actions.png"));
+      CHECK(_find(popup, "studio-focus-fit") && _find(popup, "studio-focus-100"));
+      const int enabled = g_atomic_int_get(&darktable.gui->show_focus_peaking);
+      CHECK(_click(peak, .5, .5));
+      CHECK(enabled != g_atomic_int_get(&darktable.gui->show_focus_peaking));
+      gtk_button_clicked(GTK_BUTTON(darktable.gui->focus_peaking_button));
+      CHECK(enabled == g_atomic_int_get(&darktable.gui->show_focus_peaking));
+      CHECK(_scroll_section(s, "studio-section-sharp", 0));
+      g_print("studio adjustment, grading and detail layout checks passed at %dx\n", audit_scale);
+      step = 301;
+      break;
+    }
+    case 301:
+    {
+      GtkWidget *navigator = _find(s->sidebar, "studio-navigator");
+      WAIT(navigator && gtk_widget_get_mapped(navigator));
+      CHECK(_capture(s->window, "details.png"));
+      nav_options = _section_options(s, "studio-section-navigator");
+      CHECK(nav_options);
+      step = 321;
+      break;
+    }
+    case 321:
+    {
+      GtkWidget *zoom = _find(GTK_WIDGET(nav_options), "studio-nav-zoom");
+      WAIT(zoom && gtk_widget_get_mapped(zoom) && gtk_widget_get_allocated_width(zoom) > 1
+           && gtk_widget_get_allocated_height(zoom) > 1);
+      WAIT(gtk_widget_get_opacity(GTK_WIDGET(nav_options)) > .99);
+      CHECK(_capture(GTK_WIDGET(nav_options), "navigator-zoom.png"));
+      CHECK(_click(zoom, .5, .5));
+      step = 302;
+      break;
+    }
+    case 302:
+    {
+      GtkWidget *entry = gtk_window_get_focus(GTK_WINDOW(s->window));
+      CHECK(GTK_IS_ENTRY(entry) && gtk_widget_get_ancestor(entry, GTK_TYPE_POPOVER));
+      _input(entry, "75");
+      _key(GDK_KEY_Return, 0);
+      gtk_popover_popdown(nav_options);
+      break;
+    }
+    case 303:
+    {
+      dt_dev_viewport_t *port = &darktable.develop->full;
+      WAIT(_rendered(s));
+      CHECK(fabsf(dt_dev_get_zoom_scale(port, port->zoom, 1 << port->closeup, FALSE)
+                   * darktable.gui->ppd - .75f) < .001f);
+      _key(GDK_KEY_comma, 0);
+      gtk_button_clicked(GTK_BUTTON(s->tabs[DS_TAB_ADJUST]));
+      step = 326;
+      break;
+    }
+    case 326:
+      WAIT(_rendered(s) && dt_studio_can_edit());
+      CHECK(_click(s->info_button, .5, .5));
+      break;
+    case 327:
+      WAIT(s->drawer_panel && _revealed(s->drawer));
+      CHECK(_marked(s->info_button) && !_marked(s->tabs[DS_TAB_ADJUST]));
+      CHECK(!strcmp(s->drawer_panel->plugin_name, "metadata_view") && _capture(s->sidebar, "camera.png"));
+      CHECK(_click(s->history_button, .5, .5));
+      break;
+    case 328:
+      WAIT(s->drawer_panel && _revealed(s->drawer));
+      CHECK(_marked(s->history_button) && !_marked(s->info_button));
+      CHECK(!strcmp(s->drawer_panel->plugin_name, "history"));
+      CHECK(_click(s->history_button, .5, .5));
+      CHECK(!s->drawer_panel && _marked(s->tabs[DS_TAB_ADJUST]));
+      step = 329;
+      break;
+    case 329:
+    {
+      WAIT(dt_studio_can_edit());
+      // image information moved from the active thumbnail into its secondary menu
+      GtkWidget *strip = _find(s->side, "studio-thumbnails");
+      CHECK(!_find(s->side, "studio-thumbnail-info"));
+      int tile = -1;
+      for(int i = 0; i < 64 && tile < 0; i++)
+      {
+        const int x = (i * 98 + 49) * audit_scale, y = 40 * audit_scale;
+        if(x >= gtk_widget_get_allocated_width(strip)) break;
+        _send(strip, GDK_BUTTON_PRESS, x, y, 0, GDK_BUTTON_SECONDARY);
+        _send(strip, GDK_BUTTON_RELEASE, x, y, GDK_BUTTON3_MASK, GDK_BUTTON_SECONDARY);
+        // the modal popover takes focus, which is the only way back to it
+        GtkWidget *focus = gtk_window_get_focus(GTK_WINDOW(s->window));
+        GtkWidget *menu = focus ? _find(gtk_widget_get_ancestor(focus, GTK_TYPE_POPOVER), "studio-thumbnail-info") : NULL;
+        if(menu && gtk_widget_get_mapped(menu))
+        {
+          tile = i;
+          gtk_button_clicked(GTK_BUTTON(menu));
+        }
+      }
+      CHECK(tile >= 0 && s->drawer_panel && !strcmp(s->drawer_panel->plugin_name, "metadata_view"));
+      CHECK(_marked(s->info_button));
+      CHECK(_click(s->info_button, .5, .5) && !s->drawer_panel);
+      step = 357;
+      break;
+    }
+    case 357:
+    {
+      WAIT(dt_studio_can_edit() && !s->drawer_panel);
+      // the footer keeps image information in its secondary menu and a shortcut
+      CHECK(!_find(s->window, "studio-viewer-info"));
+      GtkWidget *bar = gtk_widget_get_parent(s->footer);
+      CHECK(GTK_IS_EVENT_BOX(bar));
+      const int w = gtk_widget_get_allocated_width(bar), h = gtk_widget_get_allocated_height(bar);
+      _send(bar, GDK_BUTTON_PRESS, w / 2, h / 2, 0, GDK_BUTTON_SECONDARY);
+      _send(bar, GDK_BUTTON_RELEASE, w / 2, h / 2, GDK_BUTTON3_MASK, GDK_BUTTON_SECONDARY);
+      GtkWidget *focus = gtk_window_get_focus(GTK_WINDOW(s->window));
+      GtkWidget *menu = focus ? _find(gtk_widget_get_ancestor(focus, GTK_TYPE_POPOVER), "studio-footer-info") : NULL;
+      CHECK(menu && gtk_widget_get_mapped(menu) && gtk_widget_is_sensitive(menu));
+      gtk_button_clicked(GTK_BUTTON(menu));
+      CHECK(s->drawer_panel && !strcmp(s->drawer_panel->plugin_name, "metadata_view"));
+      CHECK(_marked(s->info_button));
+      CHECK(_click(s->info_button, .5, .5) && !s->drawer_panel);
+      _key(GDK_KEY_Return, GDK_MOD1_MASK);
+      CHECK(s->drawer_panel && !strcmp(s->drawer_panel->plugin_name, "metadata_view"));
+      _key(GDK_KEY_Return, GDK_MOD1_MASK);
+      CHECK(!s->drawer_panel);
+      // the same menu from the keyboard: the bar takes focus, the menu key
+      // opens it on its item and Return activates that
+      CHECK(gtk_widget_get_can_focus(bar));
+      gtk_widget_grab_focus(bar);
+      _key(GDK_KEY_F10, GDK_SHIFT_MASK);
+      focus = gtk_window_get_focus(GTK_WINDOW(s->window));
+      CHECK(focus && !g_strcmp0(gtk_widget_get_name(focus), "studio-footer-info"));
+      _key(GDK_KEY_Return, 0);
+      step = 358;
+      break;
+    }
+    case 358:
+      // a button activated from the keyboard emits clicked after a short delay
+      WAIT(s->drawer_panel && !strcmp(s->drawer_panel->plugin_name, "metadata_view"));
+      _key(GDK_KEY_Return, GDK_MOD1_MASK);
+      CHECK(!s->drawer_panel);
+      step = 304;
+      break;
+    case 304:
+    {
+      WAIT(dt_studio_can_edit());
+      GtkWidget *button = _find(s->sidebar, "studio-all-tools");
+      CHECK(GTK_IS_BUTTON(button) && gtk_widget_get_mapped(button));
+      gtk_button_clicked(GTK_BUTTON(button));
+      GtkWidget *focus = gtk_window_get_focus(GTK_WINDOW(s->window));
+      CHECK(focus);
+      GtkWidget *popup = gtk_widget_get_ancestor(focus, GTK_TYPE_POPOVER);
+      GtkWidget *list = _find(popup, "studio-choices");
+      CHECK(GTK_IS_LIST_BOX(list));
+      if(!index) count = dt_gui_container_num_children(GTK_CONTAINER(list));
+      CHECK(count > 0 && count == dt_gui_container_num_children(GTK_CONTAINER(list)));
+      GtkListBoxRow *row = gtk_list_box_get_row_at_index(GTK_LIST_BOX(list), index);
+      CHECK(row);
+      g_print("audit %d/%d %s\n", index + 1, count,
+              atk_object_get_name(gtk_widget_get_accessible(GTK_WIDGET(row))));
+      g_signal_emit_by_name(list, "row-activated", row);
+      break;
+    }
+    case 305:
+    {
+      WAIT(gtk_widget_get_mapped(s->drawer) && gtk_widget_get_allocated_width(s->drawer) > 1 && _revealed(s->drawer));
+      CHECK(_capture(s->sidebar, NULL));
+      pages++;
+      GtkWidget *scroll = gtk_widget_get_ancestor(s->drawer_content, GTK_TYPE_SCROLLED_WINDOW);
+      CHECK(scroll);
+      GtkAdjustment *adj = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroll));
+      const double pos = gtk_adjustment_get_value(adj);
+      const double page = gtk_adjustment_get_page_size(adj);
+      CHECK(page > 0);
+      if(pos + page + 1 < gtk_adjustment_get_upper(adj))
+      {
+        gtk_adjustment_set_value(adj, pos + .9 * page);
+        CHECK(gtk_adjustment_get_value(adj) > pos);
+        step = 305;
+        break;
+      }
+      if(_audit_next_page(s->drawer_content))
+      {
+        gtk_adjustment_set_value(adj, 0.);
+        step = 305;
+        break;
+      }
+      dt_studio_drawer_close();
+      if(++index < count)
+        step = 304;
+      else
+      {
+        g_print("audit passed for %d drawers and %d pages at %dx\n", count, pages, audit_scale);
+        dt_studio_set_enabled(FALSE);
+      }
+      break;
+    }
+    // the full layout has its own toolbar, rating band and library utilities
+    case 306:
+      dt_ui_panel_show(darktable.gui->ui, DT_UI_PANEL_LEFT, TRUE, FALSE);
+      dt_ui_panel_show(darktable.gui->ui, DT_UI_PANEL_RIGHT, TRUE, FALSE);
+      next_panel = darktable.lib->plugins;
+      if(!library)
+      {
+        next_iop = darktable.develop->iop;
+        step = 330;
+      }
+      break;
+    case 330:
+      dock = NULL;
+      while(next_iop)
+      {
+        dt_iop_module_t *candidate = next_iop->data;
+        next_iop = next_iop->next;
+        if(!candidate->expander || dt_iop_is_hidden(candidate)) continue;
+        dock = candidate;
+        break;
+      }
+      if(!dock)
+      {
+        CHECK(docked && !dt_studio_surface_failures());
+        g_print("audit passed for %d docked tools and %d page regions at %dx\n", docked, regions, audit_scale);
+        step = 307;
+        break;
+      }
+      g_print("audit docked %s\n", dock->op);
+      dt_dev_modulegroups_switch(dock->dev, dock);
+      if(!dock->expanded) dt_iop_gui_set_expanded(dock, TRUE, FALSE);
+      dt_iop_request_focus(dock);
+      dock_offset = 0;
+      break;
+    case 331:
+    case 332:
+    {
+      WAIT(gtk_widget_get_mapped(dock->widget) && _revealed(dock->expander)
+           && gtk_widget_get_allocated_height(dock->widget) > 1);
+      GtkWidget *scroll = gtk_widget_get_ancestor(dock->expander, GTK_TYPE_SCROLLED_WINDOW);
+      CHECK(scroll);
+      GtkAdjustment *adj = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroll));
+      int x, y;
+      CHECK(gtk_widget_translate_coordinates(dock->expander, scroll, 0, 0, &x, &y));
+      const double screen = gtk_adjustment_get_page_size(adj);
+      const int height = gtk_widget_get_allocated_height(dock->expander);
+      WAIT(screen > 20 && height > 0);
+      // expanding the tool and collapsing its neighbor queue separate scrolling frames
+      const double current = gtk_adjustment_get_value(adj);
+      const double target = CLAMP(current + y + dock_offset, gtk_adjustment_get_lower(adj),
+                                  gtk_adjustment_get_upper(adj) - screen);
+      if(fabs(target - current) > 1.) gtk_adjustment_set_value(adj, target);
+      if(step == 332) break;
+      WAIT(fabs(target - current) <= 1. && y < screen && y + height > 0);
+      CHECK(_capture(dock->expander, NULL));
+      regions++;
+      g_print("audit region %s offset=%d height=%d screen=%.0f\n", dock->op, dock_offset, height, screen);
+      if(y + height > screen + 3 && dock_offset + .9 * screen < height
+         && gtk_adjustment_get_value(adj) + screen + 1 < gtk_adjustment_get_upper(adj))
+      {
+        dock_offset += .9 * screen;
+        step = 331;
+      }
+      else if(_audit_next_page(dock->widget))
+      {
+        dock_offset = 0;
+        step = 331;
+      }
+      else
+      {
+        dt_iop_gui_set_expanded(dock, FALSE, FALSE);
+        docked++;
+        step = 330;
+      }
+      break;
+    }
+    case 307:
+    {
+      CHECK(_capture(s->window, NULL));
+      panel = NULL;
+      while(next_panel)
+      {
+        dt_lib_module_t *candidate = next_panel->data;
+        next_panel = next_panel->next;
+        if(candidate->widget && gtk_widget_is_ancestor(candidate->widget, s->window)
+           && candidate->expander && gtk_widget_get_visible(candidate->expander))
+        {
+          panel = candidate;
+          break;
+        }
+      }
+      if(panel)
+      {
+        dt_lib_gui_set_expanded(panel, TRUE);
+        dt_lib_gui_queue_update(panel);
+      }
+      else if(!library)
+      {
+        CHECK(!dt_view_manager_switch(darktable.view_manager, "lighttable"));
+        library = TRUE;
+        step = 306;
+      }
+      else
+      {
+        CHECK(saw_rating_filter && !dt_studio_surface_failures());
+        g_print("audit passed for %d utility panels at %dx\n", panels, audit_scale);
+        return _end();
+      }
+      break;
+    }
+    case 308:
+      WAIT(gtk_widget_get_mapped(panel->widget) && _revealed(panel->expander));
+      CHECK(_capture(s->window, NULL));
+      if(_audit_next_page(panel->widget))
+      {
+        step = 308;
+        break;
+      }
+      if(!strcmp(panel->plugin_name, "filtering")) saw_rating_filter = TRUE;
+      g_print("audit panel %s %s\n", library ? "library" : "editor", panel->plugin_name);
+      dt_lib_gui_set_expanded(panel, FALSE);
+      panels++;
+      step = 307;
+      break;
+    default: return _fail("unexpected audit step", __LINE__);
   }
   deadline = g_get_monotonic_time() + 20 * G_USEC_PER_SEC;
   return G_SOURCE_CONTINUE;
@@ -782,15 +2803,20 @@ static gboolean _exercise(gpointer user_data)
   static float normal, fine;
   static int x;
   dt_studio_t *s = dt_studio_instance();
-  CHECK(s && (step == 43 || dt_studio_active()));
+  const gboolean docked = audit_scale && ((step >= 306 && step <= 308) || (step >= 330 && step <= 332));
+  CHECK(s && (step == 43 || docked || dt_studio_active()));
   GtkWidget *area = _find(s->side, "studio-thumbnails");
   GtkWidget *row = _find(s->sidebar, "studio-exposure-exposure");
   GtkWidget *track = _child(row, 1), *entry = _child(row, 2);
   GtkWidget *section = _find(s->sidebar, "studio-section-exposure");
-  GtkWidget *pin = _child(_child(section, 0), 2);
+  GtkWidget *header = _child(section, 0);
+  GtkWidget *more = _child(header, dt_gui_container_num_children(GTK_CONTAINER(header)) - 1);
+  GtkPopover *options = gtk_menu_button_get_popover(GTK_MENU_BUTTON(more));
+  GtkWidget *pin = _find(GTK_WIDGET(options), "studio-pin-section");
   GtkWidget *search = _find(s->side, "studio-search");
   GtkWidget *tint = _find(s->sidebar, "studio-temperature-tint");
   static gboolean wheel_tested;
+  if(audit_scale && step >= 300) return _audit_drawers(s, raw);
   if(editor_test && step >= 100) return _editor(s, area, a, b, c, raw);
   switch(step++)
   {
@@ -799,15 +2825,27 @@ static gboolean _exercise(gpointer user_data)
       GdkRGBA accent;
       CHECK(dt_conf_is_equal("write_sidecar_files", "never"));
       CHECK(gtk_style_context_lookup_color(gtk_widget_get_style_context(s->root), "ds_accent", &accent));
-      CHECK(fabs(accent.red * 255 - 243) < .5 && fabs(accent.green * 255 - 154) < .5);
+      CHECK(fabs(accent.red * 255 - 240) < .5 && fabs(accent.green * 255 - 144) < .5
+            && fabs(accent.blue * 255 - 58) < .5);
       gtk_window_unmaximize(GTK_WINDOW(s->window));
-      gtk_window_resize(GTK_WINDOW(s->window), 1440, 900);
+      if(audit_scale)
+      {
+        gtk_widget_set_size_request(s->window, audit_scale * 1585, audit_scale * 1131);
+        gtk_window_resize(GTK_WINDOW(s->window), audit_scale * 1585, audit_scale * 1131);
+      }
+      // match the 1136 x 637 canvas used for the original brush and picker gestures
+      else gtk_window_resize(GTK_WINDOW(s->window), 1440, editor_test ? 913 : 900);
       break;
     }
     case 1:
       if(!reopen)
       {
+        WAIT(gtk_widget_get_allocated_height(s->main) > 1);
+        if(dt_conf_is_equal("ui_last/develop_browser_layout", "auto"))
+          WAIT(gtk_widget_get_parent(s->side) == s->bottom && gtk_widget_get_mapped(s->side));
         CHECK(!s->count && !s->ready && _capture(s->window, "first.png"));
+        if(audit_scale) CHECK(_suggestion_checks(GTK_WINDOW(s->window)));
+        if(!editor_test) CHECK(_picker_checks(GTK_WINDOW(s->window)));
         _import();
       }
       break;
@@ -824,6 +2862,12 @@ static gboolean _exercise(gpointer user_data)
       CHECK(!g_strcmp0(name, "frame-05.dng"));
       g_free(name);
       CHECK(GTK_IS_ENTRY(entry) && GTK_IS_BUTTON(pin) && gtk_widget_get_mapped(area));
+      if(audit_scale)
+      {
+        dt_studio_select(raw, 0);
+        step = 300;
+        break;
+      }
       if(editor_test)
       {
         step = reopen ? 200 : 100;
@@ -839,6 +2883,16 @@ static gboolean _exercise(gpointer user_data)
         CHECK(_capture(s->window, "reopened.png"));
         _key(GDK_KEY_F8, 0);
         step = 35;
+        break;
+      }
+      // the editor exercises horizontal navigation. Run the alternate browser
+      // layout through batch selection, search and persistence as well
+      if(gtk_widget_get_parent(s->side) == s->bottom)
+      {
+        CHECK(dt_conf_is_equal("ui_last/develop_browser_layout", "auto"));
+        gtk_button_clicked(GTK_BUTTON(s->actions[DS_STRIP]));
+        CHECK(gtk_widget_get_parent(s->side) == s->body);
+        step--;
         break;
       }
       CHECK(_ready(s, a) && !_marked(pin));
@@ -936,12 +2990,12 @@ static gboolean _exercise(gpointer user_data)
       _key(GDK_KEY_Down, 0);
       CHECK(fabs(_exposure()) < .001);
       _key(GDK_KEY_Return, 0);
-      GtkWidget *highlight = _child(_find(s->sidebar, "studio-toneequal--2 EV"), 2);
+      GtkWidget *highlight = _child(_find(s->sidebar, "studio-develophdr-highlight"), 2);
       CHECK(highlight && gtk_widget_get_mapped(highlight));
       gtk_widget_grab_focus(highlight);
       _key(GDK_KEY_Up, 0);
       CHECK(!strcmp(gtk_entry_get_text(GTK_ENTRY(highlight)), "1"));
-      CHECK(fabs(dt_bauhaus_slider_get(dt_studio_control(dt_studio_base_module("toneequal"), "-2 EV")) - .02) < .001);
+      CHECK(fabs(dt_bauhaus_slider_get(dt_studio_control(dt_studio_base_module("develophdr"), "highlight")) - 1.) < .001);
       _key(GDK_KEY_Down, 0);
       CHECK(!strcmp(gtk_entry_get_text(GTK_ENTRY(highlight)), "0"));
       _key(GDK_KEY_Return, 0);
@@ -1028,17 +3082,39 @@ static gboolean _exercise(gpointer user_data)
     case 12:
       CHECK(fabs(_exposure() - normal) < .01);
       _send(track, GDK_MOTION_NOTIFY, x + 20, 10, GDK_BUTTON1_MASK | GDK_SHIFT_MASK, 0);
+      step = 90;
+      break;
+    case 90:
+      // a stationary release must restore full quality without a further value change
+      WAIT(_pipe_rendered(darktable.develop->full.pipe, a));
+      CHECK(g_atomic_int_get(&darktable.develop->full.pipe->adjusting) > 0);
       _send(track, GDK_BUTTON_RELEASE, x + 20, 10, GDK_BUTTON1_MASK | GDK_SHIFT_MASK, 0);
+      step = 13;
       break;
     case 13:
+    {
+      WAIT(!g_atomic_int_get(&darktable.develop->full.pipe->adjusting) && _rendered(s));
+      dt_frame_t *frame = dt_dev_pixelpipe_frame(darktable.develop->full.pipe);
+      const gboolean final = frame && !dt_frame_geometry(frame)->reduced;
+      dt_frame_unref(frame);
+      CHECK(final);
       fine = _exposure() - normal;
       CHECK(normal > .2 && fine > .005 && fine < .15);
       _input(entry, "0.75");
       _key(GDK_KEY_Return, 0);
+      gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(more), TRUE);
+      CHECK(gtk_widget_get_mapped(pin));
       gtk_button_clicked(GTK_BUTTON(pin));
       break;
+    }
     case 14:
       CHECK(_marked(pin) && fabs(_exposure() - .75) < .01);
+      CHECK(gtk_widget_get_allocated_width(track) == DT_PIXEL_APPLY_DPI(140));
+      CHECK(gtk_widget_get_allocated_height(track) == DT_PIXEL_APPLY_DPI(24));
+      CHECK(gtk_widget_get_allocated_width(entry) == DT_PIXEL_APPLY_DPI(40));
+      CHECK(gtk_widget_get_allocated_height(entry) == DT_PIXEL_APPLY_DPI(18));
+      CHECK(ATK_IS_VALUE(gtk_widget_get_accessible(s->magnify)));
+      CHECK(atk_object_get_role(gtk_widget_get_accessible(s->magnify)) == ATK_ROLE_SLIDER);
       CHECK(_capture(s->window, "edit.png"));
       dt_studio_focus();
       _key(GDK_KEY_g, 0);
@@ -1086,9 +3162,10 @@ static gboolean _exercise(gpointer user_data)
       GtkWidget *wb = dt_studio_control(dt_studio_base_module("temperature"), "temperature");
       GtkWidget *input = _child(_find(s->sidebar, "studio-temperature-temperature"), 2);
       CHECK(wb && input && gtk_widget_is_sensitive(wb) == gtk_widget_is_sensitive(input));
-      GtkWidget *find = _child(_find(s->side, "studio-browser-header"), 4);
+      GtkWidget *find = _find(s->side, "studio-browser-find");
       CHECK(GTK_IS_ENTRY(search) && GTK_IS_BUTTON(find));
-      gtk_button_clicked(GTK_BUTTON(find));
+      if(gtk_widget_get_mapped(find)) gtk_button_clicked(GTK_BUTTON(find));
+      else gtk_widget_grab_focus(search);
       CHECK(gtk_widget_is_focus(search) && gtk_widget_get_mapped(search));
       gtk_entry_set_text(GTK_ENTRY(search), "frame-02");
       break;
@@ -1096,6 +3173,9 @@ static gboolean _exercise(gpointer user_data)
     case 23:
       WAIT(s->count == 1 && _ready(s, b));
       CHECK(gtk_widget_is_focus(search));
+      CHECK(G_IS_FILE_ICON(gtk_entry_get_icon_gicon(GTK_ENTRY(search), GTK_ENTRY_ICON_PRIMARY)));
+      CHECK(G_IS_FILE_ICON(gtk_entry_get_icon_gicon(GTK_ENTRY(search), GTK_ENTRY_ICON_SECONDARY)));
+      CHECK(gtk_entry_get_icon_activatable(GTK_ENTRY(search), GTK_ENTRY_ICON_SECONDARY));
       gtk_entry_set_text(GTK_ENTRY(search), "no-match");
       break;
     case 24:
@@ -1138,7 +3218,24 @@ static gboolean _exercise(gpointer user_data)
       GtkWidget *export = _find(s->drawer, "studio-output-export");
       CHECK(GTK_IS_ENTRY(path) && GTK_IS_ENTRY(width) && GTK_IS_BUTTON(export));
       CHECK(gtk_widget_get_mapped(export) && gtk_widget_is_ancestor(export, s->drawer_footer));
+      GtkWidget *choice = _find(s->drawer, "studio-output-choice");
+      CHECK(GTK_IS_BUTTON(choice) && gtk_widget_get_mapped(choice));
+      AtkObject *selector = gtk_widget_get_accessible(choice);
+      CHECK(!g_strcmp0(atk_object_get_name(selector), _("destination")));
+      const char *selected = atk_object_get_description(selector);
+      CHECK(selected && *selected);
       gtk_entry_set_text(GTK_ENTRY(path), "$(FILE_FOLDER)/../Web/$(FILE_NAME)");
+      GtkWidget *quality = _find(s->drawer, "studio-output-quality");
+      dt_imageio_module_format_t *jpeg = dt_imageio_get_format_by_name("jpeg");
+      CHECK(quality && gtk_widget_get_mapped(quality) && jpeg && jpeg->widget);
+      GtkWidget *source = g_object_get_data(G_OBJECT(jpeg->widget), "develop-quality");
+      GtkWidget *rail = _child(gtk_widget_get_parent(quality), 1);
+      CHECK(source && rail && ATK_IS_VALUE(gtk_widget_get_accessible(rail)));
+      _input(quality, "83");
+      _key(GDK_KEY_Return, 0);
+      CHECK(dt_bauhaus_slider_get(source) == 83 && dt_studio_range_get(rail) == 83);
+      _wheel(rail, GDK_SCROLL_UP, 0, 0, 0);
+      CHECK(dt_bauhaus_slider_get(source) == 84 && !strcmp(gtk_entry_get_text(GTK_ENTRY(quality)), "84"));
       gtk_entry_set_text(GTK_ENTRY(width), "160bad");
       CHECK(!gtk_widget_is_sensitive(export));
       gtk_entry_set_text(GTK_ENTRY(width), "160");
@@ -1321,9 +3418,12 @@ int main(int argc, char **argv)
   gchar *root = g_get_current_dir();
   if(argc != 2 || g_strcmp0(root, g_getenv("DEVELOP_TEST_ROOT"))
      || (strcmp(argv[1], "first") && strcmp(argv[1], "reopen") && strcmp(argv[1], "preview")
-         && strcmp(argv[1], "editor") && strcmp(argv[1], "editor-reopen"))
+         && strcmp(argv[1], "editor") && strcmp(argv[1], "editor-reopen")
+         && strcmp(argv[1], "controls") && strcmp(argv[1], "controls-2x"))
      || !g_file_test("card/frame-05.dng", G_FILE_TEST_IS_REGULAR))
     return EXIT_FAILURE;
+  audit_scale = !strcmp(argv[1], "controls") ? 1 : !strcmp(argv[1], "controls-2x") ? 2 : 0;
+  if(audit_scale) g_setenv("DEVELOP_AUDIT_CONTROLS", "check", FALSE);
   const gboolean preview = !strcmp(argv[1], "preview");
   editor_test = g_str_has_prefix(argv[1], "editor");
   const gboolean reopen = preview || !strcmp(argv[1], "reopen") || !strcmp(argv[1], "editor-reopen");
@@ -1335,11 +3435,20 @@ int main(int argc, char **argv)
             : g_file_test(config, G_FILE_TEST_EXISTS) || g_mkdir_with_parents(config, 0700))
     return EXIT_FAILURE;
   char *args[] = { argv[0], "--configdir", config, "--cachedir", cache, "--tmpdir", temp,
-                   "--library", db, "--disable-opencl", "-t", "4", NULL };
-  if(dt_init(G_N_ELEMENTS(args) - 1, args, TRUE, TRUE, NULL)) return EXIT_FAILURE;
+                   "--library", db, "--disable-opencl", "-t", "4", "--conf",
+                   audit_scale == 2 ? "screen_dpi_overwrite=192" : "screen_dpi_overwrite=96", NULL };
+  if(dt_init(g_strv_length(args), args, TRUE, TRUE, NULL)) return EXIT_FAILURE;
   g_timeout_add(200, preview ? _upgrade : _exercise, GINT_TO_POINTER(reopen));
   dt_gui_gtk_run(darktable.gui);
   dt_cleanup();
+  if(dt_studio_surface_failures()) result = EXIT_FAILURE;
+  // a stock check, switch or tree reached on the way fails the run once
+  // every other check has had its say
+  if(g_getenv("DEVELOP_AUDIT_CONTROLS") && dt_studio_surface_styled())
+  {
+    g_printerr("%u styled-only stock controls were shown\n", dt_studio_surface_styled());
+    result = EXIT_FAILURE;
+  }
   g_free(temp);
   g_free(cache);
   g_free(config);

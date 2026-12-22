@@ -34,7 +34,7 @@
 #include "gui/guides.h"
 #include "gui/presenter.h"
 #include "gui/splash.h"
-#include "gui/studio.h"
+#include "gui/studio_private.h"
 #include "bauhaus/bauhaus.h"
 #include "develop/blend.h"
 #include "develop/blend_gui_internal.h"
@@ -831,6 +831,7 @@ static gboolean _draw_borders(GtkWidget *widget,
                               cairo_t *crf,
                               const gpointer user_data)
 {
+  dt_studio_painted(widget, "ds-canvas");
   // draw arrows on borders
   if(!dt_control_running())
     return TRUE;
@@ -847,70 +848,25 @@ static gboolean _draw_borders(GtkWidget *widget,
   gtk_render_background(context, cr, 0, 0, width, height);
   gtk_style_context_get_color(context, gtk_widget_get_state_flags(widget), &color);
 
-  // draw gui arrows.
+  // Keep the grab area intact and center a thin, directional panel grip.
+  const gboolean side = which == DT_UI_BORDER_LEFT || which == DT_UI_BORDER_RIGHT;
+  const dt_ui_panel_t panel = which == DT_UI_BORDER_LEFT ? DT_UI_PANEL_LEFT
+                              : which == DT_UI_BORDER_RIGHT ? DT_UI_PANEL_RIGHT
+                              : which == DT_UI_BORDER_TOP ? DT_UI_PANEL_TOP : DT_UI_PANEL_BOTTOM;
+  const gboolean forward = which == DT_UI_BORDER_RIGHT || which == DT_UI_BORDER_BOTTOM;
+  const double direction = forward == dt_ui_panel_visible(darktable.gui->ui, panel) ? 1. : -1.;
+  const double unit = MIN(width, height);
+  cairo_translate(cr, .5 * width, .5 * height);
+  if(!side) cairo_rotate(cr, M_PI_2);
+  cairo_scale(cr, direction, 1.);
   gdk_cairo_set_source_rgba(cr, &color);
-
-  switch(which)
-  {
-    case DT_UI_BORDER_LEFT:
-      if(dt_ui_panel_visible(darktable.gui->ui, DT_UI_PANEL_LEFT))
-      {
-        cairo_move_to(cr, width, height / 2 - width);
-        cairo_rel_line_to(cr, 0.0, 2 * width);
-        cairo_rel_line_to(cr, -width, -width);
-      }
-      else
-      {
-        cairo_move_to(cr, 0.0, height / 2 - width);
-        cairo_rel_line_to(cr, 0.0, 2 * width);
-        cairo_rel_line_to(cr, width, -width);
-      }
-      break;
-    case DT_UI_BORDER_RIGHT:
-      if(dt_ui_panel_visible(darktable.gui->ui, DT_UI_PANEL_RIGHT))
-      {
-        cairo_move_to(cr, 0.0, height / 2 - width);
-        cairo_rel_line_to(cr, 0.0, 2 * width);
-        cairo_rel_line_to(cr, width, -width);
-      }
-      else
-      {
-        cairo_move_to(cr, width, height / 2 - width);
-        cairo_rel_line_to(cr, 0.0, 2 * width);
-        cairo_rel_line_to(cr, -width, -width);
-      }
-      break;
-    case DT_UI_BORDER_TOP:
-      if(dt_ui_panel_visible(darktable.gui->ui, DT_UI_PANEL_TOP))
-      {
-        cairo_move_to(cr, width / 2 - height, height);
-        cairo_rel_line_to(cr, 2 * height, 0.0);
-        cairo_rel_line_to(cr, -height, -height);
-      }
-      else
-      {
-        cairo_move_to(cr, width / 2 - height, 0.0);
-        cairo_rel_line_to(cr, 2 * height, 0.0);
-        cairo_rel_line_to(cr, -height, height);
-      }
-      break;
-    default: // bottom
-      if(dt_ui_panel_visible(darktable.gui->ui, DT_UI_PANEL_BOTTOM))
-      {
-        cairo_move_to(cr, width / 2 - height, 0.0);
-        cairo_rel_line_to(cr, 2 * height, 0.0);
-        cairo_rel_line_to(cr, -height, height);
-      }
-      else
-      {
-        cairo_move_to(cr, width / 2 - height, height);
-        cairo_rel_line_to(cr, 2 * height, 0.0);
-        cairo_rel_line_to(cr, -height, -height);
-      }
-      break;
-  }
-  cairo_close_path(cr);
-  cairo_fill(cr);
+  cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+  cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+  cairo_set_line_width(cr, MIN(.18 * unit, DT_PIXEL_APPLY_DPI(1.4)));
+  cairo_move_to(cr, -.19 * unit, -.47 * unit);
+  cairo_line_to(cr, .19 * unit, 0.);
+  cairo_line_to(cr, -.19 * unit, .47 * unit);
+  cairo_stroke(cr);
 
   cairo_destroy(cr);
   cairo_set_source_surface(crf, cst, 0, 0);
@@ -923,6 +879,7 @@ static gboolean _draw(GtkWidget *da,
                       cairo_t *cr,
                       gpointer user_data)
 {
+  dt_studio_painted(da, "ds-canvas");
   GtkWidget *ss = dt_ui_snapshot(darktable.gui->ui);
   darktable.gui->drawing_snapshot = da == ss;
   if(!darktable.gui->drawing_snapshot) gtk_widget_queue_draw(ss);
@@ -2067,6 +2024,7 @@ int dt_gui_theme_init(dt_gui_gtk_t *gui)
     g_snprintf(gui->gtkrc, sizeof(gui->gtkrc), "darktable");
   // actually load the theme
   dt_gui_load_theme(gui->gtkrc);
+  dt_studio_surfaces_init();
   return 1;
 }
 
@@ -2567,14 +2525,12 @@ static void _init_widgets(dt_gui_gtk_t *gui)
   // allows for proper window resizing
   gtk_window_set_type_hint(GTK_WINDOW(widget), GDK_WINDOW_TYPE_HINT_NORMAL);
 
-  gchar *icon = g_build_filename(darktable.datadir, "pixmaps", "develop.svg", NULL);
-  GdkPixbuf *pixbuf = gdk_pixbuf_new_from_file_at_scale(icon, 128, 128, TRUE, NULL);
+  GdkPixbuf *pixbuf = dt_studio_logo(128);
   if(pixbuf)
   {
     gtk_window_set_icon(GTK_WINDOW(widget), pixbuf);
     g_object_unref(pixbuf);
   }
-  g_free(icon);
   gtk_window_set_title(GTK_WINDOW(widget), "Develop");
 
   g_signal_connect(G_OBJECT(widget), "delete_event",
@@ -4248,6 +4204,7 @@ static gboolean _flexi_handle_is_shown(void)
 // reads as a rendering artifact rather than a control.
 static gboolean _flexi_handle_draw(GtkWidget *w, cairo_t *cr, gpointer user_data)
 {
+  dt_studio_painted(w, "ds-canvas");
   dt_ui_t *ui = darktable.gui->ui;
   GtkStyleContext *ctx = gtk_widget_get_style_context(w);
   const int width = gtk_widget_get_allocated_width(w);
@@ -4487,6 +4444,7 @@ static double _flexi_halo_arrow_size(GtkWidget *halo)
 
 static gboolean _flexi_sliver_draw(GtkWidget *w, cairo_t *cr, gpointer user_data)
 {
+  dt_studio_painted(w, "ds-canvas");
   // kept only for its room (see _flexi_slivers_update): the canvas' own margin
   // color, as darkroom.c paints it, so it reads as part of the canvas
   if(!darktable.gui->ui->flexi_has_content)
@@ -4536,11 +4494,8 @@ static gboolean _flexi_sliver_draw(GtkWidget *w, cairo_t *cr, gpointer user_data
     // band is re-themed to a different width
     const double top = height * 0.5 - (icon + gap + 2 * s) * 0.5;
 
-    // dtgtk painters save and restore the context themselves (see PREAMBLE /
-    // FINISH in paint.c) and draw with the current source, which is already set
-    dtgtk_cairo_paint_masks_panel(cr, cx - icon * 0.5, top, icon, icon,
-                                  ui->flexi_mask_active ? CPF_SPECIAL_FLAG : CPF_NONE,
-                                  NULL);
+    dt_studio_mark_icon(cr, DS_STACK, cx - icon * 0.5, top, icon, icon,
+                        ui->flexi_mask_active ? CPF_ACTIVE : CPF_NONE);
 
     const double acy = top + icon + gap + s;
     const double dir = point_right ? 1.0 : -1.0;
@@ -5730,7 +5685,6 @@ gboolean dt_gui_show_standalone_yes_no_dialog(const char *title,
   // themes not yet loaded, no CSS add some manual padding
   const int padding = darktable.themes ? 0 : 5;
 
-  gtk_window_set_icon_name(GTK_WINDOW(window), "darktable");
   gtk_window_set_title(GTK_WINDOW(window), title);
   GMainLoop *loop = g_main_loop_new(NULL, FALSE);
   g_signal_connect_swapped(window, "destroy", G_CALLBACK(g_main_loop_quit), loop);
@@ -5825,7 +5779,6 @@ char *dt_gui_show_standalone_string_dialog(const char *title,
   dt_osx_disallow_fullscreen(window);
 #endif
 
-  gtk_window_set_icon_name(GTK_WINDOW(window), "darktable");
   gtk_window_set_title(GTK_WINDOW(window), title);
   GMainLoop *loop = g_main_loop_new(NULL, FALSE);
   g_signal_connect_swapped(window, "destroy", G_CALLBACK(g_main_loop_quit), loop);
@@ -8137,7 +8090,7 @@ static void _scroll_proxy_real(GtkEventControllerScroll* controller,
         dx = _scroll_attenuate(dx);
         dy = _scroll_attenuate(dy);
       }
-      if(discrete)
+      if(discrete && !dt_studio_slider_active(dt_gui_get_widget(controller)))
       {
         // a change in scroll direction must not be spent cancelling the
         // remainder accumulated in the previous direction: if it is kept,
@@ -8711,7 +8664,13 @@ static void _popover_menu_apply_item_icon(GtkWidget *button,
   cairo_t *cr = cairo_create(cst);
   cairo_set_line_width(cr, DT_PIXEL_APPLY_DPI(1.5));
   dt_gui_gtk_set_source_rgba(cr, DT_GUI_COLOR_BUTTON_FG, 1.0);
-  paint(cr, 0, 0, size, size, 0, NULL);
+  char *color = NULL;
+  GdkRGBA rgba;
+  if(g_menu_model_get_item_attribute(model, i, "dt-paint-color", "s", &color)
+     && gdk_rgba_parse(&rgba, color))
+    gdk_cairo_set_source_rgba(cr, &rgba);
+  g_free(color);
+  dt_studio_glyph(image, cr, paint, 0, 0, size, size, 0, NULL);
   cairo_destroy(cr);
   gtk_image_set_from_surface(GTK_IMAGE(image), cst);
   cairo_surface_destroy(cst);

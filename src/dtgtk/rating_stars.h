@@ -39,6 +39,10 @@ GtkWidget *dtgtk_rating_stars_new(GCallback pressed,
 /** Rating 0..5 for a button from this strip, or -1 if not a strip button. */
 int dtgtk_rating_stars_get_value(GtkWidget *button);
 
+// use the core address for the rating band in the filtering plugin (see paint.h)
+#if defined(_WIN32) && !defined(lib_darktable_EXPORTS)
+__declspec(dllimport)
+#endif
 void dtgtk_cairo_paint_rating_star(cairo_t *cr,
                                    const gint x,
                                    const gint y,

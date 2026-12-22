@@ -25,6 +25,8 @@
 #include "control/control.h"
 #include "gui/accelerators.h"
 #include "gui/gtk.h"
+#include "gui/studio_private.h"
+#include "gui/studio_files.h"
 #include "gui/styles.h"
 #include "libs/lib.h"
 #include "libs/lib_api.h"
@@ -454,16 +456,16 @@ static void _export_clicked(GtkWidget *w, dt_lib_styles_t *d)
   gint overwrite = 0;
 
   GtkWidget *win = dt_ui_main_window(darktable.gui->ui);
-  GtkFileChooserNative *filechooser = gtk_file_chooser_native_new(
+  dt_studio_file_t *filechooser = dt_studio_file_new(
         _("select directory"), GTK_WINDOW(win), GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER,
         _("_save"), _("_cancel"));
 
-  dt_conf_get_folder_to_file_chooser("ui_last/export_path", GTK_FILE_CHOOSER(filechooser));
-  gtk_file_chooser_set_select_multiple(GTK_FILE_CHOOSER(filechooser), FALSE);
+  dt_studio_file_restore("ui_last/export_path", filechooser);
+  dt_studio_file_multiple(filechooser, FALSE);
 
-  if(gtk_native_dialog_run(GTK_NATIVE_DIALOG(filechooser)) == GTK_RESPONSE_ACCEPT)
+  if(dt_studio_file_run(filechooser) == GTK_RESPONSE_ACCEPT)
   {
-    char *filedir = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(filechooser));
+    char *filedir = dt_studio_file_get_filename(filechooser);
 
     for(const GList *style = style_names; style; style = g_list_next(style))
     {
@@ -511,7 +513,7 @@ static void _export_clicked(GtkWidget *w, dt_lib_styles_t *d)
             // contents for dialog
             gchar *overwrite_str = g_strdup_printf(_("style `%s' already exists.\ndo you want to overwrite existing style?\n"), stylename);
             GtkWidget *overwrite_dialog_check_button =
-              gtk_check_button_new_with_label(_("apply this option to all existing styles"));
+              dt_studio_check_new(_("apply this option to all existing styles"));
 
             dt_gui_dialog_add(GTK_DIALOG(dialog_overwrite_export), gtk_label_new(overwrite_str), overwrite_dialog_check_button);
             gtk_widget_show_all(dialog_overwrite_export);
@@ -578,7 +580,7 @@ static void _export_clicked(GtkWidget *w, dt_lib_styles_t *d)
       dt_control_log(_("style %s was successfully exported"), local_name);
       g_free(local_name);
     }
-    dt_conf_set_folder_from_file_chooser("ui_last/export_path", GTK_FILE_CHOOSER(filechooser));
+    dt_studio_file_remember("ui_last/export_path", filechooser);
     g_free(filedir);
   }
   g_object_unref(filechooser);
@@ -592,29 +594,29 @@ static void _import_clicked(GtkWidget *w, dt_lib_styles_t *d)
   gint overwrite = 0;
 
   GtkWidget *win = dt_ui_main_window(darktable.gui->ui);
-  GtkFileChooserNative *filechooser = gtk_file_chooser_native_new(
+  dt_studio_file_t *filechooser = dt_studio_file_new(
         _("select style"), GTK_WINDOW(win), GTK_FILE_CHOOSER_ACTION_OPEN,
         _("_open"), _("_cancel"));
 
-  dt_conf_get_folder_to_file_chooser("ui_last/import_path", GTK_FILE_CHOOSER(filechooser));
-  gtk_file_chooser_set_select_multiple(GTK_FILE_CHOOSER(filechooser), TRUE);
+  dt_studio_file_restore("ui_last/import_path", filechooser);
+  dt_studio_file_multiple(filechooser, TRUE);
 
   GtkFileFilter *filter;
   filter = GTK_FILE_FILTER(gtk_file_filter_new());
   gtk_file_filter_add_pattern(filter, "*.dtstyle");
   gtk_file_filter_add_pattern(filter, "*.DTSTYLE");
   gtk_file_filter_set_name(filter, _("darktable style files"));
-  gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(filechooser), filter);
+  dt_studio_file_add_filter(filechooser, filter);
 
   filter = GTK_FILE_FILTER(gtk_file_filter_new());
   gtk_file_filter_add_pattern(filter, "*");
   gtk_file_filter_set_name(filter, _("all files"));
 
-  gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(filechooser), filter);
+  dt_studio_file_add_filter(filechooser, filter);
 
-  if(gtk_native_dialog_run(GTK_NATIVE_DIALOG(filechooser)) == GTK_RESPONSE_ACCEPT)
+  if(dt_studio_file_run(filechooser) == GTK_RESPONSE_ACCEPT)
   {
-    GSList *filenames = gtk_file_chooser_get_filenames(GTK_FILE_CHOOSER(filechooser));
+    GSList *filenames = dt_studio_file_get_filenames(filechooser);
 
     for(const GSList *filename = filenames; filename; filename = g_slist_next(filename))
     {
@@ -662,7 +664,7 @@ static void _import_clicked(GtkWidget *w, dt_lib_styles_t *d)
 
             // contents for dialog
             gchar *overwrite_str = g_strdup_printf(_("style `%s' already exists.\ndo you want to overwrite existing style?\n"), bname);
-            GtkWidget *overwrite_dialog_check_button = gtk_check_button_new_with_label(_("apply this option to all existing styles"));
+            GtkWidget *overwrite_dialog_check_button = dt_studio_check_new(_("apply this option to all existing styles"));
             dt_gui_dialog_add(GTK_DIALOG(dialog_overwrite_import), gtk_label_new(overwrite_str), overwrite_dialog_check_button);
             gtk_widget_show_all(dialog_overwrite_import);
             g_free(overwrite_str);
@@ -731,7 +733,7 @@ static void _import_clicked(GtkWidget *w, dt_lib_styles_t *d)
     g_slist_free_full(filenames, g_free);
 
     _gui_styles_update_view(d);
-    dt_conf_set_folder_from_file_chooser("ui_last/import_path", GTK_FILE_CHOOSER(filechooser));
+    dt_studio_file_remember("ui_last/import_path", filechooser);
   }
   g_object_unref(filechooser);
 }
@@ -860,7 +862,7 @@ void gui_init(dt_lib_module_t *self)
   d->edit_button = NULL;
 
   /* tree */
-  d->tree = GTK_TREE_VIEW(gtk_tree_view_new());
+  d->tree = GTK_TREE_VIEW(dt_studio_tree_new());
   gtk_tree_view_set_headers_visible(d->tree, FALSE);
   GtkTreeStore *treestore = gtk_tree_store_new(DT_STYLES_NUM_COLS, G_TYPE_STRING, G_TYPE_STRING, G_TYPE_STRING);
   GtkTreeViewColumn *col = gtk_tree_view_column_new();
@@ -888,20 +890,20 @@ void gui_init(dt_lib_module_t *self)
   g_signal_connect(d->entry, "changed", G_CALLBACK(_entry_callback), d);
   g_signal_connect(d->entry, "activate", G_CALLBACK(_entry_activated), d);
 
-  d->hide_preview = gtk_check_button_new_with_label(_("hide preview"));
+  d->hide_preview = dt_studio_check_new(_("hide preview"));
   dt_action_define(DT_ACTION(self), NULL, N_("hide preview"),
                    d->hide_preview, &dt_action_def_toggle);
-  gtk_label_set_ellipsize(GTK_LABEL(gtk_bin_get_child(GTK_BIN(d->hide_preview))), PANGO_ELLIPSIZE_START);
+  gtk_label_set_ellipsize(GTK_LABEL(dt_studio_check_label(d->hide_preview)), PANGO_ELLIPSIZE_START);
   g_signal_connect(d->hide_preview, "toggled", G_CALLBACK(_hide_preview_callback), d);
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(d->hide_preview),
                                dt_conf_get_bool("ui_last/styles_hide_preview"));
   gtk_widget_set_tooltip_text(d->hide_preview,
                               _("hide preview of style on tooltip"));
 
-  d->duplicate = gtk_check_button_new_with_label(_("create duplicate"));
+  d->duplicate = dt_studio_check_new(_("create duplicate"));
   dt_action_define(DT_ACTION(self), NULL, N_("create duplicate"),
                    d->duplicate, &dt_action_def_toggle);
-  gtk_label_set_ellipsize(GTK_LABEL(gtk_bin_get_child(GTK_BIN(d->duplicate))), PANGO_ELLIPSIZE_START);
+  gtk_label_set_ellipsize(GTK_LABEL(dt_studio_check_label(d->duplicate)), PANGO_ELLIPSIZE_START);
   g_signal_connect(d->duplicate, "toggled", G_CALLBACK(_duplicate_callback), d);
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(d->duplicate),
                                dt_conf_get_bool("ui_last/styles_create_duplicate"));
@@ -957,7 +959,8 @@ void gui_init(dt_lib_module_t *self)
                                  gtk_tree_view_get_model(GTK_TREE_VIEW(d->tree)));
   gtk_entry_completion_set_text_column(completion, 0);
   gtk_entry_completion_set_inline_completion(completion, TRUE);
-  gtk_entry_set_completion(d->entry, completion);
+  dt_studio_suggestions(d->entry, completion, NULL);
+  g_object_unref(completion);
 
   self->widget = dt_gui_vbox
     (d->entry,

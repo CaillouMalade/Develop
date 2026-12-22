@@ -40,6 +40,7 @@
 #include "gui/draw.h"
 #include "gui/accelerators.h"
 #include "gui/gtk.h"
+#include "gui/studio_private.h"
 #include "gui/preferences.h"
 #include "libs/lib.h"
 #include "gui/presets.h"
@@ -916,6 +917,10 @@ static void _raster_sources_collect(dt_iop_module_t *module, GPtrArray *usable, 
       continue;
     }
     if(!iop->raster_mask.source.masks) continue;
+
+    // a rename can follow the blend settings when restoring history
+    if(iop->blend_params)
+      dt_iop_advertise_rastermask(iop, iop->blend_params->mask_mode);
 
     GHashTableIter masks_iter;
     gpointer key, value;
@@ -2375,18 +2380,6 @@ static void _blendop_suppress_toggled(
   _refresh_mask_display(module);
 }
 
-// the mask on/off toggle draws the toolbar's domino, filled when the mask is
-// on. The domino keys its fill on CPF_SPECIAL_FLAG, since the toolbar button's
-// checked state means "panel showing"; here checked means "mask on", so
-// CPF_ACTIVE carries straight over
-static void _paint_mask_enable_toggle(cairo_t *cr, const gint x, const gint y,
-                                      const gint w, const gint h, gint flags, void *data)
-{
-  if(flags & CPF_ACTIVE) flags |= CPF_SPECIAL_FLAG;
-  else flags &= ~CPF_SPECIAL_FLAG;
-  dtgtk_cairo_paint_masks_panel(cr, x, y, w, h, flags, data);
-}
-
 static void _update_mask_enable_toggle_tooltip(GtkWidget *toggle, const gboolean enabled)
 {
   if(!toggle) return;
@@ -2511,9 +2504,7 @@ void dt_iop_gui_blend_mask_enable(dt_iop_module_t *module)
   // on rebuilds the list, which would destroy the row and the editor that
   // callback still holds. So the rebuild is suppressed and queued for the
   // idle, and only when the mask goes on, or every edit would tear down the
-  // slider being dragged. Read under history_mutex: the pipe's history replay
-  // resets blend_params, mask off, before replaying
-  // (dt_dev_pixelpipe_synch_all), and an edit then would read the mask as off
+  // slider being dragged
   dt_pthread_mutex_lock(&darktable.develop->history_mutex);
   const gboolean was_on = module->blend_params->mask_mode
                           & (DEVELOP_MASK_MASK | DEVELOP_MASK_FLEXI | DEVELOP_MASK_RASTER);
@@ -2993,7 +2984,7 @@ static void _masks_show_indicator_toggled(GtkToggleButton *mi,
 // (see global_toolbox.c's overlay settings). A check that only applies under
 // another is shown with it
 #define _MASKS_OPT_CHECK(var, label, tip, active, cb)                             \
-  GtkWidget *var = gtk_check_button_new_with_label(label);                        \
+  GtkWidget *var = dt_studio_check_new(label);                                    \
   gtk_widget_set_tooltip_text(var, tip);                                          \
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(var), active);                   \
   g_signal_connect(G_OBJECT(var), "toggled", G_CALLBACK(cb), module);             \
@@ -3846,10 +3837,7 @@ static gboolean _module_has_drawn_shapes(const dt_iop_module_t *module)
 dt_masks_form_t *dt_masks_gui_module_mask_group(dt_iop_module_t *module)
 {
   if(!module || !module->blend_params) return NULL;
-  // under history_mutex: every history item committed from the panel makes a
-  // pipe thread reset blend_params to defaults before replaying it
-  // (dt_dev_pixelpipe_synch_all), and a read in between finds no mask id, so
-  // that a slider drag sees its mask as gone
+  // look up the group and its id at the same history position
   dt_pthread_mutex_lock(&darktable.develop->history_mutex);
   dt_masks_form_t *grp =
     dt_masks_get_from_id(darktable.develop,
@@ -6271,7 +6259,7 @@ static GtkWidget *_build_controls_row_editor(dt_iop_module_t *module,
     GtkWidget *w;
     if(_blend_masks_properties[i].boolean)
     {
-      w = gtk_check_button_new_with_label(_(_blend_masks_properties[i].name));
+      w = dt_studio_check_new(_(_blend_masks_properties[i].name));
       gtk_widget_set_tooltip_text(w, _(_blend_masks_properties[i].tooltip));
       ed->last_value[i] = (float)gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(w));
       g_object_set_data(G_OBJECT(w), "dt-prop", GINT_TO_POINTER(i));
@@ -8401,43 +8389,7 @@ static void _paint_chevron(cairo_t *cr,
                            const gint flags,
                            void *data)
 {
-  const gint dirmask =
-    CPF_DIRECTION_UP | CPF_DIRECTION_DOWN | CPF_DIRECTION_LEFT | CPF_DIRECTION_RIGHT;
-  const gint dir = (flags & CPF_ACTIVE) ? CPF_DIRECTION_DOWN : CPF_DIRECTION_RIGHT;
-  dtgtk_cairo_paint_solid_arrow(cr, x, y, w, h, (flags & ~dirmask) | dir, data);
-}
-
-// a parametric editor row's channel icon: an arrow pointing right from x0,
-// and a bar at bar_x for the module's edge
-static void _paint_param_arrow(cairo_t *cr,
-                               const gint x,
-                               const gint y,
-                               const gint w,
-                               const gint h,
-                               const double bar_x,
-                               const double x0)
-{
-  cairo_save(cr);
-  cairo_translate(cr, x, y);
-  cairo_scale(cr, w, h);
-  cairo_set_line_width(cr, 0.11);
-  cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
-  cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
-
-  cairo_move_to(cr, bar_x, 0.18);
-  cairo_line_to(cr, bar_x, 0.82);
-  cairo_stroke(cr);
-
-  // shaft, then head
-  cairo_move_to(cr, x0, 0.5);
-  cairo_line_to(cr, x0 + 0.5, 0.5);
-  cairo_stroke(cr);
-  cairo_move_to(cr, x0 + 0.27, 0.27);
-  cairo_line_to(cr, x0 + 0.5, 0.5);
-  cairo_line_to(cr, x0 + 0.27, 0.73);
-  cairo_stroke(cr);
-
-  cairo_restore(cr);
+  dt_studio_mark_icon(cr, flags & CPF_ACTIVE ? DS_DOWN : DS_RIGHT, x, y, w, h, flags);
 }
 
 // input channel icon: the arrow enters the module, its bar on the right
@@ -8449,7 +8401,7 @@ static void _paint_param_input(cairo_t *cr,
                                const gint flags,
                                void *data)
 {
-  _paint_param_arrow(cr, x, y, w, h, 0.82, 0.15);
+  dt_studio_mark_icon(cr, DS_INPUT_CH, x, y, w, h, flags);
 }
 
 // output channel icon: the arrow leaves the module, its bar on the left
@@ -8461,7 +8413,7 @@ static void _paint_param_output(cairo_t *cr,
                                 const gint flags,
                                 void *data)
 {
-  _paint_param_arrow(cr, x, y, w, h, 0.18, 0.35);
+  dt_studio_mark_icon(cr, DS_OUTPUT_CH, x, y, w, h, flags);
 }
 
 // input and output: the arrow enters the module, which is the bar in the
@@ -8474,32 +8426,7 @@ static void _paint_in_and_out(cairo_t *cr,
                               const gint flags,
                               void *data)
 {
-  cairo_save(cr);
-  cairo_translate(cr, x, y);
-  cairo_scale(cr, w, h);
-  cairo_set_line_width(cr, 0.11);
-  cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
-  cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
-
-  cairo_move_to(cr, 0.5, 0.18);
-  cairo_line_to(cr, 0.5, 0.82);
-  cairo_stroke(cr);
-
-  // a shaft and head either side of the bar
-  for(int side = 0; side < 2; side++)
-  {
-    const double from = side ? 0.64 : 0.08;
-    const double to = from + 0.28;
-    cairo_move_to(cr, from, 0.5);
-    cairo_line_to(cr, to, 0.5);
-    cairo_stroke(cr);
-    cairo_move_to(cr, to - 0.15, 0.32);
-    cairo_line_to(cr, to, 0.5);
-    cairo_line_to(cr, to - 0.15, 0.68);
-    cairo_stroke(cr);
-  }
-
-  cairo_restore(cr);
+  dt_studio_mark_icon(cr, DS_ORDER, x, y, w, h, flags);
 }
 
 const dt_masks_flexi_op_t dt_masks_flexi_ops[DT_MASKS_FLEXI_OPS_COUNT] = {
@@ -13375,7 +13302,7 @@ static GtkWidget *_pending_ai_switch(dt_iop_module_t *module,
                                      const gboolean active,
                                      const gboolean sensitive)
 {
-  GtkWidget *w = gtk_check_button_new_with_label(_(_blend_masks_properties[prop].name));
+  GtkWidget *w = dt_studio_check_new(_(_blend_masks_properties[prop].name));
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(w), active);
   gtk_widget_set_sensitive(w, sensitive);
   gtk_widget_set_tooltip_text(w, _(_blend_masks_properties[prop].tooltip));
@@ -14041,8 +13968,8 @@ static gboolean _drag_handle_draw(GtkWidget *w, cairo_t *cr, gpointer user_data)
     // box does not add to its size: the plate stays put, only the glyph shrinks
     GtkBorder pad;
     gtk_style_context_get_padding(ctx, state, &pad);
-    paint(cr, pad.left, pad.top, a.width - pad.left - pad.right,
-          a.height - pad.top - pad.bottom, 0, NULL);
+    dt_studio_glyph(w, cr, paint, pad.left, pad.top, a.width - pad.left - pad.right,
+                    a.height - pad.top - pad.bottom, 0, NULL);
     return FALSE;
   }
 
@@ -14968,6 +14895,11 @@ static gboolean _param_row_slider_precise_open_idle(gpointer user_data)
   // held by a reference: a popover closed meanwhile has destroyed the box
   // holding the slider, leaving it without a parent
   if(!gtk_widget_get_parent(bauhaus_slider)) return G_SOURCE_REMOVE;
+  if(dt_studio_instance())
+  {
+    gtk_widget_grab_focus(bauhaus_slider);
+    return G_SOURCE_REMOVE;
+  }
   GtkWidget *popover =
     g_object_get_data(G_OBJECT(bauhaus_slider), "precise-anchor-popover");
   GtkWidget *slider =
@@ -15085,9 +15017,17 @@ static void _param_row_slider_precise_open(GtkWidget *slider,
   // on screen for its popup to open from. By CSS
   // (popover.dt_masks_precise_anchor): darktable.css's "popover { opacity: 1 }"
   // beats gtk_widget_set_opacity()
-  dt_gui_add_class(popover, "dt_masks_precise_anchor");
+  if(dt_studio_instance())
+  {
+    // use the real row in-place, including its numeric editor and sampler
+    gtk_widget_set_name(popover, "studio-popover");
+    gtk_popover_set_modal(GTK_POPOVER(popover), TRUE);
+    gtk_widget_set_name(bauhaus_slider, "studio-mask-boundary");
+    atk_object_set_name(gtk_widget_get_accessible(bauhaus_slider), _("mask boundary"));
+  }
+  else dt_gui_add_class(popover, "dt_masks_precise_anchor");
   GtkWidget *box = dt_gui_hbox(bauhaus_slider);
-  gtk_widget_set_size_request(box, DT_PIXEL_APPLY_DPI(160), -1);
+  gtk_widget_set_size_request(box, DT_PIXEL_APPLY_DPI(dt_studio_instance() ? 202 : 160), -1);
   gtk_container_add(GTK_CONTAINER(popover), box);
   gtk_widget_show_all(box);
 
@@ -15119,6 +15059,13 @@ static void _param_row_slider_precise_open(GtkWidget *slider,
   gtk_popover_popup(GTK_POPOVER(popover));
   g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, _param_row_slider_precise_open_idle,
                   g_object_ref(bauhaus_slider), g_object_unref);
+}
+
+static void _studio_marker_open(GtkWidget *widget, const int k)
+{
+  dt_masks_param_row_editor_t *ed = g_object_get_data(G_OBJECT(widget), "param-row-editor");
+  if(ed && !g_object_get_data(G_OBJECT(widget), "precise-popover"))
+    _param_row_slider_precise_open(widget, ed, k);
 }
 
 // right-click on one of this row's own range-slider nodes: instead of the
@@ -15690,6 +15637,7 @@ static GtkWidget *_build_param_row_editor(dt_iop_module_t *module, dt_masks_form
     // right-click: precise numeric entry for the nearest node (see
     // _param_row_slider_precise_pressed), replacing this widget's own built-in
     // right-click behavior just for these range sliders.
+    g_object_set_data(G_OBJECT(sl->slider), "develop-marker-editor", _studio_marker_open);
     _press_before_widget(dt_gui_connect_click(sl->slider, _param_row_slider_precise_pressed,
                                               NULL, NULL));
   }
@@ -16575,8 +16523,7 @@ static void _paint_note_dot(cairo_t *cr,
                             const gint flags,
                             void *data)
 {
-  cairo_arc(cr, x + w / 2.0, y + h / 2.0, MIN(w, h) * 0.2, 0, 2 * M_PI);
-  cairo_fill(cr);
+  dt_studio_mark_icon(cr, DS_DOT, x, y, w, h, flags);
 }
 
 // show page `page` of a note: its stack child, which dot is lit, and whether
@@ -17806,9 +17753,7 @@ void dt_masks_gui_build_list(dt_iop_module_t *module)
   else
     g_hash_table_remove_all(bd->masks_row_map);
 
-  // dt_dev_pixelpipe_synch_all() resets module->blend_params and replays the
-  // history under dev->history_mutex, so a read without it can see the mask
-  // mid-reset, as empty
+  // take the group and the undo hash from the same history position
   dt_pthread_mutex_lock(&darktable.develop->history_mutex);
   dt_masks_form_t *grp = dt_masks_gui_module_mask_group(module);
   const gboolean flexi = !(module->blend_params->mask_mode & DEVELOP_MASK_RASTER);
@@ -19864,7 +19809,7 @@ void dt_iop_gui_init_blending(GtkWidget *iopw,
     bd->mask_enable_toggle =
       dt_iop_togglebutton_new(module, "blend`masks", N_("mask enabled"), NULL,
                               G_CALLBACK(_blendop_mask_enable_toggled), FALSE, 0, 0,
-                              _paint_mask_enable_toggle, NULL);
+                              dtgtk_cairo_paint_masks_panel, NULL);
     _update_mask_enable_toggle_tooltip(bd->mask_enable_toggle, FALSE);
     dt_masks_gui_header_toggle_style(bd->mask_enable_toggle);
 

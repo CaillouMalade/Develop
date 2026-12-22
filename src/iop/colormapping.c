@@ -23,6 +23,7 @@
 #include "common/imagebuf.h"
 #include "common/opencl.h"
 #include "common/points.h"
+#include "control/conf.h"
 #include "control/control.h"
 #include "develop/develop.h"
 #include "develop/imageop.h"
@@ -33,6 +34,7 @@
 #include "dtgtk/resetlabel.h"
 #include "gui/accelerators.h"
 #include "gui/gtk.h"
+#include "gui/studio_private.h"
 #include "iop/iop_api.h"
 
 #include <gtk/gtk.h>
@@ -117,10 +119,10 @@ typedef struct dt_iop_colormapping_params_t dt_iop_colormapping_data_t;
 typedef struct dt_iop_colormapping_gui_data_t
 {
   int flag;
+  dt_imgid_t image;
   float *buffer;
   int width;
   int height;
-  int ch;
   int flowback_set;
   dt_iop_colormapping_flowback_t flowback;
   GtkWidget *acquire_source_button;
@@ -451,7 +453,8 @@ void process(dt_iop_module_t *self, dt_dev_pixelpipe_iop_t *piece, const void *c
     g->buffer = dt_iop_image_alloc(width, height, 4);
     g->width = width;
     g->height = height;
-    g->ch = 4;
+    g->flag = data->flag;
+    g->image = piece->pipe->image.id;
 
     if(g->buffer) dt_iop_image_copy_by_size(g->buffer, in, width, height, 4);
 
@@ -596,10 +599,12 @@ int process_cl(dt_iop_module_t *self, dt_dev_pixelpipe_iop_t *piece, cl_mem dev_
     g->buffer = dt_iop_image_alloc(width, height, ch);
     g->width = width;
     g->height = height;
-    g->ch = ch;
+    g->flag = data->flag;
+    g->image = piece->pipe->image.id;
 
     if(g->buffer)
       err = dt_opencl_copy_image_to_host(devid, g->buffer, dev_in, width, height, ch * sizeof(float));
+    if(err != CL_SUCCESS) g->flag = NEUTRAL;
 
     dt_iop_gui_leave_critical_section(self);
 
@@ -738,6 +743,32 @@ void commit_params(dt_iop_module_t *self, dt_iop_params_t *p1, dt_dev_pixelpipe_
 #endif
 }
 
+static void _copy_reference(dt_iop_colormapping_params_t *d,
+                            const dt_iop_colormapping_gui_data_t *g)
+{
+  memcpy(d->source_ihist, g->flowback.hist, sizeof(float) * HISTN);
+  memcpy(d->source_mean, g->flowback.mean, sizeof(float) * MAXN * 2);
+  memcpy(d->source_var, g->flowback.var, sizeof(float) * MAXN * 2);
+  memcpy(d->source_weight, g->flowback.weight, sizeof(float) * MAXN);
+  d->n = g->flowback.n;
+}
+
+static void _reference_state(dt_iop_module_t *self)
+{
+  const dt_iop_colormapping_params_t *p = self->params;
+  const dt_iop_colormapping_gui_data_t *g = self->gui_data;
+  const gboolean newer = g && g->flowback_set && (p->flag & HAS_SOURCE)
+    && (p->n != g->flowback.n
+        || memcmp(p->source_ihist, g->flowback.hist, sizeof(p->source_ihist))
+        || memcmp(p->source_mean, g->flowback.mean, sizeof(p->source_mean))
+        || memcmp(p->source_var, g->flowback.var, sizeof(p->source_var))
+        || memcmp(p->source_weight, g->flowback.weight, sizeof(p->source_weight)));
+  g_object_set_data(G_OBJECT(self->widget), "studio-new-reference", GINT_TO_POINTER(newer));
+  g_object_set_data(G_OBJECT(self->widget), "studio-reference", GINT_TO_POINTER(p->flag & HAS_SOURCE));
+  g_object_set_data(G_OBJECT(self->widget), "studio-applied", GINT_TO_POINTER(p->flag & HAS_TARGET));
+  g_object_set_data(G_OBJECT(self->widget), "studio-analyzing", GINT_TO_POINTER(p->flag & ACQUIRE));
+}
+
 void gui_changed(dt_iop_module_t *self, GtkWidget *w, void *previous)
 {
   dt_iop_colormapping_params_t *p = self->params;
@@ -758,15 +789,20 @@ void gui_changed(dt_iop_module_t *self, GtkWidget *w, void *previous)
     dt_control_queue_redraw_widget(g->source_area);
     dt_control_queue_redraw_widget(g->target_area);
   }
+  _reference_state(self);
 }
 
 static void acquire_source_button_pressed(GtkButton *button, dt_iop_module_t *self)
 {
   DT_GUARD_GUI_UPDATE();
   dt_iop_colormapping_params_t *p = self->params;
-  p->flag |= ACQUIRE;
-  p->flag |= GET_SOURCE;
-  p->flag &= ~HAS_SOURCE;
+  p->flag &= ~GET_TARGET;
+  p->flag |= ACQUIRE | GET_SOURCE;
+  // sampling an already matched image must leave its saved look intact
+  if(!(p->flag & HAS_TARGET) || !dt_conf_get_bool("ui_last/develop_workspace"))
+    p->flag &= ~HAS_SOURCE;
+  dt_dev_reprocess_preview(self->dev, self->iop_order);
+  _reference_state(self);
   dt_iop_request_focus(self);
   dt_dev_add_history_item(darktable.develop, self, TRUE);
 }
@@ -775,9 +811,21 @@ static void acquire_target_button_pressed(GtkButton *button, dt_iop_module_t *se
 {
   DT_GUARD_GUI_UPDATE();
   dt_iop_colormapping_params_t *p = self->params;
-  p->flag |= ACQUIRE;
-  p->flag |= GET_TARGET;
-  p->flag &= ~HAS_TARGET;
+  dt_iop_colormapping_gui_data_t *g = self->gui_data;
+  // replay restores the image's own reference. Only an explicit match
+  // replaces it with the reference sampled in the current session
+  if(g->flowback_set && dt_conf_get_bool("ui_last/develop_workspace"))
+  {
+    _copy_reference(p, g);
+    p->flag |= HAS_SOURCE;
+    DT_ENTER_GUI_UPDATE();
+    dt_bauhaus_slider_set(g->clusters, p->n);
+    DT_LEAVE_GUI_UPDATE();
+  }
+  p->flag &= ~(GET_SOURCE | HAS_TARGET);
+  p->flag |= ACQUIRE | GET_TARGET;
+  dt_dev_reprocess_preview(self->dev, self->iop_order);
+  _reference_state(self);
   dt_iop_request_focus(self);
   dt_dev_add_history_item(darktable.develop, self, TRUE);
 }
@@ -817,11 +865,7 @@ void reload_defaults(dt_iop_module_t *self)
   dt_iop_colormapping_gui_data_t *g = self->gui_data;
   if(self->dev->gui_attached && g && g->flowback_set)
   {
-    memcpy(d->source_ihist, g->flowback.hist, sizeof(float) * HISTN);
-    memcpy(d->source_mean, g->flowback.mean, sizeof(float) * MAXN * 2);
-    memcpy(d->source_var, g->flowback.var, sizeof(float) * MAXN * 2);
-    memcpy(d->source_weight, g->flowback.weight, sizeof(float) * MAXN);
-    d->n = g->flowback.n;
+    _copy_reference(d, g);
     d->flag = HAS_SOURCE;
   }
 }
@@ -829,6 +873,7 @@ void reload_defaults(dt_iop_module_t *self)
 
 static gboolean cluster_preview_draw(GtkWidget *widget, cairo_t *crf, dt_iop_module_t *self)
 {
+  dt_studio_painted(widget, "ds-preview");
   dt_iop_colormapping_params_t *p = self->params;
   dt_iop_colormapping_gui_data_t *g = self->gui_data;
 
@@ -849,11 +894,11 @@ static gboolean cluster_preview_draw(GtkWidget *widget, cairo_t *crf, dt_iop_mod
 
   GtkAllocation allocation;
   gtk_widget_get_allocation(widget, &allocation);
-  const int inset = 5;
+  const int inset = DT_PIXEL_APPLY_DPI(4);
   int width = allocation.width, height = allocation.height;
   cairo_surface_t *cst = dt_cairo_image_surface_create(CAIRO_FORMAT_ARGB32, width, height);
   cairo_t *cr = cairo_create(cst);
-  cairo_set_source_rgb(cr, .2, .2, .2);
+  cairo_set_source_rgb(cr, 35/255., 35/255., 35/255.);
   cairo_paint(cr);
 
   cairo_translate(cr, inset, inset);
@@ -899,27 +944,25 @@ static void process_clusters(gpointer instance, dt_iop_module_t *self)
   dt_iop_colormapping_gui_data_t *g = self->gui_data;
   int new_source_clusters = 0;
 
-  if(!g || !g->buffer) return;
+  if(!g) return;
   if(!(p->flag & ACQUIRE)) return;
   // kmeans() writes n clusters into the fixed MAXN arrays
   if(p->n < 1 || p->n > MAXN) return;
 
-  DT_ENTER_GUI_UPDATE();
-
+  // a completion from an older preview can arrive during navigation
   dt_iop_gui_enter_critical_section(self);
-  const int width = g->width;
-  const int height = g->height;
-  const int ch = g->ch;
-  float *const restrict buffer = dt_iop_image_alloc(width, height, ch);
-  if(!buffer)
+  if(!g->buffer || g->image != self->dev->image_storage.id || g->flag != p->flag)
   {
     dt_iop_gui_leave_critical_section(self);
-    DT_LEAVE_GUI_UPDATE();
     return;
   }
-  dt_iop_image_copy_by_size(buffer, g->buffer, width, height, ch);
+  const int width = g->width;
+  const int height = g->height;
+  float *const restrict buffer = g->buffer;
+  g->buffer = NULL;
   dt_iop_gui_leave_critical_section(self);
 
+  DT_ENTER_GUI_UPDATE();
   if(p->flag & GET_SOURCE)
   {
     int hist[HISTN];
@@ -927,12 +970,12 @@ static void process_clusters(gpointer instance, dt_iop_module_t *self)
     // get histogram of L
     capture_histogram(buffer, width, height, hist);
 
-    // invert histogram
-    invert_histogram(hist, p->source_ihist);
-
-    // get n color clusters
-    kmeans(buffer, width, height, p->n, p->source_mean, p->source_var, p->source_weight);
-
+    invert_histogram(hist, g->flowback.hist);
+    kmeans(buffer, width, height, p->n, g->flowback.mean, g->flowback.var, g->flowback.weight);
+    g->flowback.n = p->n;
+    g->flowback_set = 1;
+    if((p->flag & HAS_SOURCE_TARGET) != HAS_SOURCE_TARGET)
+      _copy_reference(p, g);
     p->flag |= HAS_SOURCE;
     new_source_clusters = 1;
 
@@ -955,13 +998,9 @@ static void process_clusters(gpointer instance, dt_iop_module_t *self)
 
   if(new_source_clusters)
   {
-    memcpy(g->flowback.hist, p->source_ihist, sizeof(float) * HISTN);
-    memcpy(g->flowback.mean, p->source_mean, sizeof(float) * MAXN * 2);
-    memcpy(g->flowback.var, p->source_var, sizeof(float) * MAXN * 2);
-    memcpy(g->flowback.weight, p->source_weight, sizeof(float) * MAXN);
-    g->flowback.n = p->n;
-    g->flowback_set = 1;
-    FILE *f = g_fopen("/tmp/dt_colormapping_loaded", "wb");
+    // Studio keeps its reference inside the session, never in a shared temporary file
+    FILE *f = dt_conf_get_bool("ui_last/develop_workspace") ? NULL
+                                                           : g_fopen("/tmp/dt_colormapping_loaded", "wb");
     if(f)
     {
       if(fwrite(&g->flowback, sizeof(g->flowback), 1, f) < 1)
@@ -972,6 +1011,7 @@ static void process_clusters(gpointer instance, dt_iop_module_t *self)
   }
 
   p->flag &= ~(GET_TARGET | GET_SOURCE | ACQUIRE);
+  _reference_state(self);
   DT_LEAVE_GUI_UPDATE();
 
   if(p->flag & HAS_SOURCE) dt_dev_add_history_item(darktable.develop, self, TRUE);
@@ -992,9 +1032,11 @@ void gui_init(dt_iop_module_t *self)
   g->buffer = NULL;
 
   g->source_area = dtgtk_drawing_area_new_with_aspect_ratio(1.0 / 3.0);
+  dt_gui_add_class(g->source_area, "ds-preview");
   g_signal_connect(G_OBJECT(g->source_area), "draw", G_CALLBACK(cluster_preview_draw), self);
 
   g->target_area = dtgtk_drawing_area_new_with_aspect_ratio(1.0 / 3.0);
+  dt_gui_add_class(g->target_area, "ds-preview");
   g_signal_connect(G_OBJECT(g->target_area), "draw", G_CALLBACK(cluster_preview_draw), self);
 
   GtkWidget *box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 5);
@@ -1014,6 +1056,8 @@ void gui_init(dt_iop_module_t *self)
   self->widget = dt_gui_vbox(dt_ui_label_new(_("source clusters:")), g->source_area,
                              dt_ui_label_new(_("target clusters:")), g->target_area, box);
 
+  g_object_set_data(G_OBJECT(self->widget), "studio-source", g->acquire_source_button);
+  g_object_set_data(G_OBJECT(self->widget), "studio-target", g->acquire_target_button);
   g->clusters = dt_bauhaus_slider_from_params(self, "n");
   gtk_widget_set_tooltip_text(g->clusters, _("number of clusters to find in image. value change resets all clusters"));
 
@@ -1029,7 +1073,8 @@ void gui_init(dt_iop_module_t *self)
   /* add signal handler for preview pipe finished: process clusters if requested */
   DT_CONTROL_SIGNAL_HANDLE(DT_SIGNAL_DEVELOP_PREVIEW_PIPE_FINISHED, process_clusters);
 
-  FILE *f = g_fopen("/tmp/dt_colormapping_loaded", "rb");
+  FILE *f = dt_conf_get_bool("ui_last/develop_workspace") ? NULL
+                                                         : g_fopen("/tmp/dt_colormapping_loaded", "rb");
   if(f)
   {
     if(fread(&g->flowback, sizeof(g->flowback), 1, f) > 0) g->flowback_set = 1;

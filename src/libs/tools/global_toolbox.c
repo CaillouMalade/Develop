@@ -24,6 +24,7 @@
 #include "control/conf.h"
 #include "control/control.h"
 #include "dtgtk/button.h"
+#include "gui/studio_private.h"
 #include "dtgtk/culling.h"
 #include "dtgtk/thumbtable.h"
 #include "dtgtk/togglebutton.h"
@@ -433,7 +434,7 @@ static void _workspace_create_activated(void)
   gtk_entry_set_placeholder_text(GTK_ENTRY(entry), _("workspace name"));
 
   GtkWidget *copy_check =
-    gtk_check_button_new_with_label(_("copy settings from existing workspace"));
+    dt_studio_check_new(_("copy settings from existing workspace"));
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(copy_check), FALSE);
 
   GtkWidget *combo = gtk_combo_box_text_new();
@@ -557,8 +558,8 @@ static void _workspace_menu_show(GtkWidget *anchor)
     const char *key = !*canon ? "default" : canon;
 
     GtkWidget *row = group
-      ? gtk_radio_button_new_with_label_from_widget(GTK_RADIO_BUTTON(group), name)
-      : gtk_radio_button_new_with_label(NULL, name);
+      ? dt_studio_radio_new(group, name)
+      : dt_studio_radio_new(NULL, name);
     if(!group) group = row;
 
     if(!strcmp(key, current_key))
@@ -648,7 +649,7 @@ void gui_init(dt_lib_module_t *self)
   gtk_container_add(GTK_CONTAINER(d->over_popup), vbox);
 
 #define NEW_RADIO(widget, box, callback, label)                                               \
-  rb = gtk_radio_button_new_with_label_from_widget(GTK_RADIO_BUTTON(rb), _(label)); \
+  rb = dt_studio_radio_new(rb, _(label));                                           \
   dt_action_define(ac, NULL, label, rb, &dt_action_def_button);                     \
   g_signal_connect(G_OBJECT(rb), "clicked", G_CALLBACK(callback), self);            \
   gtk_box_pack_start(GTK_BOX(box), rb, TRUE, TRUE, 0);                              \
@@ -676,7 +677,7 @@ void gui_init(dt_lib_module_t *self)
   g_signal_connect(G_OBJECT(d->over_timeout), "value-changed", G_CALLBACK(_overlays_timeout_changed), self);
   gtk_box_pack_start(GTK_BOX(hbox), d->over_timeout, TRUE, TRUE, 0);
   gtk_box_pack_start(GTK_BOX(d->thumbnails_box), hbox, TRUE, TRUE, 0);
-  d->over_tt = gtk_check_button_new_with_label(_("show tooltip"));
+  d->over_tt = dt_studio_check_new(_("show tooltip"));
   g_signal_connect(G_OBJECT(d->over_tt), "toggled", G_CALLBACK(_overlays_toggle_button), self);
   gtk_widget_set_name(d->over_tt, "show-tooltip");
   gtk_box_pack_start(GTK_BOX(d->thumbnails_box), d->over_tt, TRUE, TRUE, 0);
@@ -702,7 +703,7 @@ void gui_init(dt_lib_module_t *self)
   g_signal_connect(G_OBJECT(d->over_culling_timeout), "value-changed", G_CALLBACK(_overlays_timeout_changed), self);
   gtk_box_pack_start(GTK_BOX(hbox), d->over_culling_timeout, TRUE, TRUE, 0);
   gtk_box_pack_start(GTK_BOX(d->culling_box), hbox, TRUE, TRUE, 0);
-  d->over_culling_tt = gtk_check_button_new_with_label(_("show tooltip"));
+  d->over_culling_tt = dt_studio_check_new(_("show tooltip"));
   g_signal_connect(G_OBJECT(d->over_culling_tt), "toggled", G_CALLBACK(_overlays_toggle_culling_button), self);
   gtk_widget_set_name(d->over_culling_tt, "show-tooltip");
   gtk_box_pack_start(GTK_BOX(d->culling_box), d->over_culling_tt, TRUE, TRUE, 0);
@@ -908,7 +909,7 @@ static void _set_mapping_mode_cursor(GtkWidget *widget)
     cairo_t *cr = cairo_create(surface);
 
     dtgtk_cairo_paint_flags_t flags = dt_dev_modulegroups_basics_module_toggle(darktable.develop, widget, FALSE);
-    dtgtk_cairo_paint_shortcut(cr, 0, 0, size, size, flags, GINT_TO_POINTER(TRUE));
+    dt_studio_glyph(NULL, cr, dtgtk_cairo_paint_shortcut, 0, 0, size, size, flags, NULL);
     // GTK4 migration: replace this GTK3 cairo-surface cursor with a
     // GdkTexture-backed cursor; application remains in dt_gui_cursor_apply().
     cursor = gdk_cursor_new_from_surface(display, surface, size/2, size/2);

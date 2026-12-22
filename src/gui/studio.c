@@ -3,14 +3,15 @@
 #include "gui/studio_private.h"
 #include "common/act_on.h"
 #include "common/collection.h"
-#include "common/file_location.h"
 #include "common/history.h"
 #include "common/image.h"
 #include "common/selection.h"
 #include "control/conf.h"
 #include "control/control.h"
 #include "control/jobs/control_jobs.h"
+#include "develop/blend.h"
 #include "develop/develop.h"
+#include "dtgtk/button.h"
 #include "develop/imageop.h"
 #include "develop/pixelpipe_hb.h"
 #include "dtgtk/expander.h"
@@ -50,6 +51,16 @@ gchar *dt_studio_title(const char *label)
   gchar *title = g_strconcat(initial, next, NULL);
   g_free(initial);
   return title;
+}
+
+gchar *dt_studio_value_title(const char *value)
+{
+  // capitalize plain lowercase values as Studio selectors show them, and
+  // leave names with their own casing, such as sRGB or $(FILE_NAME), alone
+  if(!value || !g_unichar_islower(g_utf8_get_char(value))) return NULL;
+  for(const gchar *c = value; *c && *c != ' '; c = g_utf8_next_char(c))
+    if(!g_unichar_islower(g_utf8_get_char(c))) return NULL;
+  return dt_studio_title(value);
 }
 
 static gboolean _destroy_popover(gpointer popover)
@@ -95,7 +106,20 @@ void dt_studio_focus(void)
   dt_studio_tools_commit(studio);
   GtkWidget *area = dt_ui_center(darktable.gui->ui);
   if(gtk_widget_get_mapped(area)) gtk_widget_grab_focus(area);
-  else gtk_widget_grab_focus(studio->root);
+  else gtk_window_set_focus(GTK_WINDOW(studio->window), NULL);
+}
+
+static void _focus_controls(dt_action_t *action)
+{
+  if(!dt_studio_active()) return;
+  GtkWidget *focus = gtk_window_get_focus(GTK_WINDOW(studio->window));
+  if(focus && gtk_widget_get_ancestor(focus, GTK_TYPE_POPOVER)) return;
+  if(focus && focus != dt_ui_center(darktable.gui->ui))
+    dt_studio_focus();
+  else if(gtk_widget_is_sensitive(studio->adjustment) && gtk_widget_get_mapped(studio->adjustment))
+    gtk_widget_grab_focus(studio->adjustment);
+  else
+    gtk_widget_child_focus(studio->toolbar, GTK_DIR_TAB_FORWARD);
 }
 
 void dt_studio_activate(const char *path)
@@ -183,17 +207,12 @@ static void _comparison_menu(GtkWidget *anchor)
   dt_studio_popover(anchor, menu);
 }
 
-static void _comparison_secondary(GtkGestureSingle *gesture, int n, double x, double y, gpointer data)
-{
-  _comparison_menu(dt_gui_get_widget(gesture));
-}
-
 static void _settings(GtkWidget *anchor)
 {
   GtkWidget *body = dt_gui_vbox();
   dt_gui_box_add(body, dt_studio_text_button(_("preferences and shortcuts..."), NULL, G_CALLBACK(_prefs), NULL));
-  dt_gui_box_add(body, dt_studio_text_button(_("show full workspace"),
-                 _("open the original panels and all tools"), G_CALLBACK(_power), NULL));
+  dt_gui_box_add(body, dt_studio_text_button(_("panel layout"),
+                 _("show docked panels and additional views"), G_CALLBACK(_power), NULL));
   dt_studio_popover(anchor, body);
 }
 
@@ -237,6 +256,19 @@ static void _show_tool(dt_iop_module_t *module)
   GtkWidget *box = GTK_WIDGET(dt_ui_get_container(darktable.gui->ui, DT_UI_CONTAINER_PANEL_RIGHT_CENTER));
   if(!s->drawer_tool) s->group = dt_dev_modulegroups_get(module->dev);
   _show_drawer(box, module->name());
+  // keep the shared mask host with its owner, including when its placement
+  // is changed while the drawer is open
+  dt_lib_module_t *host = module->dev->proxy.masks_flexi_host.module;
+  if(!s->mask_home && host && host->expander)
+  {
+    GtkWidget *home = gtk_widget_get_parent(host->expander);
+    if(GTK_IS_BOX(home) && home != s->drawer_content && home != box)
+    {
+      s->mask_home = home;
+      gtk_container_child_get(GTK_CONTAINER(home), host->expander, "position", &s->mask_slot, NULL);
+      dt_studio_reparent(host->expander, s->drawer_content, 0);
+    }
+  }
   s->drawer_tool = TRUE;
   s->tool_widget = module->expander;
   GtkWidget *header = dtgtk_expander_get_header_event_box(DTGTK_EXPANDER(module->expander));
@@ -257,9 +289,15 @@ static void _show_tool(dt_iop_module_t *module)
     const dt_iop_module_t *other = it->data;
     if(other->expander) gtk_widget_set_visible(other->expander, other == module);
   }
-  gchar *name = dt_studio_title(module->name());
+  // the tool's own section names are lowercase, as darkroom shows them;
+  // its names then take the capitals the Studio tabs give them
+  if(module->widget) dt_studio_sentence_case(module->widget);
+  g_object_set_data(G_OBJECT(module->expander), "studio-word-case", GINT_TO_POINTER(TRUE));
+  dt_studio_word_case(module->expander);
+  gtk_widget_queue_resize(module->expander);
+  gchar *name = dt_studio_tool_title(module->name());
   gchar *label = module->multi_priority
-    ? g_strdup_printf("%s  %s", name, module->multi_name) : dt_studio_title(_("image layer"));
+    ? g_strdup_printf("%s  %s", name, module->multi_name) : dt_studio_tool_title(N_("image layer"));
   gtk_label_set_text(GTK_LABEL(s->layer_name), label);
   gtk_label_set_text(GTK_LABEL(s->drawer_title), name);
   if(!module->multi_priority) dt_studio_tools_context(s, module->op);
@@ -278,6 +316,155 @@ static void _focus_tool(dt_iop_module_t *module)
   dt_iop_request_focus(module);
   _show_tool(module);
   s->group = group;
+}
+
+typedef struct dt_studio_tool_ref_t
+{
+  char *name;
+  dt_imgid_t image;
+  dt_iop_module_t *operation;
+  dt_lib_module_t *panel;
+} dt_studio_tool_ref_t;
+
+static void _free_tool(gpointer data)
+{
+  dt_studio_tool_ref_t *ref = data;
+  g_free(ref->name);
+  g_free(ref);
+}
+
+static gint _compare_tools(gconstpointer first, gconstpointer second)
+{
+  const dt_studio_tool_ref_t *left = *(dt_studio_tool_ref_t * const *)first;
+  const dt_studio_tool_ref_t *right = *(dt_studio_tool_ref_t * const *)second;
+  if(!!left->panel != !!right->panel) return left->panel ? -1 : 1;
+  return g_utf8_collate(left->name, right->name);
+}
+
+static gboolean _panel_available(dt_lib_module_t *panel)
+{
+  const dt_view_t *view = dt_view_manager_get_current_view(darktable.view_manager);
+  return panel && view && panel->widget && panel->expandable(panel)
+         && dt_lib_is_visible_in_view(panel, view) && panel->expander
+         && gtk_widget_get_parent(panel->expander)
+         && gtk_widget_is_ancestor(panel->widget, panel->expander);
+}
+
+static void _panel_drawer(dt_studio_t *s, dt_lib_module_t *panel)
+{
+  if(s->drawer_widget == panel->expander) return;
+  dt_studio_focus();
+  _show_drawer(panel->expander, _("panels"));
+  s->drawer_panel = panel;
+  dt_studio_mark(s->info_button, "ds-on", !strcmp(panel->plugin_name, "metadata_view"));
+  dt_studio_mark(s->history_button, "ds-on", !strcmp(panel->plugin_name, "history"));
+  s->panel_expanded = dt_lib_gui_get_expanded(panel);
+  dtgtk_expander_set_expanded(DTGTK_EXPANDER(panel->expander), TRUE);
+  if(panel->arrow)
+    dtgtk_button_set_paint(DTGTK_BUTTON(panel->arrow), dtgtk_cairo_paint_solid_arrow,
+                           CPF_DIRECTION_DOWN, NULL);
+  if(!s->panel_expanded && panel->expanded_state) panel->expanded_state(panel, TRUE);
+  dt_lib_gui_queue_update(panel);
+}
+
+static void _panel_tab(GtkButton *button, dt_studio_t *s)
+{
+  if(!dt_studio_can_edit()) return;
+  if(s->preview_id && GTK_WIDGET(button) != s->info_button && GTK_WIDGET(button) != s->history_button) return;
+  dt_lib_module_t *panel = dt_lib_get_module(GTK_WIDGET(button) == s->history_button ? "history" : "metadata_view");
+  if(panel && s->drawer_panel == panel) dt_studio_drawer_close();
+  else if(_panel_available(panel)) _panel_drawer(s, panel);
+}
+
+static void _choose_tool(GtkWidget *owner, int index, const char *label)
+{
+  dt_studio_t *s = studio;
+  GPtrArray *tools = g_object_get_data(G_OBJECT(owner), "develop-tools");
+  if(!tools || (guint)index >= tools->len || !dt_studio_active()) return;
+  const dt_studio_tool_ref_t *ref = g_ptr_array_index(tools, index);
+  if(g_strcmp0(ref->name, label) || ref->image != s->primary) return;
+  dt_lib_module_t *panel = ref->panel;
+  dt_iop_module_t *module = ref->operation;
+  if(panel)
+  {
+    if(!g_list_find(darktable.lib->plugins, panel) || !_panel_available(panel)) return;
+    if(!strcmp(panel->plugin_name, "export"))
+    {
+      if(s->drawer_widget != panel->widget) dt_studio_export();
+      return;
+    }
+    if(darktable.develop && panel == darktable.develop->proxy.masks_flexi_host.module)
+    {
+      if(!dt_studio_can_edit()) return;
+      dt_iop_module_t *target = dt_dev_gui_module();
+      if(!target || !target->blend_data || !((dt_iop_gui_blend_data_t *)target->blend_data)->masks_support)
+        target = dt_studio_layer_current(s);
+      if(!target) target = dt_studio_base_module("exposure");
+      if(!target) return;
+      if(!dt_studio_tool_active(target)) _focus_tool(target);
+      gtk_widget_hide(s->pages);
+      gtk_widget_show(s->drawer);
+      dt_iop_gui_blend_masks_panel_show();
+      return;
+    }
+    _panel_drawer(s, panel);
+  }
+  else if(dt_studio_can_edit() && g_list_find(darktable.develop->iop, module)
+          && !dt_iop_is_hidden(module))
+  {
+    _focus_tool(module);
+    if(dt_studio_tool_active(module))
+    {
+      gtk_widget_hide(s->pages);
+      gtk_widget_show(s->drawer);
+    }
+  }
+}
+
+void dt_studio_all_tools(GtkButton *button, dt_studio_t *s)
+{
+  if(!s->active) return;
+  GPtrArray *tools = g_ptr_array_new_with_free_func(_free_tool);
+  for(GList *it = darktable.lib->plugins; it; it = it->next)
+  {
+    dt_lib_module_t *panel = it->data;
+    if(!_panel_available(panel)) continue;
+    dt_studio_tool_ref_t *ref = g_new0(dt_studio_tool_ref_t, 1);
+    gchar *name = dt_studio_title(panel->name(panel));
+    gchar *prefix = dt_studio_title(_("panel"));
+    ref->name = g_strdup_printf("%s  /  %s", prefix, name);
+    g_free(name);
+    g_free(prefix);
+    ref->panel = panel;
+    ref->image = s->primary;
+    g_ptr_array_add(tools, ref);
+  }
+  // Resolve instances individually, including older operations in saved edits.
+  // Never keep a live reference to a processing instance through a photo switch.
+  if(dt_studio_can_edit())
+    for(GList *it = darktable.develop->iop; it; it = it->next)
+    {
+      dt_iop_module_t *module = it->data;
+      if(!module->expander || dt_iop_is_hidden(module)) continue;
+      dt_studio_tool_ref_t *ref = g_new0(dt_studio_tool_ref_t, 1);
+      ref->name = dt_studio_tool_title(module->name());
+      if(module->multi_priority || module->multi_name_hand_edited)
+      {
+        gchar *name = g_strdup_printf("%s  /  %s", ref->name, module->multi_name);
+        g_free(ref->name);
+        ref->name = name;
+      }
+      ref->image = s->primary;
+      ref->operation = module;
+      g_ptr_array_add(tools, ref);
+    }
+  g_ptr_array_sort(tools, _compare_tools);
+  const char **labels = g_new(const char *, tools->len);
+  for(guint i = 0; i < tools->len; i++)
+    labels[i] = ((dt_studio_tool_ref_t *)g_ptr_array_index(tools, i))->name;
+  g_object_set_data_full(G_OBJECT(button), "develop-tools", tools, (GDestroyNotify)g_ptr_array_unref);
+  dt_studio_choices(GTK_WIDGET(button), _("all tools"), labels, NULL, tools->len, -1, NULL, _choose_tool);
+  g_free(labels);
 }
 
 void dt_studio_open_tool(const char *op)
@@ -447,6 +634,16 @@ static GtkWidget *_button(dt_studio_t *s, const dt_studio_icon_t icon,
   return button;
 }
 
+// toolbar help reads like a command name, title-cased at display time
+static GtkWidget *_command(dt_studio_t *s, const dt_studio_icon_t icon,
+                           const char *label, const char *tip, int size)
+{
+  gchar *title = dt_studio_tool_title(tip);
+  GtkWidget *button = _button(s, icon, label, title, size);
+  g_free(title);
+  return button;
+}
+
 static GtkWidget *_divider(void)
 {
   GtkWidget *bar = gtk_separator_new(GTK_ORIENTATION_VERTICAL);
@@ -481,6 +678,7 @@ static void _cursor_options(GtkButton *widget, gpointer data)
   GtkWidget *box = dt_gui_vbox();
   switch(GPOINTER_TO_INT(data))
   {
+    case DS_HAND:
     case DS_SELECT:
       _choice(box, DS_SELECT, _("select"));
       _choice(box, DS_HAND, _("pan"));
@@ -490,6 +688,7 @@ static void _cursor_options(GtkButton *widget, gpointer data)
       _choice(box, DS_ZOOM_OUT, _("fit to viewer"));
       _choice(box, DS_ZOOM_IN, _("100%"));
       break;
+    case DS_TILT:
     case DS_CROP:
       _choice(box, DS_CROP, _("crop"));
       _choice(box, DS_TILT, _("rotation and keystone"));
@@ -499,55 +698,247 @@ static void _cursor_options(GtkButton *widget, gpointer data)
       _choice(box, DS_HEAL, _("heal"));
       _choice(box, DS_ALL, _("clone"));
       break;
+    case DS_GRADIENT:
+    case DS_ELLIPSE:
+    case DS_OBJECT:
     case DS_BRUSH:
       _choice(box, DS_PLUS, _("new adjustment layer"));
       _choice(box, DS_BRUSH, _("brush"));
       _choice(box, DS_GRADIENT, _("linear gradient"));
       _choice(box, DS_ELLIPSE, _("radial mask"));
+      if(studio->actions[DS_OBJECT]) _choice(box, DS_OBJECT, _("AI object mask"));
       break;
   }
   dt_studio_popover(GTK_WIDGET(widget), box);
 }
 
-static void _cursor_secondary(GtkGestureSingle *gesture, int n, double x, double y, gpointer data)
+static void _export_choice(GtkButton *button, gpointer data)
 {
-  _cursor_options(GTK_BUTTON(dt_gui_get_widget(gesture)), data);
+  _dismiss(button);
+  dt_lib_module_t *module = dt_lib_get_module("export");
+  if(!dt_studio_can_edit() || !module || !GTK_IS_STACK(module->widget)) return;
+  if(studio->drawer_widget != module->widget) dt_studio_export();
+  if(studio->drawer_widget != module->widget) return;
+  GtkWidget *show = g_object_get_data(G_OBJECT(module->widget),
+                                      data ? "studio-output-full" : "studio-output-back");
+  if(show) gtk_button_clicked(GTK_BUTTON(show));
+}
+
+static void _clipboard_choice(GtkButton *button, gpointer data)
+{
+  const int command = GPOINTER_TO_INT(data);
+  _dismiss(button);
+  if(command < 2) dt_studio_copy(command == 0);
+  else dt_studio_apply(command == 3);
+}
+
+static void _toolbar_options(GtkButton *button, gpointer data)
+{
+  dt_studio_t *s = studio;
+  if(!dt_studio_can_edit()) return;
+  const dt_studio_icon_t icon = GPOINTER_TO_INT(data);
+  if(icon >= DS_SELECT && icon <= DS_OBJECT)
+  {
+    _cursor_options(button, data);
+    return;
+  }
+  if(icon == DS_BEFORE)
+  {
+    _comparison_menu(GTK_WIDGET(button));
+    return;
+  }
+
+  GtkWidget *menu = dt_gui_vbox();
+  if(icon == DS_EXPORT)
+  {
+    dt_gui_box_add(menu,
+        dt_studio_text_button(_("export recipes"), NULL, G_CALLBACK(_export_choice), NULL),
+        dt_studio_text_button(_("all export settings..."), NULL, G_CALLBACK(_export_choice), s));
+  }
+  else if(icon == DS_COPY)
+  {
+    const char *labels[] = { N_("choose adjustments to copy..."), N_("copy all adjustments"),
+                             N_("apply copied adjustments"), N_("choose adjustments to apply...") };
+    for(int i = 0; i < G_N_ELEMENTS(labels); i++)
+    {
+      GtkWidget *item = dt_studio_text_button(_(labels[i]), NULL, G_CALLBACK(_clipboard_choice),
+                                               GINT_TO_POINTER(i));
+      gtk_widget_set_sensitive(item, gtk_widget_is_sensitive(s->actions[i < 2 ? DS_COPY : DS_APPLY]));
+      dt_gui_box_add(menu, item);
+    }
+  }
+  else
+  {
+    if(icon == DS_RESET)
+      dt_gui_box_add(menu, dt_studio_text_button(_("reset visible adjustments"), NULL, G_CALLBACK(_restore), NULL));
+    dt_studio_tools_commands(s, menu, icon == DS_AUTO);
+  }
+  dt_studio_popover(GTK_WIDGET(button), menu);
+}
+
+static void _options_secondary(GtkGestureSingle *gesture, int n, double x, double y, gpointer data)
+{
+  _toolbar_options(GTK_BUTTON(dt_gui_get_widget(gesture)), data);
+}
+
+static gboolean _options_key(GtkEventControllerKey *controller, guint key, guint code,
+                             GdkModifierType state, gpointer data)
+{
+  const guint mods = state & gtk_accelerator_get_default_mod_mask();
+  if(!((key == GDK_KEY_Menu && mods == 0) || (key == GDK_KEY_F10 && mods == GDK_SHIFT_MASK)
+       || (key == GDK_KEY_Down && mods == GDK_MOD1_MASK)))
+    return FALSE;
+  _toolbar_options(GTK_BUTTON(dt_gui_get_widget(controller)), data);
+  return TRUE;
+}
+
+static void _options_bind(GtkWidget *button, const dt_studio_icon_t icon)
+{
+  dt_gui_connect_click_secondary(button, _options_secondary, NULL, GINT_TO_POINTER(icon));
+  dt_gui_connect_key(button, _options_key, GINT_TO_POINTER(icon));
+}
+
+// the reference puts a menu arrow beside the symbol of these commands. It
+// overlays the command, so the caption stays centered under its symbol
+static GtkWidget *_split_action(dt_studio_t *s, GtkWidget *body, const dt_studio_icon_t icon)
+{
+  GtkWidget *button = icon == DS_AUTO ? s->auto_adjust : s->actions[icon];
+  _options_bind(button, icon);
+  if(icon == DS_COPY) _options_bind(s->actions[DS_APPLY], icon);
+  g_autofree gchar *name = gtk_widget_get_tooltip_text(button);
+  g_autofree gchar *tip = g_strdup_printf(_("%s - options"), name ? name : "");
+  GtkWidget *arrow = dt_studio_button(DS_DOWN, 11, NULL, tip, G_CALLBACK(_toolbar_options),
+                                      GINT_TO_POINTER(icon));
+  dt_gui_add_class(arrow, "ds-chevron");
+  gtk_widget_set_valign(arrow, GTK_ALIGN_START);
+  if(icon == DS_COPY)
+  {
+    gtk_widget_set_halign(arrow, GTK_ALIGN_END);
+    dt_gui_add_class(arrow, "ds-end");
+  }
+  else
+  {
+    // centered, then pushed right of the symbol by its start margin
+    gtk_widget_set_halign(arrow, GTK_ALIGN_CENTER);
+    dt_gui_add_class(button, "ds-split");
+    if(icon == DS_AUTO) dt_gui_add_class(arrow, "ds-far");
+    g_object_bind_property(button, "sensitive", arrow, "sensitive", G_BINDING_SYNC_CREATE);
+  }
+  s->options[icon] = arrow;
+  GtkWidget *overlay = gtk_overlay_new();
+  gtk_container_add(GTK_CONTAINER(overlay), body);
+  gtk_overlay_add_overlay(GTK_OVERLAY(overlay), arrow);
+  return overlay;
+}
+
+static void _toolbar_caption(GtkWidget *button, const gboolean compact)
+{
+  GtkWidget *body = gtk_bin_get_child(GTK_BIN(button));
+  if(dt_gui_container_num_children(GTK_CONTAINER(body)) < 2) return;
+  GtkWidget *caption = dt_gui_container_nth_child(GTK_CONTAINER(body), 1);
+  // the full caption must not prevent the window from shrinking into compact mode
+  gtk_label_set_ellipsize(GTK_LABEL(caption), PANGO_ELLIPSIZE_END);
+  gtk_widget_set_visible(caption, !compact);
 }
 
 static void _resize_toolbar(GtkWidget *bar, const GtkAllocation *allocation, dt_studio_t *s)
 {
-  const gboolean compact = allocation->width < DT_PIXEL_APPLY_DPI(1140);
+  dt_studio_mark(bar, "ds-roomy", allocation->width >= DT_PIXEL_APPLY_DPI(1500));
+  const gboolean compact = allocation->width < DT_PIXEL_APPLY_DPI(1400);
   if(s->compact == compact) return;
   s->compact = compact;
   dt_studio_mark(bar, "ds-compact", compact);
   gtk_widget_set_visible(s->compact_tools, !compact);
+  gtk_widget_set_visible(s->copy_label, !compact);
+  gtk_widget_set_visible(s->undo_label, !compact);
+  gtk_widget_set_visible(s->heading, !compact);
+  _toolbar_caption(s->share, compact);
+  _toolbar_caption(s->auto_adjust, compact);
   for(int i = 0; i < DS_NONE; i++)
   {
     if(s->options[i]) gtk_widget_set_visible(s->options[i], !compact);
-    if(!s->actions[i] || !gtk_widget_is_ancestor(s->actions[i], bar)) continue;
-    GtkWidget *body = gtk_bin_get_child(GTK_BIN(s->actions[i]));
-    if(dt_gui_container_num_children(GTK_CONTAINER(body)) > 1)
-      gtk_widget_set_visible(dt_gui_container_nth_child(GTK_CONTAINER(body), 1), !compact);
+    if(s->actions[i] && gtk_widget_is_ancestor(s->actions[i], bar))
+      _toolbar_caption(s->actions[i], compact);
   }
+}
+
+static void _prepare_share(GtkButton *button, dt_studio_t *s)
+{
+  GtkWidget *popup = gtk_widget_get_ancestor(GTK_WIDGET(button), GTK_TYPE_POPOVER);
+  if(popup) gtk_popover_popdown(GTK_POPOVER(popup));
+  if(dt_studio_can_edit()) dt_studio_export();
+}
+
+static void _share(GtkButton *button, dt_studio_t *s)
+{
+  if(!dt_studio_can_edit()) return;
+  GtkWidget *message = dt_studio_label(_("online sharing is unavailable. Export copies to a local folder to share them yourself."),
+                                        "ds-muted", 0.f);
+  gtk_label_set_max_width_chars(GTK_LABEL(message), 32);
+  gtk_label_set_line_wrap(GTK_LABEL(message), TRUE);
+  GtkWidget *open = dt_studio_text_button(_("review export options"), NULL, G_CALLBACK(_prepare_share), s);
+  dt_studio_popover(GTK_WIDGET(button), dt_gui_vbox(message, open));
+}
+
+static void _auto_adjust(GtkButton *button, dt_studio_t *s)
+{
+  if(!dt_studio_can_edit()) return;
+  dt_studio_focus();
+  GtkWidget *auto_levels = dt_studio_control(dt_studio_base_module("developlevels"), "auto levels");
+  if(GTK_IS_BUTTON(auto_levels) && gtk_widget_is_sensitive(auto_levels))
+    gtk_button_clicked(GTK_BUTTON(auto_levels));
+  dt_studio_refresh();
+}
+
+static GtkWidget *_paired(GtkWidget *a, GtkWidget *b, GtkWidget **caption, const char *name)
+{
+  *caption = dt_studio_label(name, "ds-caption", .5f);
+  gtk_label_set_ellipsize(GTK_LABEL(*caption), PANGO_ELLIPSIZE_END);
+  GtkWidget *pair = dt_gui_vbox(dt_gui_hbox(a, b), *caption);
+  gtk_widget_set_valign(pair, GTK_ALIGN_CENTER);
+  dt_gui_add_class(pair, "ds-paired");
+  return pair;
+}
+
+static void _balance_sides(GtkWidget *left, GtkWidget *right)
+{
+  GtkSizeGroup *width = gtk_size_group_new(GTK_SIZE_GROUP_HORIZONTAL);
+  gtk_size_group_add_widget(width, left);
+  gtk_size_group_add_widget(width, right);
+  g_object_unref(width);
 }
 
 static GtkWidget *_toolbar(dt_studio_t *s)
 {
+  gchar *share = dt_studio_title(_("share online"));
+  s->share = dt_studio_button(DS_SHARE, 25, share, share, G_CALLBACK(_share), s);
+  g_free(share);
+  gchar *adjust = dt_studio_tool_title(N_("auto adjust"));
+  s->auto_adjust = dt_studio_button(DS_AUTO, 25, adjust, adjust, G_CALLBACK(_auto_adjust), s);
+  g_free(adjust);
+  dt_gui_add_class(s->share, "ds-wide-caption");
+  dt_gui_add_class(s->auto_adjust, "ds-wide-caption");
+  gchar *undo = dt_studio_title(_("undo/Redo"));
+  gchar *copy = dt_studio_title(_("copy/Apply"));
   GtkWidget *left = dt_gui_hbox(
-    _button(s, DS_IMPORT, _("import"), _("copy images to a folder and add them to the library"), 21),
-    _button(s, DS_EXPORT, _("export"), _("review recipes, destination and output options"), 21),
-    _button(s, DS_CULL, _("cull"), _("group similar images and review your picks"), 21), _divider(),
-    _button(s, DS_RESET, _("reset"), _("reset adjustments"), 20),
-    _button(s, DS_UNDO, _("undo"), _("undo the last adjustment"), 20),
-    _button(s, DS_REDO, _("redo"), _("redo an adjustment"), 20));
+    _command(s, DS_IMPORT, _("import"), N_("import images"), 25),
+    _split_action(s, _command(s, DS_EXPORT, _("export"), N_("export images"), 25), DS_EXPORT),
+    _command(s, DS_CULL, _("cull"), N_("cull images"), 25),
+    s->share, _divider(),
+    _split_action(s, _command(s, DS_RESET, _("reset"), N_("reset adjustments"), 25), DS_RESET),
+    _paired(_command(s, DS_UNDO, NULL, N_("undo"), 25),
+            _command(s, DS_REDO, NULL, N_("redo"), 25), &s->undo_label, undo),
+    _split_action(s, s->auto_adjust, DS_AUTO));
   GtkWidget *right = dt_gui_hbox(
-    _button(s, DS_BEFORE, _("before"), _("compare the original with the current edit"), 21),
-    _button(s, DS_GUIDES, _("grid"), _("toggle composition guides"), 20),
-    _button(s, DS_WARNING, _("warning"), _("toggle the exposure warning"), 20), _divider(),
-    _button(s, DS_COPY, _("copy"), _("choose adjustments to copy from the primary image"), 20),
-    _button(s, DS_APPLY, _("apply"), _("apply copied adjustments to the selection"), 20), _divider(),
-    _button(s, DS_SETTINGS, _("settings"), _("workspace, preferences and shortcuts"), 20));
-  dt_gui_connect_click_secondary(s->actions[DS_BEFORE], _comparison_secondary, NULL, s);
+    _split_action(s, _command(s, DS_BEFORE, _("before"), N_("before/after"), 25), DS_BEFORE),
+    _command(s, DS_GUIDES, _("grid"), N_("grid"), 25),
+    _command(s, DS_WARNING, _("exp. Warning"), N_("exposure warning"), 25), _divider(),
+    _split_action(s, _paired(_command(s, DS_COPY, NULL, N_("copy adjustments"), 25),
+                             _command(s, DS_APPLY, NULL, N_("apply adjustments"), 25),
+                             &s->copy_label, copy), DS_COPY),
+    _divider(), _command(s, DS_SETTINGS, _("settings"), N_("settings"), 25));
+  g_free(undo);
+  g_free(copy);
   GtkWidget *tools = dt_gui_hbox();
   const char *tips[] = { N_("select"), N_("pan the image"), N_("toggle fit and actual size"),
                          N_("crop"), N_("rotate and correct perspective"), N_("heal and clone"),
@@ -561,41 +952,57 @@ static GtkWidget *_toolbar(dt_studio_t *s)
     const dt_studio_icon_t icon = DS_SELECT + j;
     if(icon == DS_OBJECT && !dt_action_locate(NULL, (gchar *[]){ "lib", "cursors", "AI object", NULL }, FALSE))
       continue;
-    dt_gui_box_add(tools, _button(s, icon, NULL, _(tips[j]), 21));
-    if(icon == DS_SELECT || icon == DS_LOUPE || icon == DS_CROP || icon == DS_HEAL || icon == DS_BRUSH)
-    {
-      GtkWidget *arrow = dt_studio_button(DS_DOWN, 11, NULL, _("tool options"),
-                                          G_CALLBACK(_cursor_options), GINT_TO_POINTER(icon));
-      dt_gui_add_class(arrow, "ds-chevron");
-      s->options[icon] = arrow;
-      dt_gui_connect_click_secondary(s->actions[icon], _cursor_secondary, NULL, GINT_TO_POINTER(icon));
-      dt_gui_box_add(tools, arrow);
-    }
+    GtkWidget *button = _button(s, icon, NULL, _(tips[j]), 24);
+    gtk_widget_set_hexpand(button, TRUE);
+    dt_gui_box_add(tools, button);
+    // the reference gives every cursor tool its menu arrow
+    g_autofree gchar *tip = g_strdup_printf(_("%s - options"), _(tips[j]));
+    GtkWidget *arrow = dt_studio_button(DS_DOWN, 11, NULL, tip,
+                                        G_CALLBACK(_toolbar_options), GINT_TO_POINTER(icon));
+    dt_gui_add_class(arrow, "ds-chevron");
+    s->options[icon] = arrow;
+    _options_bind(button, icon);
+    dt_gui_box_add(tools, arrow);
   }
   gtk_widget_set_name(tools, "studio-cursors");
   dt_studio_mark(s->actions[DS_SELECT], "ds-on", TRUE);
-  gchar *title = dt_studio_title(_("cursor tools"));
+  gchar *title = dt_studio_tool_title(N_("cursor tools"));
   GtkWidget *caption = dt_studio_label(title, "ds-caption", .5);
   g_free(title);
   s->compact_tools = caption;
   s->cursor = dt_gui_vbox(tools, caption);
+  dt_gui_add_class(s->cursor, "ds-cursor-group");
+  gtk_widget_set_hexpand(s->cursor, FALSE);
   gtk_widget_set_valign(s->cursor, GTK_ALIGN_CENTER);
   gtk_widget_set_halign(s->cursor, GTK_ALIGN_CENTER);
   gtk_widget_set_halign(left, GTK_ALIGN_START);
   gtk_widget_set_halign(right, GTK_ALIGN_END);
   gtk_widget_set_hexpand(left, TRUE);
   gtk_widget_set_hexpand(right, TRUE);
-  GtkWidget *bar = dt_gui_hbox(left, s->cursor, right);
+  // balance the columns without widening the group of right-aligned buttons
+  GtkWidget *end = dt_gui_hbox(right);
+  _balance_sides(left, end);
+  const char *label = dt_conf_get_string_const("workspace/label");
+  g_autofree gchar *name = label && *label ? g_strdup_printf("%s - Develop", label)
+                                         : dt_studio_tool_title(N_("develop"));
+  GtkWidget *title_label = dt_studio_label(name, "ds-workspace-title", .5f);
+  gtk_label_set_ellipsize(GTK_LABEL(title_label), PANGO_ELLIPSIZE_MIDDLE);
+  gtk_widget_set_hexpand(title_label, TRUE);
+  s->heading = dt_gui_hbox(title_label);
+  dt_gui_add_class(s->heading, "ds-catalog");
+  GtkWidget *bar = dt_gui_vbox(s->heading, dt_gui_hbox(left, s->cursor, end));
   gtk_widget_set_name(bar, "studio-toolbar");
   g_signal_connect(bar, "size-allocate", G_CALLBACK(_resize_toolbar), s);
   return bar;
 }
 
-static void _set_zoom(GtkRange *range, dt_studio_t *s)
+static void _set_zoom(GtkWidget *range, dt_studio_t *s)
 {
   if(s->updating || !s->ready) return;
-  const float scale = exp2f(gtk_range_get_value(range)) / darktable.gui->ppd;
-  dt_dev_zoom_move(&darktable.develop->full, DT_ZOOM_FREE, scale, 0, -1., -1., FALSE);
+  const double stops = dt_studio_range_get(range);
+  const gboolean fit = s->fit_image == s->primary && stops == s->fit_stops;
+  dt_dev_zoom_move(&darktable.develop->full, fit ? DT_ZOOM_FIT : DT_ZOOM_FREE,
+                   exp2f(stops) / darktable.gui->ppd, 0, -1., -1., FALSE);
 }
 
 static void _zoom(GtkButton *widget, dt_studio_t *s)
@@ -632,18 +1039,55 @@ static void _show_locals(GtkButton *widget, dt_studio_t *s)
   dt_studio_popover(GTK_WIDGET(widget), body);
 }
 
+static void _fit_space(dt_studio_t *s)
+{
+  const gboolean fit = !s->was_culling && !s->grid && !s->no_browser && !s->no_tools
+                       && dt_view_get_current() == DT_VIEW_DARKROOM && darktable.develop->full.zoom == DT_ZOOM_FIT;
+  // Only use spare space. Resizing the viewport during a pan would change
+  // the mapping between image coordinates and the pointer.
+  const int height = gtk_widget_get_allocated_height(s->viewer) - DT_PIXEL_APPLY_DPI(56);
+  const int width = gtk_widget_get_allocated_width(s->viewer);
+  const double room = fit ? CLAMP((height - DT_PIXEL_APPLY_DPI(640)) / (double)DT_PIXEL_APPLY_DPI(215), 0., 1.) : 0.;
+  const int top = lround(room * DT_PIXEL_APPLY_DPI(70));
+  const int bottom = lround(room * DT_PIXEL_APPLY_DPI(59));
+  const int side = lround(room * CLAMP((width - DT_PIXEL_APPLY_DPI(965)) * .32, 0., DT_PIXEL_APPLY_DPI(101)));
+  const int separator = MIN(side, (int)lround(DT_PIXEL_APPLY_DPI(1)));
+  gtk_widget_set_margin_top(s->frame, top);
+  gtk_widget_set_margin_start(s->frame, side + separator);
+  gtk_widget_set_margin_end(s->frame, side - separator);
+  gtk_widget_set_margin_start(s->footer, side + separator);
+  gtk_widget_set_margin_end(s->footer, side - separator);
+  // tuck the metadata against the fitted image without changing its projection
+  dt_studio_mark(s->footer, "ds-fit-info", fit && top > 0
+                  && darktable.develop->full.border_size >= DT_PIXEL_APPLY_DPI(10));
+  gtk_widget_set_margin_bottom(s->footer, bottom);
+}
+
+static void _viewer_size(GtkWidget *widget, const GtkAllocation *allocation, dt_studio_t *s)
+{
+  // changing child margins during allocation can leave fit one layout behind
+  if(s->viewer_width == allocation->width && s->viewer_height == allocation->height) return;
+  s->viewer_width = allocation->width;
+  s->viewer_height = allocation->height;
+  dt_studio_refresh();
+}
+
 static void _resize_main(GtkWidget *box, const GtkAllocation *allocation, dt_studio_t *s)
 {
+  dt_studio_mark(s->root, "ds-low-density",
+                 gtk_widget_get_scale_factor(box) * DT_PIXEL_APPLY_DPI(100) < 150);
   const gboolean narrow = allocation->width < DT_PIXEL_APPLY_DPI(490);
-  if(narrow == s->narrow) return;
+  const gboolean short_view = allocation->height < DT_PIXEL_APPLY_DPI(700);
+  if(narrow == s->narrow && short_view == s->short_view) return;
   s->narrow = narrow;
-  // reparent the browser after allocation and preserve the current keyboard focus
+  s->short_view = short_view;
   dt_studio_refresh();
 }
 
 static void _resize_viewer(GtkWidget *bar, const GtkAllocation *allocation, dt_studio_t *s)
 {
-  const int width = allocation->width < DT_PIXEL_APPLY_DPI(440) ? 42 : 105;
+  dt_studio_mark(bar, "ds-roomy", allocation->width >= DT_PIXEL_APPLY_DPI(510));
+  const int width = allocation->width < DT_PIXEL_APPLY_DPI(440) ? 42 : 120;
   gtk_widget_set_size_request(s->magnify, DT_PIXEL_APPLY_DPI(width), -1);
   gtk_widget_set_visible(s->magnify, allocation->width >= DT_PIXEL_APPLY_DPI(375));
   gtk_widget_set_visible(s->format, allocation->width >= DT_PIXEL_APPLY_DPI(295));
@@ -651,25 +1095,29 @@ static void _resize_viewer(GtkWidget *bar, const GtkAllocation *allocation, dt_s
 
 static GtkWidget *_viewer_bar(dt_studio_t *s)
 {
-  s->magnify = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, -4., 4., .02);
-  gtk_scale_set_draw_value(GTK_SCALE(s->magnify), FALSE);
+  s->magnify = dt_studio_range_new(-4., 4., .02, 0., _("zoom (stops)"));
+  gtk_widget_set_name(s->magnify, "studio-viewer-scale");
   gtk_widget_set_no_show_all(s->magnify, TRUE);
-  gtk_widget_set_can_focus(s->magnify, FALSE);
   g_signal_connect(s->magnify, "value-changed", G_CALLBACK(_set_zoom), s);
   s->zoom = dt_studio_text_button(_("fit"), _("toggle fit and 100%"), G_CALLBACK(_zoom), s);
   gtk_widget_set_name(s->zoom, "studio-zoom");
+  gtk_label_set_xalign(GTK_LABEL(gtk_bin_get_child(GTK_BIN(s->zoom))), 1.f);
   s->adjustment = gtk_button_new();
+  gtk_widget_set_hexpand(s->adjustment, FALSE);
   gtk_widget_set_focus_on_click(s->adjustment, FALSE);
   dt_gui_add_class(s->adjustment, "ds-text");
-  gchar *layer = dt_studio_title(_("image layer"));
-  s->layer_name = dt_studio_label(layer, "ds-layer-name", 0.);
+  gchar *layer = dt_studio_tool_title(N_("image layer"));
+  s->layer_name = dt_studio_label(layer, "ds-layer-name", .5f);
   g_free(layer);
-  gtk_label_set_max_width_chars(GTK_LABEL(s->layer_name), 16);
+  gtk_widget_set_hexpand(s->layer_name, TRUE);
   gtk_label_set_ellipsize(GTK_LABEL(s->layer_name), PANGO_ELLIPSIZE_END);
-  GtkWidget *row = dt_gui_hbox(s->layer_name, dt_studio_icon(DS_DOWN, 11));
+  GtkWidget *row = dt_gui_hbox(s->layer_name, dt_studio_icon(DS_CHOICE, 12));
   gtk_container_add(GTK_CONTAINER(s->adjustment), row);
   gtk_widget_set_name(s->adjustment, "studio-layer");
+  g_object_bind_property(s->layer_name, "label", gtk_widget_get_accessible(s->adjustment),
+                         "accessible-name", G_BINDING_SYNC_CREATE);
   gtk_widget_set_tooltip_text(s->adjustment, _("choose the image or an adjustment instance"));
+  GtkWidget *add = _button(s, DS_PLUS, NULL, _("new adjustment layer\nright-click for a filled layer"), 18);
   g_signal_connect(s->adjustment, "clicked", G_CALLBACK(_show_locals), s);
   s->status = dt_studio_label("", "ds-status", .5);
   gtk_label_set_ellipsize(GTK_LABEL(s->status), PANGO_ELLIPSIZE_END);
@@ -678,15 +1126,75 @@ static GtkWidget *_viewer_bar(dt_studio_t *s)
     _button(s, DS_GRID, NULL, _("show browser grid"), 17),
     _button(s, DS_BROWSER, NULL, _("show or hide the browser"), 17),
     _button(s, DS_STRIP, NULL, _("move the browser between the right side and the bottom"), 17),
-    s->adjustment, _button(s, DS_PLUS, NULL, _("new adjustment layer\nright-click for a filled layer"), 16), s->status,
+    s->adjustment, dt_studio_layer_add_button(add), s->status,
     _button(s, DS_MOVE, NULL, _("comparison options"), 16),
-    s->zoom, _button(s, DS_ZOOM_OUT, NULL, _("zoom out"), 15), s->magnify,
-    _button(s, DS_ZOOM_IN, NULL, _("zoom in"), 15));
-  dt_gui_connect_click_secondary(s->actions[DS_PLUS], dt_studio_layer_options, NULL, s);
+    s->zoom, _button(s, DS_ZOOM_OUT, NULL, _("zoom out"), 17), s->magnify,
+    _button(s, DS_ZOOM_IN, NULL, _("zoom in"), 17));
   dt_gui_connect_click_secondary(s->actions[DS_STRIP], dt_studio_browser_options, NULL, s);
   gtk_widget_set_name(bar, "studio-viewer-bar");
   g_signal_connect(bar, "size-allocate", G_CALLBACK(_resize_viewer), s);
   return bar;
+}
+
+void dt_studio_image_information(GtkWidget *item)
+{
+  dt_studio_t *s = studio;
+  GtkWidget *popup = item ? gtk_widget_get_ancestor(item, GTK_TYPE_POPOVER) : NULL;
+  if(popup) gtk_popover_popdown(GTK_POPOVER(popup));
+  if(s && gtk_widget_is_sensitive(s->info_button)) gtk_button_clicked(GTK_BUTTON(s->info_button));
+}
+
+static void _information_action(dt_action_t *action)
+{
+  if(dt_studio_active()) dt_studio_image_information(NULL);
+}
+
+static void _footer_popup(GtkWidget *anchor, const double x, const double y, dt_studio_t *s)
+{
+  GtkWidget *item = dt_studio_text_button(_("show image information"), NULL,
+                                          G_CALLBACK(dt_studio_image_information), NULL);
+  gtk_widget_set_name(item, "studio-footer-info");
+  gtk_widget_set_sensitive(item, gtk_widget_is_sensitive(s->info_button));
+  g_autofree gchar *keys = dt_shortcut_action_keys(s->information, DT_VIEW_ALL, ", ");
+  if(keys)
+  {
+    // the accelerator sits beside the label, as native menus show it
+    GtkWidget *label = gtk_bin_get_child(GTK_BIN(item));
+    g_object_ref(label);
+    gtk_container_remove(GTK_CONTAINER(item), label);
+    gtk_widget_set_hexpand(label, TRUE);
+    GtkWidget *accel = dt_studio_label(keys, "ds-accelerator", 1.f);
+    gtk_container_add(GTK_CONTAINER(item), dt_gui_hbox(label, accel));
+    g_object_unref(label);
+    g_autofree gchar *name = dt_studio_title(_("show image information"));
+    atk_object_set_name(gtk_widget_get_accessible(item), name);
+  }
+  GtkWidget *popover = dt_studio_popover(anchor, dt_gui_vbox(item));
+  gtk_popover_set_position(GTK_POPOVER(popover), GTK_POS_TOP);
+  GdkRectangle rect = { x, y, 1, 1 };
+  gtk_popover_set_pointing_to(GTK_POPOVER(popover), &rect);
+  gtk_widget_grab_focus(item);
+}
+
+static void _footer_menu(GtkGestureSingle *gesture, int n, double x, double y, dt_studio_t *s)
+{
+  if(n != 1 || !s->ready) return;
+  _footer_popup(dt_gui_get_widget(gesture), x, y, s);
+}
+
+static gboolean _footer_key(GtkEventControllerKey *controller, guint key, guint code,
+                            GdkModifierType state, dt_studio_t *s)
+{
+  const guint mods = state & gtk_accelerator_get_default_mod_mask();
+  if(!s->ready
+     || !((key == GDK_KEY_Menu && mods == 0) || (key == GDK_KEY_F10 && mods == GDK_SHIFT_MASK)
+          || (key == GDK_KEY_Down && mods == GDK_MOD1_MASK)))
+    return FALSE;
+  // the keyboard has no pointer position: the menu points at the bar's center
+  GtkWidget *anchor = dt_gui_get_widget(controller);
+  _footer_popup(anchor, gtk_widget_get_allocated_width(anchor) / 2.,
+                gtk_widget_get_allocated_height(anchor) / 2., s);
+  return TRUE;
 }
 
 static GtkWidget *_footer(dt_studio_t *s)
@@ -700,8 +1208,27 @@ static GtkWidget *_footer(dt_studio_t *s)
   gtk_label_set_ellipsize(GTK_LABEL(s->format), PANGO_ELLIPSIZE_END);
   gtk_label_set_ellipsize(GTK_LABEL(s->filename), PANGO_ELLIPSIZE_MIDDLE);
   gtk_label_set_max_width_chars(GTK_LABEL(s->filename), 35);
+  _balance_sides(s->format, s->rating);
+  // the reference has no image information button in this bar: its
+  // secondary menu and a global shortcut carry the action instead, and the
+  // camera tab stays the visible route
   GtkWidget *bar = dt_gui_hbox(s->format, s->filename, s->rating);
   gtk_widget_set_name(bar, "studio-info");
+  // labels and boxes have no input window of their own on GTK3, so an
+  // input-only event box hears the secondary click; the bar keeps its CSS
+  // size and margins, which an event box would ignore
+  GtkWidget *events = gtk_event_box_new();
+  gtk_event_box_set_visible_window(GTK_EVENT_BOX(events), FALSE);
+  gtk_container_add(GTK_CONTAINER(events), bar);
+  g_autofree gchar *tip = dt_studio_title(_("right-click for image options"));
+  gtk_widget_set_tooltip_text(events, tip);
+  dt_gui_connect_click_secondary(events, _footer_menu, NULL, s);
+  // focusable, so the menu key and Shift+F10 open the same menu
+  gtk_widget_set_can_focus(events, TRUE);
+  dt_gui_add_class(events, "ds-bar-host");
+  g_autofree gchar *name = dt_studio_title(_("image options"));
+  atk_object_set_name(gtk_widget_get_accessible(events), name);
+  dt_gui_connect_key(events, _footer_key, s);
   return bar;
 }
 
@@ -721,12 +1248,7 @@ static GtkWidget *_empty(dt_studio_t *s)
   gtk_widget_set_valign(box, GTK_ALIGN_CENTER);
   gtk_widget_set_vexpand(box, TRUE);
   gtk_widget_set_name(box, "studio-empty");
-  char datadir[PATH_MAX] = { 0 };
-  dt_loc_get_datadir(datadir, sizeof(datadir));
-  char *file = g_build_filename(datadir, "pixmaps", "develop.svg", NULL);
-  GdkPixbuf *mark = gdk_pixbuf_new_from_file_at_scale(file, DT_PIXEL_APPLY_DPI(52),
-                                                      DT_PIXEL_APPLY_DPI(52), TRUE, NULL);
-  g_free(file);
+  GdkPixbuf *mark = dt_studio_logo(DT_PIXEL_APPLY_DPI(52));
   if(mark)
   {
     dt_gui_box_add(box, gtk_image_new_from_pixbuf(mark));
@@ -748,20 +1270,47 @@ void dt_studio_drawer_close(void)
 {
   dt_studio_t *s = studio;
   if(!s || !s->drawer_widget) return;
+  if(s->drawer_tool) dt_studio_tools_commit(s);
   GtkWidget *widget = s->drawer_widget;
   s->drawer_widget = NULL;
   dt_iop_module_t *module = _drawer_module(s);
   if(module)
+  {
     gtk_widget_set_visible(dtgtk_expander_get_header_event_box(DTGTK_EXPANDER(module->expander)),
                            s->tool_header_visible);
+    g_object_set_data(G_OBJECT(module->expander), "studio-word-case", NULL);
+    dt_studio_word_case_end(module->expander);
+    gtk_widget_queue_resize(module->expander);
+  }
   if(GTK_IS_STACK(widget) && gtk_stack_get_child_by_name(GTK_STACK(widget), "native-export"))
   {
     GtkWidget *submit = g_object_get_data(G_OBJECT(widget), "studio-output-action");
     if(submit) dt_studio_reparent(submit, gtk_stack_get_child_by_name(GTK_STACK(widget), "studio-export"), -1);
     gtk_stack_set_visible_child_name(GTK_STACK(widget), "native-export");
   }
+  if(s->mask_home)
+  {
+    dt_lib_module_t *host = darktable.develop->proxy.masks_flexi_host.module;
+    if(host && host->expander && gtk_widget_get_parent(host->expander) == s->drawer_content)
+      dt_studio_reparent(host->expander, s->mask_home, s->mask_slot);
+    s->mask_home = NULL;
+  }
+  if(s->drawer_panel)
+  {
+    dt_lib_module_t *panel = s->drawer_panel;
+    s->drawer_panel = NULL;
+    if(!s->panel_expanded && dtgtk_expander_get_expanded(DTGTK_EXPANDER(widget)))
+    {
+      dtgtk_expander_set_expanded(DTGTK_EXPANDER(widget), FALSE);
+      if(panel->arrow)
+        dtgtk_button_set_paint(DTGTK_BUTTON(panel->arrow), dtgtk_cairo_paint_solid_arrow,
+                               CPF_DIRECTION_RIGHT, NULL);
+      if(panel->expanded_state) panel->expanded_state(panel, FALSE);
+    }
+    gtk_widget_set_visible(widget, s->drawer_was_visible);
+  }
   if(s->drawer_home)
-    dt_studio_reparent(widget, s->drawer_home, -1);
+    dt_studio_reparent(widget, s->drawer_home, s->drawer_slot);
   else gtk_container_remove(GTK_CONTAINER(s->drawer_content), widget);
   s->drawer_home = NULL;
   if(s->drawer_tool)
@@ -771,7 +1320,7 @@ void dt_studio_drawer_close(void)
     s->tool_widget = NULL;
     dt_iop_request_focus(NULL);
     dt_dev_modulegroups_set(darktable.develop, s->group);
-    gchar *label = dt_studio_title(_("image layer"));
+    gchar *label = dt_studio_tool_title(N_("image layer"));
     gtk_label_set_text(GTK_LABEL(s->layer_name), label);
     g_free(label);
     for(int i = DS_SELECT; i <= DS_OBJECT; i++)
@@ -781,6 +1330,8 @@ void dt_studio_drawer_close(void)
   gtk_widget_set_visible(s->pages, !s->was_culling);
   gtk_widget_set_visible(s->sidebar, !s->no_tools);
   dt_studio_mark(s->tabs[s->tab], "ds-on", TRUE);
+  dt_studio_mark(s->info_button, "ds-on", FALSE);
+  dt_studio_mark(s->history_button, "ds-on", FALSE);
   dt_studio_focus();
 }
 
@@ -790,6 +1341,10 @@ static void _show_drawer(GtkWidget *widget, const char *title)
   if(s->drawer_widget == widget) return;
   dt_studio_drawer_close();
   s->drawer_home = gtk_widget_get_parent(widget);
+  s->drawer_slot = -1;
+  s->drawer_was_visible = gtk_widget_get_visible(widget);
+  if(GTK_IS_BOX(s->drawer_home))
+    gtk_container_child_get(GTK_CONTAINER(s->drawer_home), widget, "position", &s->drawer_slot, NULL);
   s->drawer_widget = widget;
   gchar *heading = dt_studio_title(title);
   gtk_label_set_text(GTK_LABEL(s->drawer_title), heading);
@@ -808,7 +1363,12 @@ static GtkWidget *_drawer(dt_studio_t *s)
 {
   s->drawer_title = dt_studio_label("", "ds-heading", 0.);
   gtk_widget_set_hexpand(s->drawer_title, TRUE);
+  // a long tool name such as contrast brightness saturation takes a second
+  // line beside the header actions rather than losing its end
+  gtk_label_set_line_wrap(GTK_LABEL(s->drawer_title), TRUE);
+  gtk_label_set_lines(GTK_LABEL(s->drawer_title), 2);
   gtk_label_set_ellipsize(GTK_LABEL(s->drawer_title), PANGO_ELLIPSIZE_END);
+  gtk_label_set_max_width_chars(GTK_LABEL(s->drawer_title), 1);
   s->tool_enable = dt_studio_button(DS_EYE, 16, NULL, _("enable or disable this adjustment"),
                                     G_CALLBACK(_tool_control), s);
   s->tool_reset = dt_studio_button(DS_RESET, 15, NULL, _("reset this tool"),
@@ -923,12 +1483,16 @@ static void _refresh_sensitive(dt_studio_t *s)
       gtk_widget_set_sensitive(s->actions[i], ready);
   for(int i = DS_SELECT; i <= DS_OBJECT; i++)
     if(s->options[i]) gtk_widget_set_sensitive(s->options[i], ready);
+  gtk_widget_set_sensitive(s->info_button, ready);
+  gtk_widget_set_sensitive(s->history_button, ready);
   gtk_widget_set_sensitive(s->actions[DS_CULL], ready || s->was_culling);
   gtk_widget_set_sensitive(s->actions[DS_GRID], !s->was_culling && (s->count || s->searching));
   gtk_widget_set_sensitive(s->actions[DS_IMPORT], !s->was_culling && !s->pending);
   gtk_widget_set_sensitive(s->actions[DS_APPLY], ready && dt_is_valid_imgid(source)
                            && (source != s->primary || s->selected > 1));
   gtk_widget_set_sensitive(s->actions[DS_COPY], ready);
+  gtk_widget_set_sensitive(s->share, ready);
+  gtk_widget_set_sensitive(s->auto_adjust, ready && !dt_studio_layer_current(s));
   gtk_widget_set_sensitive(s->viewerbar, ready);
   gtk_widget_set_sensitive(s->drawer_content, ready);
   gtk_widget_set_sensitive(s->drawer_footer, ready);
@@ -959,17 +1523,28 @@ static void _metadata(dt_studio_t *s)
   const dt_image_t *image = &darktable.develop->image_storage;
   GString *text = g_string_new(NULL);
   const float speed = image->exif_exposure;
+  if(image->exif_iso > 0.f) g_string_append_printf(text, "ISO %.0f    ", image->exif_iso);
   if(speed > 0.f && isfinite(speed))
   {
-    if(speed < .5f) g_string_append_printf(text, "1/%.0f    ", 1. / speed);
+    if(speed < .5f) g_string_append_printf(text, "1/%.0f s    ", 1. / speed);
     else g_string_append_printf(text, "%.1f s    ", speed);
   }
   if(image->exif_aperture > 0.f) g_string_append_printf(text, "f/%.1f    ", image->exif_aperture);
-  if(image->exif_iso > 0.f) g_string_append_printf(text, "ISO %.0f    ", image->exif_iso);
   if(image->exif_focal_length > 0.f) g_string_append_printf(text, "%.0f mm", image->exif_focal_length);
   if(!text->len && image->width > 0 && image->height > 0)
     g_string_append_printf(text, "%d \303\227 %d", image->width, image->height);
   gtk_label_set_text(GTK_LABEL(s->format), text->str);
+  gchar iso[24] = "", shutter[24] = "", aperture[24] = "";
+  if(image->exif_iso > 0.f) g_snprintf(iso, sizeof(iso), "ISO %.0f", image->exif_iso);
+  if(speed > 0.f && isfinite(speed))
+  {
+    if(speed < .5f) g_snprintf(shutter, sizeof(shutter), "1/%.0f s", 1. / speed);
+    else g_snprintf(shutter, sizeof(shutter), "%.1f s", speed);
+  }
+  if(image->exif_aperture > 0.f) g_snprintf(aperture, sizeof(aperture), "f/%.1f", image->exif_aperture);
+  gtk_label_set_text(GTK_LABEL(s->exif[0]), iso);
+  gtk_label_set_text(GTK_LABEL(s->exif[1]), shutter);
+  gtk_label_set_text(GTK_LABEL(s->exif[2]), aperture);
   g_string_free(text, TRUE);
   gtk_label_set_text(GTK_LABEL(s->filename), image->filename);
   gtk_widget_queue_draw(s->rating);
@@ -1099,13 +1674,29 @@ static void _preview_state(dt_studio_t *s)
   const float scale = dt_dev_get_zoom_scale(&dev->full, zoom, 1 << closeup, FALSE) * darktable.gui->ppd;
   if(scale > 0 && isfinite(scale))
   {
+    // keep the fitted scale stable when the extra margins go away during a drag
+    if(zoom == DT_ZOOM_FIT || s->fit_image != s->primary)
+    {
+      const float fit = zoom == DT_ZOOM_FIT ? scale
+                        : dt_dev_get_zoom_scale(&dev->full, DT_ZOOM_FIT, 1, FALSE) * darktable.gui->ppd;
+      if(fit > 0.f && isfinite(fit))
+      {
+        const double stops = log2f(fit);
+        if(stops != s->fit_stops) gtk_widget_queue_draw(s->magnify);
+        s->fit_stops = stops;
+        s->fit_image = s->primary;
+      }
+    }
     s->updating = TRUE;
-    gtk_range_set_value(GTK_RANGE(s->magnify), log2f(scale));
+    dt_studio_range_set(s->magnify, log2f(scale));
     s->updating = FALSE;
     gchar *title = dev->full.zoom == DT_ZOOM_FIT ? dt_studio_title(_("fit"))
                                                 : g_strdup_printf("%.0f%%", 100. * scale);
     if(g_strcmp0(gtk_button_get_label(GTK_BUTTON(s->zoom)), title))
+    {
       gtk_button_set_label(GTK_BUTTON(s->zoom), title);
+      gtk_label_set_xalign(GTK_LABEL(gtk_bin_get_child(GTK_BIN(s->zoom))), 1.f);
+    }
     g_free(title);
   }
 }
@@ -1119,7 +1710,7 @@ static void _culling(dt_studio_t *s, const gboolean active)
   gtk_widget_set_visible(s->tabbar, !active);
   gtk_widget_set_visible(s->pages, !active);
   gtk_widget_set_visible(s->sidebar, active || !s->no_tools);
-  gtk_widget_set_size_request(s->sidebar, DT_PIXEL_APPLY_DPI(active ? 286 : 326), -1);
+  gtk_widget_set_size_request(s->sidebar, DT_PIXEL_APPLY_DPI(active ? 286 : 305), -1);
   gtk_widget_set_visible(s->viewerbar, !active);
   gtk_widget_set_visible(s->footer, !active);
   dt_studio_browser_layout(s, active);
@@ -1171,6 +1762,11 @@ static gboolean _refresh_idle(gpointer data)
   s->ready = has_image && loaded == target && !s->pending && !culling;
   if(s->ready && (changed || !was_ready))
   {
+    // an image opened from the command line arrives with nothing selected,
+    // while the browser count and the batch actions start from the selection
+    GList *selected = dt_selection_get_list(darktable.selection, FALSE, FALSE);
+    if(!selected) dt_selection_select_single(darktable.selection, loaded);
+    g_list_free(selected);
     _metadata(s);
     dt_studio_browser_reveal(s, loaded);
     if(s->tab == DS_TAB_LIBRARY && s->select_adjust) dt_studio_tab(DS_TAB_ADJUST);
@@ -1214,6 +1810,7 @@ static gboolean _refresh_idle(gpointer data)
   gtk_widget_set_visible(s->canvas, has_image || culling);
   gtk_widget_set_visible(s->placeholder, !has_image && !culling);
   gtk_widget_set_visible(s->footer, has_image && !culling);
+  _fit_space(s);
   _refresh_sensitive(s);
   if(s->ready)
   {
@@ -1332,6 +1929,7 @@ void dt_studio_view_changed(void)
   {
     if(!active) dt_studio_leave_view();
     s->active = active;
+    dt_studio_mark(s->window, "ds-studio", active);
     if(active)
     {
       gtk_widget_hide(s->native);
@@ -1369,39 +1967,24 @@ void dt_studio_prepare(GtkWidget *native, GtkWidget *canvas)
   if(dt_gimpmode()) return;
   dt_studio_t *s = studio = g_new0(dt_studio_t, 1);
   s->native = native;
+  dt_gui_add_class(native, "ds-panel-layout");
   s->canvas = canvas;
   s->home = gtk_widget_get_parent(canvas);
 }
 
-static gboolean _load_style(dt_studio_t *s)
+static gboolean _load_scale(dt_studio_t *s)
 {
-  char dir[PATH_MAX] = { 0 };
-  dt_loc_get_datadir(dir, sizeof(dir));
-  char *path = g_build_filename(dir, "themes", "chunk-studio.css", NULL);
+  // Quartz starts at 72 dpi. Match text to the same logical units as the
+  // controls without changing the screen's resolution or the process theme.
   s->style = gtk_css_provider_new();
-  GError *error = NULL;
-  gboolean loaded = FALSE;
-  gchar *css = NULL;
-  if(g_file_get_contents(path, &css, NULL, &error))
-  {
-    // Quartz starts at 72 dpi. Match text to the same logical units as
-    // the tool widths, leaving the screen resolution and other themes alone
-    gchar *style = g_strdup_printf("%s\n#studio, #studio-popover, #studio-import-dialog, "
-                                   "#studio-recipe-dialog, #studio-clipboard { -gtk-dpi: %.0f; }",
-                                   css, DT_PIXEL_APPLY_DPI(96));
-    loaded = gtk_css_provider_load_from_data(s->style, style, -1, &error);
-    g_free(style);
-    g_free(css);
-  }
+  gchar *style = g_strdup_printf("#studio, #studio-popover, #studio-import-dialog, "
+                                 "#studio-recipe-dialog, #studio-clipboard { -gtk-dpi: %.0f; }",
+                                 DT_PIXEL_APPLY_DPI(96));
+  const gboolean loaded = gtk_css_provider_load_from_data(s->style, style, -1, NULL);
+  g_free(style);
   if(loaded)
     gtk_style_context_add_provider_for_screen(gdk_screen_get_default(), GTK_STYLE_PROVIDER(s->style),
-                                              GTK_STYLE_PROVIDER_PRIORITY_USER + 3);
-  else
-  {
-    dt_print(DT_DEBUG_ALWAYS, "[Develop] %s", error ? error->message : "workspace style unavailable");
-    g_clear_error(&error);
-  }
-  g_free(path);
+                                              GTK_STYLE_PROVIDER_PRIORITY_USER + 4);
   return loaded;
 }
 
@@ -1411,14 +1994,20 @@ void dt_studio_init(void)
   if(!s || !s->native) return;
   s->enabled = dt_conf_get_bool("ui_last/develop_workspace");
   s->window = dt_ui_main_window(darktable.gui->ui);
-  const gboolean styled = _load_style(s);
+  const gboolean styled = _load_scale(s);
   s->toolbar = _toolbar(s);
+  s->info_button = dt_studio_button(DS_CAMERA, 22, NULL, _("camera and image information"),
+                                     G_CALLBACK(_panel_tab), s);
   s->browser = dt_studio_browser_new(s);
   s->sidebar = dt_gui_vbox();
   gtk_widget_set_name(s->sidebar, "studio-sidebar");
-  gtk_widget_set_size_request(s->sidebar, DT_PIXEL_APPLY_DPI(326), -1);
+  gtk_widget_set_size_request(s->sidebar, DT_PIXEL_APPLY_DPI(305), -1);
   gtk_widget_set_hexpand(s->sidebar, FALSE);
   s->tools = dt_studio_tools_new(s);
+  s->history_button = dt_studio_button(DS_HISTORY, 22, NULL, _("history"), G_CALLBACK(_panel_tab), s);
+  dt_gui_box_add(s->tabbar, s->info_button, s->history_button);
+  gtk_box_reorder_child(GTK_BOX(s->tabbar), s->info_button, 1);
+  gtk_box_reorder_child(GTK_BOX(s->tabbar), s->history_button, DS_TAB_COUNT + 1);
   s->drawer = _drawer(s);
   dt_gui_box_add(s->sidebar, s->drawer);
   s->viewerbar = _viewer_bar(s);
@@ -1427,7 +2016,8 @@ void dt_studio_init(void)
   s->frame = dt_gui_vbox(s->placeholder);
   gtk_widget_set_name(s->frame, "studio-frame");
   gtk_widget_set_vexpand(s->frame, TRUE);
-  s->viewer = dt_gui_vbox(s->viewerbar, s->frame, s->footer);
+  s->viewer = dt_gui_vbox(s->viewerbar, s->frame, gtk_widget_get_parent(s->footer));
+  g_signal_connect(s->viewer, "size-allocate", G_CALLBACK(_viewer_size), s);
   gtk_widget_set_hexpand(s->viewer, TRUE);
   gtk_widget_set_vexpand(s->viewer, TRUE);
   s->body = dt_gui_hbox(s->viewer, s->side);
@@ -1438,12 +2028,17 @@ void dt_studio_init(void)
   gtk_widget_set_hexpand(s->main, TRUE);
   s->content = dt_gui_hbox(s->sidebar, s->main);
   gtk_widget_set_vexpand(s->content, TRUE);
+  // a focusable root would take Tab instead of visiting the controls
   s->root = dt_gui_vbox(s->toolbar, s->content);
   gtk_widget_set_name(s->root, "studio");
+#ifdef _WIN32
+  // DirectWrite draws 1x tool names lighter than other text backends do, and
+  // the Studio CSS keys its compensation on this class
+  dt_studio_mark(s->root, "ds-directwrite", TRUE);
+#endif
   GdkRGBA accent;
   if(!styled || !gtk_style_context_lookup_color(gtk_widget_get_style_context(s->root), "ds_accent", &accent))
     dt_gui_box_add(s->root, gtk_label_new(_("Develop workspace style missing or invalid - check the installation")));
-  gtk_widget_set_can_focus(s->root, TRUE);
   gtk_widget_set_vexpand(s->root, TRUE);
   dt_gui_box_add(gtk_widget_get_parent(s->native), s->root);
   gtk_widget_show_all(s->root);
@@ -1454,6 +2049,10 @@ void dt_studio_init(void)
   gtk_widget_set_no_show_all(s->native, TRUE);
   s->select_adjust = TRUE;
   dt_studio_tab(DS_TAB_LIBRARY);
+  dt_action_register(&darktable.control->actions_global, N_("focus viewer controls"),
+                     _focus_controls, GDK_KEY_F6, 0);
+  s->information = dt_action_register(&darktable.control->actions_global, N_("show image information"),
+                                      _information_action, GDK_KEY_Return, GDK_MOD1_MASK);
   DT_CONTROL_SIGNAL_CONNECT(DT_SIGNAL_DEVELOP_IMAGE_CHANGED, _refresh, s);
   DT_CONTROL_SIGNAL_CONNECT(DT_SIGNAL_DEVELOP_HISTORY_CHANGE, _refresh, s);
   DT_CONTROL_SIGNAL_CONNECT(DT_SIGNAL_DEVELOP_PREVIEW_PIPE_FINISHED, _preview_finished, s);
@@ -1484,8 +2083,9 @@ void dt_studio_cleanup(void)
     if(s->pending_id) g_source_remove(s->pending_id);
     dt_studio_reparent(s->canvas, s->home, 1);
     gtk_widget_destroy(s->root);
+    dt_studio_surfaces_cleanup();
     dt_studio_tools_free(s->tools);
-    g_free(s->context);
+    dt_studio_context_free(s);
     dt_studio_browser_free(s->browser);
     gtk_style_context_remove_provider_for_screen(gdk_screen_get_default(), GTK_STYLE_PROVIDER(s->style));
     g_object_unref(s->style);

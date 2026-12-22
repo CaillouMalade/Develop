@@ -17,6 +17,7 @@
 */
 
 #include "button.h"
+#include "gui/studio_private.h"
 #include "bauhaus/bauhaus.h"
 #include "gui/accelerators.h"
 #include "gui/gtk.h"
@@ -62,6 +63,7 @@ static void _dtgtk_button_grab_notify(GtkWidget *widget,
 
 static gboolean _button_draw(GtkWidget *widget, cairo_t *cr)
 {
+  dt_studio_painted(widget, "ds-glyph");
   g_return_val_if_fail(widget != NULL, FALSE);
   g_return_val_if_fail(DTGTK_IS_BUTTON(widget), FALSE);
 
@@ -130,7 +132,8 @@ static gboolean _button_draw(GtkWidget *widget, cairo_t *cr)
 
     void *icon_data = DTGTK_BUTTON(widget)->icon_data;
     if(cwidth > 0 && cheight > 0)
-      DTGTK_BUTTON(widget)->icon(cr, startx, starty, cwidth, cheight, flags, icon_data);
+      dt_studio_glyph(widget, cr, DTGTK_BUTTON(widget)->icon, startx, starty, cwidth, cheight,
+                      flags, icon_data);
   }
 
   return FALSE;

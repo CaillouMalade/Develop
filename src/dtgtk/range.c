@@ -18,6 +18,7 @@
 #include "range.h"
 #include "bauhaus/bauhaus.h"
 #include "gui/gtk.h"
+#include "gui/studio_private.h"
 
 #include <glib-2.0/glib-object.h>
 #include <string.h>
@@ -37,7 +38,8 @@ typedef struct _range_date_popup
 
   GtkWidget *relative_label;
 
-  GtkWidget *calendar;
+  GtkWidget *calendar, *month, *cells[42];
+  GDate date, marked;
   GtkWidget *relative_date_box;
   GtkWidget *years;
   GtkWidget *months;
@@ -46,7 +48,7 @@ typedef struct _range_date_popup
   GtkWidget *minutes;
   GtkWidget *seconds;
 
-  GtkWidget *treeview;
+  GtkWidget *treeview, *periods;
 
   GtkWidget *selection;
   GtkWidget *ok_btn;
@@ -427,6 +429,7 @@ static void _popup_date_recreate_model(GtkDarktableRangeSelect *range)
 
   // now that the treemodel is OK, we update the treeview, based on this
   gtk_tree_view_set_model(GTK_TREE_VIEW(pop->treeview), model);
+  gtk_widget_set_visible(pop->periods, gtk_tree_model_iter_n_children(model, NULL) > 0);
 }
 
 static void _entry_set_tooltip(GtkWidget *entry, const _range_bound bound, const dt_range_type_t range_type)
@@ -504,6 +507,8 @@ static void _popup_date_update_widget_visibility(GtkDarktableRangeSelect *range)
   gtk_widget_set_visible(pop->now_btn, gtk_popover_get_default_widget(GTK_POPOVER(pop->popup)) == range->entry_max);
 }
 
+static void _calendar_refresh(_range_date_popup *pop, gboolean focus);
+
 static void _popup_date_update(GtkDarktableRangeSelect *range, GtkWidget *w)
 {
   _range_date_popup *pop = range->date_popup;
@@ -535,11 +540,10 @@ static void _popup_date_update(GtkDarktableRangeSelect *range, GtkWidget *w)
   GDateTime *dt = dt_datetime_gtimespan_to_gdatetime(val);
   if(!dt) dt = g_date_time_new_now_utc();
 
-  // update the calendar
-  gtk_calendar_select_month(GTK_CALENDAR(pop->calendar), g_date_time_get_month(dt) - 1, g_date_time_get_year(dt));
-  gtk_calendar_select_day(GTK_CALENDAR(pop->calendar), g_date_time_get_day_of_month(dt));
-  gtk_calendar_clear_marks(GTK_CALENDAR(pop->calendar));
-  gtk_calendar_mark_day(GTK_CALENDAR(pop->calendar), g_date_time_get_day_of_month(dt));
+  g_date_set_dmy(&pop->date, g_date_time_get_day_of_month(dt),
+                 g_date_time_get_month(dt), g_date_time_get_year(dt));
+  pop->marked = pop->date;
+  _calendar_refresh(pop, FALSE);
 
   // update the relative date fields
   char tx[32];
@@ -893,8 +897,10 @@ static void _popup_date_changed(GtkWidget *w, GtkDarktableRangeSelect *range)
   }
   else
   {
-    gtk_calendar_get_date(GTK_CALENDAR(pop->calendar), &y, &m, &d);
-    m++;
+    if(!g_date_valid(&pop->date)) return;
+    y = g_date_get_year(&pop->date);
+    m = g_date_get_month(&pop->date);
+    d = g_date_get_day(&pop->date);
   }
   int h = CLAMP(atoi(gtk_entry_get_text(GTK_ENTRY(pop->hours))), 0, 23);
   int min = CLAMP(atoi(gtk_entry_get_text(GTK_ENTRY(pop->minutes))), 0, 59);
@@ -949,6 +955,150 @@ static void _popup_date_day_selected_2click(GtkWidget *w, GtkDarktableRangeSelec
   gtk_widget_activate(range->date_popup->ok_btn);
 }
 
+static void _calendar_refresh(_range_date_popup *pop, gboolean focus)
+{
+  GDate first = pop->date;
+  g_date_set_day(&first, 1);
+  char title[128] = { 0 };
+  g_date_strftime(title, sizeof(title), "%B %Y", &first);
+  gtk_label_set_text(GTK_LABEL(pop->month), title);
+  const int start = g_date_get_weekday(&first) - 1;
+  const int days = g_date_get_days_in_month(g_date_get_month(&first), g_date_get_year(&first));
+  GtkWidget *selected = NULL;
+  for(int i = 0; i < G_N_ELEMENTS(pop->cells); i++)
+  {
+    GtkWidget *button = pop->cells[i];
+    const int day = i - start + 1;
+    const gboolean on_page = day > 0 && day <= days;
+    const gboolean current = on_page && day == g_date_get_day(&pop->date);
+    gtk_widget_set_sensitive(button, on_page);
+    gtk_widget_set_can_focus(button, current);
+    dt_studio_mark(button, "ds-day-selected", current);
+    char label[8] = { 0 };
+    char full[128] = { 0 };
+    gboolean marked = FALSE;
+    if(on_page)
+    {
+      GDate date = first;
+      g_date_set_day(&date, day);
+      marked = g_date_compare(&date, &pop->marked) == 0;
+      g_date_strftime(full, sizeof(full), "%A, %d %B %Y", &date);
+      g_snprintf(label, sizeof(label), "%d", day);
+    }
+    dt_studio_mark(button, "ds-day-mark", marked);
+    gtk_button_set_label(GTK_BUTTON(button), label);
+    atk_object_set_name(gtk_widget_get_accessible(button), full);
+    g_object_set_data(G_OBJECT(button), "day", GINT_TO_POINTER(on_page ? day : 0));
+    if(current) selected = button;
+  }
+  if(selected && focus) gtk_widget_grab_focus(selected);
+}
+
+static void _calendar_choose(GtkWidget *button, GtkDarktableRangeSelect *range)
+{
+  _range_date_popup *pop = range->date_popup;
+  const int day = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(button), "day"));
+  if(!day) return;
+  g_date_set_day(&pop->date, day);
+  _calendar_refresh(pop, TRUE);
+  _popup_date_changed(pop->calendar, range);
+}
+
+static void _calendar_press(GtkGestureSingle *gesture, gint n, gdouble x, gdouble y,
+                            GtkDarktableRangeSelect *range)
+{
+  if(n != 2 || dt_gui_current_button(gesture) != GDK_BUTTON_PRIMARY) return;
+  _calendar_choose(dt_gui_get_widget(gesture), range);
+  _popup_date_day_selected_2click(range->date_popup->calendar, range);
+  dt_gui_claim(gesture);
+}
+
+static void _calendar_move(GtkDarktableRangeSelect *range, int months, int days, gboolean focus)
+{
+  _range_date_popup *pop = range->date_popup;
+  GDate date = pop->date;
+  const int month = (g_date_get_year(&date) - 1) * 12 + (int)g_date_get_month(&date) - 1 + months;
+  if(month < 0 || month >= 9999 * 12) return;
+  if(months < 0) g_date_subtract_months(&date, -months);
+  if(months > 0) g_date_add_months(&date, months);
+  if(days < 0 && g_date_get_julian(&date) <= (guint)-days) return;
+  if(days < 0) g_date_subtract_days(&date, -days);
+  if(days > 0) g_date_add_days(&date, days);
+  if(g_date_get_year(&date) > 9999) return;
+  pop->date = date;
+  _calendar_refresh(pop, focus);
+  _popup_date_changed(pop->calendar, range);
+}
+
+static void _calendar_page(GtkButton *button, GtkDarktableRangeSelect *range)
+{
+  _calendar_move(range, GPOINTER_TO_INT(g_object_get_data(G_OBJECT(button), "months")), 0, FALSE);
+}
+
+static gboolean _calendar_key(GtkEventControllerKey *controller, guint key, guint code,
+                              GdkModifierType state, GtkDarktableRangeSelect *range)
+{
+  const gboolean control = state & (GDK_CONTROL_MASK | GDK_META_MASK);
+  int months = 0, days = 0;
+  switch(key)
+  {
+    case GDK_KEY_Up: if(control) months = -12; else days = -7; break;
+    case GDK_KEY_Down: if(control) months = 12; else days = 7; break;
+    case GDK_KEY_Left: if(control) months = -1; else days = -1; break;
+    case GDK_KEY_Right: if(control) months = 1; else days = 1; break;
+    case GDK_KEY_Page_Up: months = control ? -12 : -1; break;
+    case GDK_KEY_Page_Down: months = control ? 12 : 1; break;
+    case GDK_KEY_Return: case GDK_KEY_KP_Enter:
+      _popup_date_day_selected_2click(range->date_popup->calendar, range);
+      return TRUE;
+    default: return FALSE;
+  }
+  _calendar_move(range, months, days, TRUE);
+  return TRUE;
+}
+
+static GtkWidget *_calendar(GtkDarktableRangeSelect *range)
+{
+  _range_date_popup *pop = range->date_popup;
+  GtkWidget *grid = gtk_grid_new();
+  gtk_widget_set_name(grid, "studio-dates");
+  gtk_grid_set_column_homogeneous(GTK_GRID(grid), TRUE);
+  pop->month = dt_studio_label("", "ds-month", .5f);
+  gtk_grid_attach(GTK_GRID(grid), pop->month, 2, 0, 3, 1);
+  const gchar *names[] = { N_("previous year"), N_("previous month"), N_("next month"), N_("next year") };
+  const int steps[] = { -12, -1, 1, 12 };
+  const dt_studio_icon_t icons[] = { DS_UP, DS_LEFT, DS_RIGHT, DS_DOWN };
+  for(int i = 0; i < 4; i++)
+  {
+    GtkWidget *button = dt_studio_button(icons[i], 13, NULL, _(names[i]), G_CALLBACK(_calendar_page), range);
+    g_object_set_data(G_OBJECT(button), "months", GINT_TO_POINTER(steps[i]));
+    gtk_grid_attach(GTK_GRID(grid), button, i < 2 ? i : i + 3, 0, 1, 1);
+  }
+  GDate weekday;
+  g_date_clear(&weekday, 1);
+  g_date_set_dmy(&weekday, 1, G_DATE_JANUARY, 2024); // Monday
+  for(int i = 0; i < 7; i++)
+  {
+    gchar name[64] = { 0 };
+    g_date_strftime(name, sizeof(name), "%a", &weekday);
+    GtkWidget *label = dt_studio_label(name, "ds-weekday", .5f);
+    gtk_grid_attach(GTK_GRID(grid), label, i, 1, 1, 1);
+    g_date_add_days(&weekday, 1);
+  }
+  for(int i = 0; i < G_N_ELEMENTS(pop->cells); i++)
+  {
+    GtkWidget *button = pop->cells[i] = gtk_button_new_with_label("");
+    gtk_widget_set_focus_on_click(button, FALSE);
+    dt_gui_add_class(button, "ds-day");
+    gtk_grid_attach(GTK_GRID(grid), button, i % 7, 2 + i / 7, 1, 1);
+    g_signal_connect(button, "clicked", G_CALLBACK(_calendar_choose), range);
+    dt_gui_connect_click(button, _calendar_press, NULL, range);
+    dt_gui_connect_key(button, _calendar_key, range);
+  }
+  gtk_widget_show_all(grid);
+  return grid;
+}
+
 static void _popup_date_type_changed(GtkWidget *w, GtkDarktableRangeSelect *range)
 {
   if(!range->date_popup || range->date_popup->internal_change) return;
@@ -977,13 +1127,10 @@ static void _popup_date_init(GtkDarktableRangeSelect *range)
   dt_gui_add_class(lb_date, "dt_section_label");
 
   // the calendar
-  pop->calendar = gtk_calendar_new();
+  pop->calendar = _calendar(range);
   gtk_widget_set_no_show_all(pop->calendar, TRUE);
   gtk_widget_set_tooltip_text(pop->calendar, _("click to select date\n"
                                                "double-click to use the date directly"));
-  g_signal_connect(G_OBJECT(pop->calendar), "day_selected", G_CALLBACK(_popup_date_changed), range);
-  g_signal_connect(G_OBJECT(pop->calendar), "day_selected-double-click",
-                   G_CALLBACK(_popup_date_day_selected_2click), range);
 
   // the relative date box
   pop->relative_date_box = gtk_grid_new();
@@ -1032,7 +1179,7 @@ static void _popup_date_init(GtkDarktableRangeSelect *range)
   // the treeview
   GtkTreeModel *model = GTK_TREE_MODEL(gtk_tree_store_new(DATETIME_NUM_COLS, G_TYPE_STRING, G_TYPE_UINT,
                                                           G_TYPE_STRING, G_TYPE_STRING, G_TYPE_UINT, G_TYPE_UINT));
-  pop->treeview = gtk_tree_view_new_with_model(model);
+  pop->treeview = dt_studio_tree_new_with_model(model);
   gtk_widget_set_tooltip_text(pop->calendar, _("click to select date\n"
                                                "double-click to use the date directly"));
   gtk_tree_view_set_headers_visible(GTK_TREE_VIEW(pop->treeview), FALSE);
@@ -1049,6 +1196,7 @@ static void _popup_date_init(GtkDarktableRangeSelect *range)
 
   // the select line
   pop->selection = gtk_entry_new();
+  gtk_widget_set_name(pop->selection, "studio-date-value");
   gtk_entry_set_alignment(GTK_ENTRY(dt_gui_expand(pop->selection)), 0.5);
   pop->now_btn = gtk_button_new_with_label(_("now"));
   gtk_widget_set_no_show_all(pop->now_btn, TRUE);
@@ -1060,15 +1208,20 @@ static void _popup_date_init(GtkDarktableRangeSelect *range)
 
   GtkWidget *time = dt_gui_hbox(pop->hours, gtk_label_new(" : "), pop->minutes, gtk_label_new(" : "), pop->seconds);
   gtk_widget_set_halign(time, GTK_ALIGN_CENTER);
+  pop->periods = dt_gui_scroll_wrap(pop->treeview);
+  gtk_widget_show_all(pop->periods);
+  gtk_widget_set_no_show_all(pop->periods, TRUE);
+  gtk_widget_set_visible(pop->periods, FALSE);
   GtkWidget *calendar_and_tree = dt_gui_hbox(dt_gui_vbox(
     pop->type, pop->relative_label, lb_date, pop->calendar, pop->relative_date_box, lb_time, time),
-    dt_gui_scroll_wrap(pop->treeview));
+    pop->periods);
   gtk_box_set_homogeneous(GTK_BOX(calendar_and_tree), TRUE);
   GtkWidget *vbox = dt_gui_vbox(
     calendar_and_tree,
     dt_gui_hbox(gtk_label_new(_("current date: ")), pop->selection, pop->now_btn, pop->ok_btn));
 
-  gtk_widget_set_name(vbox, "dt-range-date-popup");
+  gtk_widget_set_name(vbox, "studio-periods");
+  gtk_widget_set_name(pop->popup, "studio-date-picker");
 
   gtk_container_add(GTK_CONTAINER(pop->popup), vbox);
 }
@@ -1225,6 +1378,8 @@ static void _popup_show(GtkDarktableRangeSelect *range, GtkWidget *w)
     gtk_popover_set_pointing_to(GTK_POPOVER(range->date_popup->popup), &rect);
 
     gtk_widget_show_all(range->date_popup->popup);
+    if(!range->date_popup->internal_change && gtk_widget_get_visible(range->date_popup->calendar))
+      _calendar_refresh(range->date_popup, TRUE);
   }
 }
 
@@ -1310,6 +1465,7 @@ static gboolean _event_band_draw(GtkWidget *widget, cairo_t *cr, gpointer user_d
 
   GtkAllocation allocation;
   gtk_widget_get_allocation(widget, &allocation);
+  dt_studio_painted(widget, "ds-band");
   GtkStateFlags state = gtk_widget_get_state_flags(range->band);
 
   // draw the graph (and create it if needed)
@@ -1453,7 +1609,7 @@ static gboolean _event_band_draw(GtkWidget *widget, cairo_t *cr, gpointer user_d
   sel_min_px = MAX(sel_min_px, 0);
   sel_max_px = MIN(sel_max_px, range->alloc_padding.width);
   const int sel_width_px = MAX(2, sel_max_px - sel_min_px);
-  _range_set_source_rgba(cr, range->band_selection, 1.0, state);
+  cairo_set_source_rgba(cr, 240/255., 144/255., 58/255., range->allow_resize ? .16 : .11);
   cairo_rectangle(cr, sel_min_px + range->alloc_padding.x, range->alloc_padding.y, sel_width_px,
                   range->alloc_padding.height);
   cairo_fill(cr);
@@ -1522,7 +1678,21 @@ static gboolean _event_band_draw(GtkWidget *widget, cairo_t *cr, gpointer user_d
 
       _range_set_source_rgba(cr, range->band_icons, 1.0, ic_state);
       // and we draw the icon
-      icon->paint(cr, posx_px + range->alloc_padding.x, posy, size, size, f, icon->data);
+      dt_studio_glyph(widget, cr, icon->paint, posx_px + range->alloc_padding.x, posy, size, size, f, icon->data);
+    }
+  }
+
+  if(range->allow_resize && range->alloc_padding.width >= DT_PIXEL_APPLY_DPI(28))
+  {
+    const double dx = DT_PIXEL_APPLY_DPI(7.);
+    const double dy = MIN(DT_PIXEL_APPLY_DPI(5.), range->alloc_padding.height * .5);
+    const double y = range->alloc_padding.y + range->alloc_padding.height - dy;
+    for(int i = 0; i < 2; i++)
+    {
+      const double x = range->alloc_padding.x
+        + CLAMP(i ? sel_max_px : sel_min_px, dx, range->alloc_padding.width - dx);
+      const gboolean hover = range->mouse_inside == (i ? HOVER_MAX : HOVER_MIN);
+      dt_studio_handle(cr, x, y, 2. * dx, 2. * dy, range->set_selection && hover, hover);
     }
   }
 
@@ -1582,14 +1752,14 @@ static void _event_band_motion_cb(GtkEventControllerMotion *controller, double x
   // change the cursor if we are close to an extrema
   if(range->allow_resize
      && !range->set_selection
-     && fabs(range->current_x_px - smin_px) <= SNAP_SIZE)
+     && fabs(range->current_x_px - smin_px) <= DT_PIXEL_APPLY_DPI(7))
   {
     range->mouse_inside = HOVER_MIN;
     dt_gui_cursor_set(widget, "w-resize", "range-select");
   }
   else if(range->allow_resize
           && !range->set_selection
-          && fabs(range->current_x_px - smax_px) <= SNAP_SIZE)
+          && fabs(range->current_x_px - smax_px) <= DT_PIXEL_APPLY_DPI(7))
   {
     range->mouse_inside = HOVER_MAX;
     dt_gui_cursor_set(widget, "e-resize", "range-select");
@@ -1696,6 +1866,23 @@ static void _event_band_release_cb(GtkGestureSingle *gesture, int n_press, doubl
   dtgtk_range_select_set_selection(range, range->bounds, range->select_min_r, range->select_max_r, TRUE, FALSE);
 }
 
+static gboolean _band_key(GtkEventControllerKey *controller, guint key, guint code,
+                          GdkModifierType state, GtkDarktableRangeSelect *range)
+{
+  if(key == GDK_KEY_Menu || key == GDK_KEY_Return || key == GDK_KEY_KP_Enter || key == GDK_KEY_space)
+  {
+    GtkWidget *target = range->band;
+    if(range->show_entries && state & GDK_SHIFT_MASK) target = range->entry_min;
+    if(range->show_entries && state & GDK_CONTROL_MASK) target = range->entry_max;
+    _popup_show(range, target);
+    return TRUE;
+  }
+  if(key != GDK_KEY_BackSpace) return FALSE;
+  dtgtk_range_select_set_selection(range, DT_RANGE_BOUND_MIN | DT_RANGE_BOUND_MAX,
+                                   range->min_r, range->max_r, TRUE, TRUE);
+  return TRUE;
+}
+
 // Public functions
 GtkWidget *dtgtk_range_select_new(const gchar *property, const gboolean show_entries, const dt_range_type_t type)
 {
@@ -1735,6 +1922,10 @@ GtkWidget *dtgtk_range_select_new(const gchar *property, const gboolean show_ent
   dt_gui_connect_motion(range->band, _event_band_motion_cb, NULL, _event_band_leave_cb, range);
   gtk_widget_set_name(GTK_WIDGET(range->band), "dt-range-band");
   gtk_widget_set_can_default(range->band, TRUE);
+  gtk_widget_set_can_focus(range->band, TRUE);
+  dt_gui_add_class(range->band, "ds-band");
+  atk_object_set_name(gtk_widget_get_accessible(range->band), property ? _(property) : _("filter"));
+  dt_gui_connect_key(range->band, _band_key, range);
 
   // always hidden widgets used to retrieve drawing colors
   range->band_graph = gtk_drawing_area_new();

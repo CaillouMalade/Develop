@@ -32,6 +32,7 @@
 #include "develop/tiling.h"
 #include "dtgtk/button.h"
 #include "dtgtk/drawingarea.h"
+#include "gui/studio_private.h"
 #include "gui/color_picker_proxy.h"
 #include "gui/draw.h"
 #include "gui/gtk.h"
@@ -1599,8 +1600,7 @@ static void _draw_channel_curve(cairo_t *cr,
     {
       const float px = w * cp->curve[i].x;
       const float py = h * (1.f - cp->curve[i].y);
-      cairo_arc(cr, px, py, DT_PIXEL_APPLY_DPI(i == selected ? 5 : 3), 0, DT_2PI_F);
-      cairo_stroke(cr);
+      dt_studio_point(cr, px, py, i == selected);
     }
   }
 
@@ -1616,6 +1616,7 @@ static void _sync_gui_curve(dt_iop_satcurve_gui_channel_t *gc,
 
 static gboolean area_draw(GtkWidget *widget, cairo_t *cr, dt_iop_module_t *self)
 {
+  dt_studio_painted(widget, "ds-graph");
   dt_iop_satcurve_gui_data_t *g = self->gui_data;
   dt_iop_satcurve_params_t *p = self->params;
 
@@ -2140,6 +2141,7 @@ void gui_init(dt_iop_module_t *self)
 
   g->area = GTK_DRAWING_AREA(dt_ui_resize_wrap(NULL, 0, "plugins/darkroom/satcurve/graph_height"));
   gtk_widget_set_size_request(GTK_WIDGET(g->area), -1, DT_PIXEL_APPLY_DPI(180));
+  dt_gui_add_class(GTK_WIDGET(g->area), "ds-graph");
   g_signal_connect(G_OBJECT(g->area), "draw", G_CALLBACK(area_draw), self);
   dt_gui_connect_click(GTK_WIDGET(g->area), area_button_press, area_button_release, self);
   dt_gui_connect_motion(GTK_WIDGET(g->area), area_motion_notify, NULL, NULL, self);

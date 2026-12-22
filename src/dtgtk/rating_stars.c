@@ -17,6 +17,7 @@
 */
 
 #include "dtgtk/rating_stars.h"
+#include "gui/studio_private.h"
 #include "dtgtk/button.h"
 #include "dtgtk/paint.h"
 #include "control/control.h"
@@ -49,7 +50,7 @@ void dtgtk_cairo_paint_rating_star(cairo_t *cr,
     }
   }
 
-  dtgtk_cairo_paint_star(cr, x, y, w, h, flags, fill);
+  dt_studio_glyph(NULL, cr, dtgtk_cairo_paint_star, x, y, w, h, flags, fill);
 }
 
 static GtkWidget **_stars_buttons(GtkWidget *box)

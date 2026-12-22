@@ -24,10 +24,13 @@
 #include "control/conf.h"
 #include "control/control.h"
 #include "develop/develop.h"
+#include "develop/frame.h"
 #include "develop/imageop.h"
+#include "develop/pixelpipe_hb.h"
 #include "gui/accelerators.h"
 #include "gui/draw.h"
 #include "gui/gtk.h"
+#include "gui/studio.h"
 #include "imageio/imageio_common.h"
 #include "views/view.h"
 
@@ -40,6 +43,17 @@
 #include <strings.h>
 
 #define DT_CTL_LOG_HISTORY_SIZE 1000
+
+// a preview can finish and the next render start between two draws
+static gint64 _busy_since; // protected by control->log_mutex
+
+// main thread only, shared by the viewer and its snapshot
+static struct
+{
+  guint timeout;
+  gint64 deadline;
+  uint32_t frame;
+} _adjustment_busy;
 
 static float _action_process_accels_show(const gpointer target,
                                          const dt_action_element_t element,
@@ -492,6 +506,7 @@ void dt_control_cleanup(const gboolean withgui)
   dt_control_t *s = darktable.control;
   if(withgui)
   {
+    g_clear_handle_id(&_adjustment_busy.timeout, g_source_remove);
     // vacuum TODO: optional?
     // DT_DEBUG_SQLITE3_EXEC(dt_database_get(darktable.db), "PRAGMA incremental_vacuum(0)", NULL, NULL, NULL);
     // DT_DEBUG_SQLITE3_EXEC(dt_database_get(darktable.db), "vacuum", NULL, NULL, NULL);
@@ -526,6 +541,8 @@ gboolean dt_control_configure(GtkWidget *da,
 {
   // re-configure all components:
   dt_view_manager_configure(darktable.view_manager, event->width, event->height);
+  // fit restores the viewer margins asynchronously, after the zoom action
+  if(dt_studio_can_edit()) dt_studio_refresh();
   return TRUE;
 }
 
@@ -560,6 +577,43 @@ void dt_control_draw_busy_msg(cairo_t *cr, int width, int height)
   g_object_unref(layout);
 }
 
+static gboolean _check_adjustment(gpointer unused)
+{
+  _adjustment_busy.timeout = 0;
+  dt_control_queue_redraw_center();
+  return G_SOURCE_REMOVE;
+}
+
+static gboolean _show_busy(const gint64 busy)
+{
+  dt_dev_pixelpipe_t *pipe = darktable.develop ? darktable.develop->full.pipe : NULL;
+  if(!busy || !pipe || !dt_studio_can_edit())
+  {
+    _adjustment_busy.deadline = 0;
+    g_clear_handle_id(&_adjustment_busy.timeout, g_source_remove);
+    return busy != 0;
+  }
+
+  // the worker can already be processing the next value at expose time.
+  // only interrupt the photo if editing has stopped producing frames
+  dt_frame_t *frame = dt_dev_pixelpipe_frame(pipe);
+  const uint32_t id = frame ? dt_frame_id(frame) : 0;
+  dt_frame_unref(frame);
+  const gint64 now = g_get_monotonic_time();
+  const gint64 delay = 600 * G_TIME_SPAN_MILLISECOND;
+  if(!_adjustment_busy.deadline || _adjustment_busy.frame != id)
+  {
+    _adjustment_busy.frame = id;
+    _adjustment_busy.deadline = now + delay;
+  }
+  else _adjustment_busy.deadline = MAX(_adjustment_busy.deadline, busy + delay);
+  const gint64 wait = _adjustment_busy.deadline - now;
+  if(wait <= 0) return TRUE;
+  if(!_adjustment_busy.timeout)
+    _adjustment_busy.timeout = g_timeout_add((wait + 999) / 1000, _check_adjustment, NULL);
+  return FALSE;
+}
+
 void dt_control_expose(GtkWidget *widget, cairo_t *cr)
 {
   int pointerx, pointery;
@@ -573,13 +627,10 @@ void dt_control_expose(GtkWidget *widget, cairo_t *cr)
 
   dt_view_manager_expose(darktable.view_manager, cr, dc->width, dc->height, pointerx, pointery);
 
-  // draw busy indicator
   dt_pthread_mutex_lock(&dc->log_mutex);
-  if(dc->busy > 0)
-  {
-    dt_control_draw_busy_msg(cr, dc->width, dc->height);
-  }
+  const gint64 busy = dc->busy > 0 ? _busy_since : 0;
   dt_pthread_mutex_unlock(&dc->log_mutex);
+  if(_show_busy(busy)) dt_control_draw_busy_msg(cr, dc->width, dc->height);
 }
 
 gboolean dt_control_draw_endmarker(GtkWidget *widget,
@@ -1012,6 +1063,7 @@ void dt_control_busy_enter()
   if(!dt_control_running()) return;
   dt_control_t *dc = darktable.control;
   dt_pthread_mutex_lock(&dc->log_mutex);
+  if(!dc->busy) _busy_since = g_get_monotonic_time();
   dc->busy++;
   dt_pthread_mutex_unlock(&dc->log_mutex);
 }

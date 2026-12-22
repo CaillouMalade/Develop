@@ -113,6 +113,7 @@
 #include "develop/tiling.h"
 #include "dtgtk/drawingarea.h"
 #include "dtgtk/expander.h"
+#include "gui/studio_private.h"
 #include "gui/accelerators.h"
 #include "gui/color_picker_proxy.h"
 #include "gui/draw.h"
@@ -3297,6 +3298,7 @@ static gboolean area_draw(GtkWidget *widget,
                           cairo_t *cr,
                           dt_iop_module_t *self)
 {
+  dt_studio_painted(widget, "ds-graph");
   // Draw the widget equalizer view
   dt_iop_toneequalizer_gui_data_t *g = self->gui_data;
   if(g == NULL) return FALSE;
@@ -3381,10 +3383,8 @@ static gboolean area_draw(GtkWidget *widget,
       // histogram overflows controls in highlights : display warning
       cairo_save(g->cr);
       cairo_set_source_rgb(g->cr, 0.75, 0.50, 0.);
-      dtgtk_cairo_paint_warning
-        (g->cr,
-         g->graph_width - 2.5 * g->line_height, 0.5 * g->line_height,
-         2.0 * g->line_height, 2.0 * g->line_height, 0, NULL);
+      dt_studio_mark_icon(g->cr, DS_WARNING, g->graph_width - 2.5 * g->line_height,
+                          0.5 * g->line_height, 2.0 * g->line_height, 2.0 * g->line_height, 0);
       cairo_restore(g->cr);
     }
 
@@ -3393,10 +3393,8 @@ static gboolean area_draw(GtkWidget *widget,
       // histogram overflows controls in lowlights : display warning
       cairo_save(g->cr);
       cairo_set_source_rgb(g->cr, 0.75, 0.50, 0.);
-      dtgtk_cairo_paint_warning
-        (g->cr,
-         0.5 * g->line_height, 0.5 * g->line_height,
-         2.0 * g->line_height, 2.0 * g->line_height, 0, NULL);
+      dt_studio_mark_icon(g->cr, DS_WARNING, 0.5 * g->line_height, 0.5 * g->line_height,
+                          2.0 * g->line_height, 2.0 * g->line_height, 0);
       cairo_restore(g->cr);
     }
   }
@@ -3439,18 +3437,7 @@ static gboolean area_draw(GtkWidget *widget,
       cairo_line_to(g->cr, xn, yn);
       cairo_stroke(g->cr);
 
-      // bullets
-      cairo_set_line_width(g->cr, DT_PIXEL_APPLY_DPI(3));
-      cairo_arc(g->cr, xn, yn, DT_PIXEL_APPLY_DPI(4), 0, 2. * M_PI);
-      set_color(g->cr, darktable.bauhaus->graph_fg);
-      cairo_stroke_preserve(g->cr);
-
-      if(g->area_active_node == k)
-        set_color(g->cr, darktable.bauhaus->graph_fg);
-      else
-        set_color(g->cr, darktable.bauhaus->graph_bg);
-
-      cairo_fill(g->cr);
+      dt_studio_point(g->cr, xn, yn, g->area_active_node == k);
     }
   }
 
@@ -3838,6 +3825,7 @@ void gui_init(dt_iop_module_t *self)
   dt_action_define_iop(self, NULL, N_("graph"), GTK_WIDGET(wrapper), NULL);
   gtk_widget_set_vexpand(GTK_WIDGET(g->area), TRUE);
   gtk_widget_set_can_focus(GTK_WIDGET(g->area), TRUE);
+  dt_gui_add_class(GTK_WIDGET(g->area), "ds-graph");
   g_signal_connect(G_OBJECT(g->area), "draw", G_CALLBACK(area_draw), self);
   gtk_widget_add_events(GTK_WIDGET(g->area),
                         GDK_POINTER_MOTION_MASK | GDK_BUTTON_PRESS_MASK

@@ -200,9 +200,9 @@ void tree_on_row_activated(GtkTreeView       *treeview,
   }
 }
 
-static void _clipboard_advanced(GtkExpander *options, GParamSpec *spec, GtkTreeView *list)
+static void _clipboard_advanced(GtkToggleButton *options, GtkTreeView *list)
 {
-  const gboolean open = gtk_expander_get_expanded(options);
+  const gboolean open = gtk_toggle_button_get_active(options);
   gtk_tree_view_set_headers_visible(list, open);
   gtk_tree_view_column_set_visible(gtk_tree_view_get_column(list, 1), open);
   gtk_tree_view_column_set_visible(gtk_tree_view_get_column(list, 2), open);
@@ -294,7 +294,7 @@ int dt_gui_hist_dialog_new(dt_history_copy_item_t *d,
 #endif
 
   /* create the list of items */
-  d->items = GTK_TREE_VIEW(gtk_tree_view_new());
+  d->items = GTK_TREE_VIEW(dt_studio_tree_new());
   GtkWidget *scroll = dt_gui_scroll_wrap(GTK_WIDGET(d->items));
   gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll),
                                  GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
@@ -306,7 +306,7 @@ int dt_gui_hist_dialog_new(dt_history_copy_item_t *d,
                          G_TYPE_STRING, GDK_TYPE_PIXBUF, G_TYPE_UINT);
 
   /* enabled */
-  GtkCellRenderer *renderer = gtk_cell_renderer_toggle_new();
+  GtkCellRenderer *renderer = dt_studio_check_cell_new();
   gtk_cell_renderer_toggle_set_activatable(GTK_CELL_RENDERER_TOGGLE(renderer), TRUE);
   g_object_set_data(G_OBJECT(renderer), "column", (gint *)DT_HIST_ITEMS_COL_ENABLED);
   g_signal_connect(renderer, "toggled", G_CALLBACK(_gui_hist_item_toggled), d);
@@ -316,7 +316,7 @@ int dt_gui_hist_dialog_new(dt_history_copy_item_t *d,
      DT_HIST_ITEMS_COL_ENABLED, NULL);
 
   /* auto-init */
-  renderer = gtk_cell_renderer_toggle_new();
+  renderer = dt_studio_check_cell_new();
   gtk_cell_renderer_toggle_set_activatable(GTK_CELL_RENDERER_TOGGLE(renderer), TRUE);
   g_object_set_data(G_OBJECT(renderer), "column", (gint *)DT_HIST_ITEMS_COL_AUTOINIT);
   g_signal_connect(renderer, "toggled", G_CALLBACK(_gui_hist_item_toggled), d);
@@ -407,7 +407,7 @@ int dt_gui_hist_dialog_new(dt_history_copy_item_t *d,
   const dt_iop_order_t order = dt_ioppr_get_iop_order_version(imgid);
   char *label = g_strdup_printf("%s (%s)", _("module order"),
                                 dt_iop_order_string(order));
-  GtkWidget *iop_order = gtk_check_button_new_with_label(label);
+  GtkWidget *iop_order = dt_studio_check_new(label);
   g_free(label);
 
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(iop_order), d->copy_iop_order);
@@ -419,18 +419,17 @@ int dt_gui_hist_dialog_new(dt_history_copy_item_t *d,
     gtk_tree_view_column_set_expand(gtk_tree_view_get_column(d->items, 3), TRUE);
     gtk_tree_view_set_enable_search(d->items, FALSE);
     gchar *title = dt_studio_title(_("advanced options"));
-    options = gtk_expander_new(title);
+    GtkWidget *heading = dt_studio_label(title, "ds-param", 0.);
     g_free(title);
-    gtk_container_add(GTK_CONTAINER(options), iop_order);
-    dt_gui_dialog_add(dialog, options);
-    g_signal_connect(options, "notify::expanded", G_CALLBACK(_clipboard_advanced), d->items);
+    dt_gui_dialog_add(dialog, dt_studio_fold(heading, iop_order, FALSE, &options));
+    g_signal_connect(options, "toggled", G_CALLBACK(_clipboard_advanced), d->items);
   }
   else dt_gui_dialog_add(GTK_DIALOG(dialog), iop_order);
 
   g_signal_connect(dialog, "response", G_CALLBACK(_gui_hist_copy_response), d);
 
   gtk_widget_show_all(GTK_WIDGET(dialog));
-  if(studio) _clipboard_advanced(GTK_EXPANDER(options), NULL, d->items);
+  if(studio) _clipboard_advanced(GTK_TOGGLE_BUTTON(options), d->items);
 
   int res = GTK_RESPONSE_CANCEL;
 

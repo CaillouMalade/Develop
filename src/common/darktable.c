@@ -2126,9 +2126,9 @@ int dt_init(int argc,
           "%s\n"
           "\n"
           "please fix this and then run darktable again"), which_failed);
-      dt_gui_show_standalone_yes_no_dialog(_("darktable - unable to create directories"),
+      dt_gui_show_standalone_yes_no_dialog(_("Develop - unable to create directories"),
                                            user_dirs_failure_text,
-                                           _("_quit darktable"),
+                                           _("_quit Develop"),
                                            NULL);
       // There is no REAL need to free the string before exiting, but we do it
       // to avoid creating a code pattern that could be mistakenly copy-pasted

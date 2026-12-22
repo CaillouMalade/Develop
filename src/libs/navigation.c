@@ -29,6 +29,7 @@
 #include "gui/accelerators.h"
 #include "gui/cull.h"
 #include "gui/gtk.h"
+#include "gui/studio_private.h"
 #include "develop/frame.h"
 #include "libs/lib.h"
 #include "libs/lib_api.h"
@@ -36,8 +37,6 @@
 #include <ctype.h>
 
 DT_MODULE(1)
-
-#define DT_NAVIGATION_INSET 5
 
 typedef struct dt_lib_navigation_t
 {
@@ -213,6 +212,25 @@ int _entry_select(GtkWidget *w,
   return ret;
 }
 
+static gboolean _navigator_key(GtkEventControllerKey *controller, guint key, guint code,
+                               GdkModifierType state, dt_lib_module_t *self)
+{
+  if(state & (GDK_CONTROL_MASK | GDK_MOD1_MASK | GDK_META_MASK)) return FALSE;
+  const int dx = (key == GDK_KEY_Right) - (key == GDK_KEY_Left);
+  const int dy = (key == GDK_KEY_Down) - (key == GDK_KEY_Up);
+  if(!dx && !dy) return FALSE;
+
+  dt_dev_viewport_t *port = &darktable.develop->full;
+  float x, y, width, height;
+  if(dt_dev_get_zoom_bounds(port, &x, &y, &width, &height))
+  {
+    const float step = state & GDK_SHIFT_MASK ? .02f : .2f;
+    dt_dev_zoom_move(port, DT_ZOOM_POSITION, 0.f, 0,
+                     x + dx * step * width, y + dy * step * height, TRUE);
+  }
+  return TRUE;
+}
+
 void gui_init(dt_lib_module_t *self)
 {
   /* initialize ui widgets */
@@ -228,7 +246,12 @@ void gui_init(dt_lib_module_t *self)
      _("navigation\nclick or drag to position zoomed area in center view"));
 
   /* connect callbacks */
-  dt_gui_add_class(thumbnail, "dt_transparent_background");
+  dt_gui_add_class(thumbnail, "ds-preview");
+  gtk_widget_set_can_focus(thumbnail, TRUE);
+  atk_object_set_name(gtk_widget_get_accessible(thumbnail), _("navigator"));
+  atk_object_set_description(gtk_widget_get_accessible(thumbnail),
+                             _("drag or use arrows to pan a zoomed image, Shift for smaller steps"));
+  dt_gui_connect_key(thumbnail, _navigator_key, self);
   g_signal_connect(G_OBJECT(thumbnail), "draw",
                    G_CALLBACK(_lib_navigation_draw_callback), self);
   dt_gui_connect_click_all(thumbnail, _lib_navigation_button_press_callback, _lib_navigation_button_release_callback, self);
@@ -296,6 +319,7 @@ void gui_init(dt_lib_module_t *self)
   self->widget = gtk_overlay_new();
   gtk_container_add(GTK_CONTAINER(self->widget), thumbnail);
   gtk_overlay_add_overlay(GTK_OVERLAY(self->widget), d->zoom);
+  g_object_set_data(G_OBJECT(self->widget), "studio-zoom-control", d->zoom);
   dt_gui_add_class(self->widget, "dt_plugin_ui_main");
   gtk_widget_show_all(self->widget);
 
@@ -361,101 +385,74 @@ static void _draw_offview_arrow(cairo_t *cr,
   cairo_move_to(cr, ax1, ay1);
   cairo_line_to(cr, tipx, tipy);
   cairo_line_to(cr, ax2, ay2);
-  // dark halo first, then a white core, so it reads on any background
+  // separate the locator from bright highlights
   cairo_set_source_rgba(cr, 0., 0., 0., 0.7);
   cairo_set_line_width(cr, DT_PIXEL_APPLY_DPI(4) / scale);
   cairo_stroke_preserve(cr);
-  cairo_set_source_rgb(cr, 1., 1., 1.);
-  cairo_set_line_width(cr, DT_PIXEL_APPLY_DPI(2) / scale);
+  cairo_set_source_rgb(cr, 240. / 255, 144. / 255, 58. / 255);
+  cairo_set_line_width(cr, DT_PIXEL_APPLY_DPI(1.5) / scale);
   cairo_stroke(cr);
 }
 
-static gboolean _lib_navigation_draw_callback(GtkWidget *widget,
-                                              cairo_t *crf,
-                                              gpointer user_data)
+static gboolean _lib_navigation_draw_callback(GtkWidget *widget, cairo_t *cr, gpointer user_data)
 {
-  GtkAllocation allocation;
-  gtk_widget_get_allocation(widget, &allocation);
-  int width = allocation.width, height = allocation.height;
-
+  const int width = gtk_widget_get_allocated_width(widget);
+  const int height = gtk_widget_get_allocated_height(widget);
   dt_develop_t *dev = darktable.develop;
-
-  /* get the current style */
-  cairo_surface_t *cst = dt_cairo_image_surface_create(CAIRO_FORMAT_ARGB32, width, height);
-  cairo_t *cr = cairo_create(cst);
-
-  GtkStyleContext *context = gtk_widget_get_style_context(widget);
-  gtk_render_background(context, cr, 0, 0, allocation.width, allocation.height);
-
-  /* draw navigation image if available */
   dt_frame_t *frame = dev->image_storage.id == dev->preview_pipe->output_imgid
-    ? dt_dev_pixelpipe_frame(dev->preview_pipe)
-    : NULL;
-  // the colors GTK's surface shows
+    ? dt_dev_pixelpipe_frame(dev->preview_pipe) : NULL;
   cairo_surface_t *surface = dt_frame_device_surface(frame, DT_COLORSPACE_DISPLAY);
+  cairo_save(cr);
+  cairo_set_source_rgb(cr, 45. / 255, 45. / 255, 45. / 255);
+  cairo_paint(cr);
   if(surface)
   {
-    cairo_save(cr);
     const int wd = dt_frame_geometry(frame)->width;
     const int ht = dt_frame_geometry(frame)->height;
     const float scale = fminf(width / (float)wd, height / (float)ht);
-
-    cairo_translate(cr, width / 2.0, height / 2.0f);
+    cairo_save(cr);
+    cairo_translate(cr, (width - wd * scale) * .5, (height - ht * scale) * .5);
     cairo_scale(cr, scale, scale);
-    cairo_translate(cr, -.5f * wd, -.5f * ht);
-
     cairo_rectangle(cr, 0, 0, wd, ht);
+    cairo_clip(cr);
     cairo_set_source_surface(cr, surface, 0, 0);
     cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_GOOD);
-    cairo_fill(cr);
+    cairo_paint(cr);
 
-    // draw box where we are
-    float zoom_x, zoom_y, boxw, boxh;
-    if(dt_dev_get_zoom_bounds(&dev->full, &zoom_x, &zoom_y, &boxw, &boxh))
+    float x, y, w, h;
+    if(dt_dev_get_zoom_bounds(&dev->full, &x, &y, &w, &h))
     {
-      // Add a dark overlay on the picture to make it fade
+      // clip the shade to the photo even when panning beyond a mask edge
+      const double left = wd * (.5 + x - w / 2.);
+      const double top = ht * (.5 + y - h / 2.);
+      const double unit = DT_PIXEL_APPLY_DPI(1.) / scale;
       cairo_rectangle(cr, 0, 0, wd, ht);
-      cairo_set_source_rgba(cr, 0, 0, 0, 0.5);
+      cairo_rectangle(cr, left, top, wd * w, ht * h);
+      cairo_set_fill_rule(cr, CAIRO_FILL_RULE_EVEN_ODD);
+      cairo_set_source_rgba(cr, 0., 0., 0., .44);
       cairo_fill(cr);
-
-      // Repaint the original image in the area of interest. Isolate the box
-      // clip/translate in its own save so the off-view arrow below is drawn in
-      // plain thumbnail coordinates.
-      cairo_save(cr);
-      cairo_set_source_surface(cr, surface, 0, 0);
-      cairo_translate(cr, wd * (.5f + zoom_x), ht * (.5f + zoom_y));
-      boxw *= wd;
-      boxh *= ht;
-      cairo_rectangle(cr, -boxw / 2 - 1, -boxh / 2 - 1, boxw + 2, boxh + 2);
-      cairo_clip_preserve(cr);
-      cairo_fill_preserve(cr);
-
-      // Paint the external border in black
-      cairo_set_source_rgb(cr, 0., 0., 0.);
-      cairo_set_line_width(cr, DT_PIXEL_APPLY_DPI(1));
+      cairo_rectangle(cr, left, top, wd * w, ht * h);
+      cairo_set_source_rgba(cr, 0., 0., 0., .65);
+      cairo_set_line_width(cr, unit * 2.5);
+      cairo_stroke_preserve(cr);
+      cairo_set_source_rgb(cr, 240. / 255, 144. / 255, 58. / 255);
+      cairo_set_line_width(cr, unit);
       cairo_stroke(cr);
-
-      // Paint the internal border in white
-      cairo_set_source_rgb(cr, 1., 1., 1.);
-      cairo_rectangle(cr, -boxw / 2, -boxh / 2, boxw, boxh);
-      cairo_stroke(cr);
-      cairo_restore(cr);
-
-      // While editing a mask the viewport can be panned outside the image; the
-      // view box then shrinks against the thumbnail edge and disappears, losing
-      // any sense of where one is looking. Point an arrow the way it has gone.
-      _draw_offview_arrow(cr, wd, ht, zoom_x, zoom_y, scale);
+      _draw_offview_arrow(cr, wd, ht, x, y, scale);
     }
     cairo_restore(cr);
   }
+  if(gtk_widget_has_visible_focus(widget))
+  {
+    const double unit = DT_PIXEL_APPLY_DPI(1.);
+    cairo_rectangle(cr, unit * .5, unit * .5, width - unit, height - unit);
+    cairo_set_source_rgb(cr, 240. / 255, 144. / 255, 58. / 255);
+    cairo_set_line_width(cr, unit);
+    cairo_stroke(cr);
+  }
+  cairo_restore(cr);
   dt_frame_unref(frame);
-
-  /* blit memsurface into widget */
-  cairo_destroy(cr);
-  cairo_set_source_surface(crf, cst, 0, 0);
-  cairo_paint(crf);
-  cairo_surface_destroy(cst);
-
+  dt_studio_painted(widget, "ds-preview");
   return FALSE;
 }
 
@@ -469,24 +466,16 @@ static void _lib_navigation_set_position(dt_lib_module_t *self,
 
   if(d->dragging)
   {
-    const int inset = DT_NAVIGATION_INSET;
-    const float width = wd - 2 * inset;
-    const float height = ht - 2 * inset;
     dt_dev_viewport_t *port = &darktable.develop->full;
     int iwd, iht;
-    dt_dev_get_processed_size(port, &iwd, &iht);
+    if(!dt_dev_get_processed_size(port, &iwd, &iht) || iwd <= 0 || iht <= 0 || wd <= 0 || ht <= 0) return;
 
-    float zoom_x = fmaxf(
-      -.5,
-      fminf(((x - inset) / width - .5f) / (iwd * fminf(wd / (float)iwd,
-                                                       ht / (float)iht) / (float)wd),
-            .5));
-    float zoom_y = fmaxf(
-      -.5,
-      fminf(((y - inset) / height - .5f) / (iht * fminf(wd / (float)iwd,
-                                                        ht / (float)iht) / (float)ht),
-            .5));
-    dt_dev_zoom_move(port, DT_ZOOM_POSITION, 0.0f, 0, zoom_x, zoom_y, TRUE);
+    // invert the same fitted, centered transform used by the locator
+    const double scale = MIN((double)wd / iwd, (double)ht / iht);
+    const float zoom_x = CLAMP((x - .5 * wd) / (iwd * scale), -.5, .5);
+    const float zoom_y = CLAMP((y - .5 * ht) / (iht * scale), -.5, .5);
+    if(!dt_studio_loupe_target(zoom_x, zoom_y))
+      dt_dev_zoom_move(port, DT_ZOOM_POSITION, 0.0f, 0, zoom_x, zoom_y, TRUE);
   }
 }
 
@@ -503,12 +492,30 @@ static void _lib_navigation_motion_notify_callback(GtkEventControllerMotion *con
 
 static void _zoom_changed(GtkWidget *widget, gpointer user_data)
 {
-  int val = dt_bauhaus_combobox_get(widget);
-  if(val == -1 && 1 != sscanf(dt_bauhaus_combobox_get_text(widget), "%d", &val))
-    return;
+  const int val = dt_bauhaus_combobox_get(widget);
+  int level = val < 4 ? 0 : val == 4 ? 1 : 2;
+  gint64 percent = 0;
+  if(val < 0)
+  {
+    // a typed percentage and an item position can have the same number
+    const char *text = dt_bauhaus_combobox_get_text(widget);
+    if(!text) return;
+    char *end = NULL;
+    percent = g_ascii_strtoll(text, &end, 10);
+    while(g_ascii_isspace(*end)) end++;
+    if(*end == '%') end++;
+    while(g_ascii_isspace(*end)) end++;
+    if(*end || percent < 1 || percent > 1600)
+    {
+      _lib_navigation_control_redraw_callback(NULL, darktable.lib->proxy.navigation.module);
+      dt_control_log(_("enter a zoom between 1%% and 1600%%"));
+      return;
+    }
+    level = percent < 100 ? 0 : percent == 100 ? 1 : 2;
+  }
 
   // in cull the zoom shortcuts inspect the pair, leaving the editor at its current scale
-  if(dt_cull_inspect(val < 4 ? 0 : val == 4 ? 1 : 2)) return;
+  if(dt_cull_inspect(level)) return;
 
   dt_develop_t *dev = darktable.develop;
   if(!dev) return;
@@ -520,9 +527,11 @@ static void _zoom_changed(GtkWidget *widget, gpointer user_data)
   int closeup = 0;
   dt_dev_zoom_t zoom = DT_ZOOM_FREE;
 
-  if(val == 0u) // small
+  if(val < 0)
+    scale = percent / (100.0f * ppd);
+  else if(val == 0u) // small
     scale = 0.5 * dt_dev_get_zoom_scale(port, DT_ZOOM_FIT, 1.0, FALSE);
-  else if(val == 1u || val == -1u) // fit to screen
+  else if(val == 1u) // fit to screen
     zoom = DT_ZOOM_FIT;
   else if(val == 2u) // fill screen
     zoom = DT_ZOOM_FILL;
@@ -536,7 +545,7 @@ static void _zoom_changed(GtkWidget *widget, gpointer user_data)
     closeup = val - 5 + (ppd == 1.0f);
   }
   else
-    scale = val / 100.0f * ppd;
+    return;
 
   // Preset zoom picks (small / 50% / custom %) take DT_ZOOM_FREE with an
   // explicit scale — don't run them through the constrain soft caps.

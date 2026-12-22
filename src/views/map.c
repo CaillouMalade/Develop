@@ -30,6 +30,7 @@
 #include "control/conf.h"
 #include "control/control.h"
 #include "dtgtk/thumbtable.h"
+#include "gui/studio_private.h"
 #include "gui/accelerators.h"
 #include "gui/drag_and_drop.h"
 #include "gui/draw.h"
@@ -525,7 +526,7 @@ static GdkPixbuf *_init_image_pin()
   cairo_surface_t *cst = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
   cairo_t *cr = cairo_create(cst);
   cairo_set_source_rgba(cr, r, g, b, a);
-  dtgtk_cairo_paint_map_pin(cr, (h-w)/2, 0, w, h, 0, NULL); // keep the pin on left
+  dt_studio_mark_icon(cr, DS_LOCATION, (h-w)/2, 0, w, h, 0); // keep the pin on left
   cairo_destroy(cr);
 
   GdkPixbuf *pixbuf = gdk_pixbuf_get_from_surface(cst, 0, 0, w, h);

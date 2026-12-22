@@ -17,6 +17,7 @@
 */
 
 #include "control/jobs/control_jobs.h"
+#include "gui/studio_private.h"
 #include "common/collection.h"
 #include "common/delivery.h"
 #include "common/darktable.h"
@@ -48,6 +49,7 @@
 #include "imageio/imageio_rawspeed.h"
 
 #include "gui/gtk.h"
+#include "gui/studio_files.h"
 #include "gui/hist_dialog.h"
 #include "gui/studio.h"
 
@@ -1255,7 +1257,7 @@ static gboolean _delete_dialog_main_thread(gpointer user_data)
   dt_osx_disallow_fullscreen(dialog);
 #endif
 
-  GtkWidget *check = gtk_check_button_new_with_mnemonic(_("_apply to all"));
+  GtkWidget *check = dt_studio_check_new_with_mnemonic(_("_apply to all"));
   GtkWidget *area = gtk_message_dialog_get_message_area(GTK_MESSAGE_DIALOG(dialog));
   gtk_widget_set_halign(area, GTK_ALIGN_CENTER);
   gtk_container_add(GTK_CONTAINER(area), check);
@@ -2393,16 +2395,15 @@ void dt_control_move_images()
     return;
   }
 
-  GtkFileChooserNative *filechooser = gtk_file_chooser_native_new(
+  dt_studio_file_t *filechooser = dt_studio_file_new(
         _("select directory"), GTK_WINDOW(win), GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER,
         _("_select as destination"), _("_cancel"));
 
-  dt_conf_get_folder_to_file_chooser("ui_last/move_path", GTK_FILE_CHOOSER(filechooser));
-  if(gtk_native_dialog_run(GTK_NATIVE_DIALOG(filechooser)) == GTK_RESPONSE_ACCEPT)
+  dt_studio_file_restore("ui_last/move_path", filechooser);
+  if(dt_studio_file_run(filechooser) == GTK_RESPONSE_ACCEPT)
   {
-    dir = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(filechooser));
-    dt_conf_set_folder_from_file_chooser("ui_last/move_path",
-                                         GTK_FILE_CHOOSER(filechooser));
+    dir = dt_studio_file_get_filename(filechooser);
+    dt_studio_file_remember("ui_last/move_path", filechooser);
   }
   g_object_unref(filechooser);
 
@@ -2449,19 +2450,17 @@ void dt_control_copy_images()
     return;
   }
 
-  GtkFileChooserNative *filechooser =
-    gtk_file_chooser_native_new(_("select directory"),
+  dt_studio_file_t *filechooser =
+    dt_studio_file_new(_("select directory"),
                                 GTK_WINDOW(win), GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER,
                                 _("_select as destination"),
                                 _("_cancel"));
 
-  dt_conf_get_folder_to_file_chooser("ui_last/copy_path",
-                                     GTK_FILE_CHOOSER(filechooser));
-  if(gtk_native_dialog_run(GTK_NATIVE_DIALOG(filechooser)) == GTK_RESPONSE_ACCEPT)
+  dt_studio_file_restore("ui_last/copy_path", filechooser);
+  if(dt_studio_file_run(filechooser) == GTK_RESPONSE_ACCEPT)
   {
-    dir = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(filechooser));
-    dt_conf_set_folder_from_file_chooser("ui_last/copy_path",
-                                         GTK_FILE_CHOOSER(filechooser));
+    dir = dt_studio_file_get_filename(filechooser);
+    dt_studio_file_remember("ui_last/copy_path", filechooser);
   }
   g_object_unref(filechooser);
 

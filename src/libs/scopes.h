@@ -23,6 +23,7 @@
 #include "common/histogram.h"
 #include "common/iop_profile.h"
 #include "gui/gtk.h"
+#include "libs/lib.h"
 
 G_BEGIN_DECLS
 
@@ -172,6 +173,13 @@ extern void lib_histogram_draw_bkgd(const dt_scopes_mode_t *const self,
 // FIXME: is there any reason this needs to be called with an argument?
 extern void lib_histogram_update_tooltip(const dt_scopes_t *const scopes);
 
+// the 4-channel bins of the histogram mode, for a presenter drawn outside
+// the module. Read them with scopes->lock held
+const uint32_t *dt_scopes_hist_bins(const dt_scopes_mode_t *const self,
+                                    int *count,
+                                    uint32_t *peak,
+                                    gboolean *linear);
+
 #define dt_scopes_func_exists(mode, func) ((mode)->functions->func != NULL)
 
 // FIXME: print warning if func not defined in function table? -- but then how do we return a value?
@@ -188,6 +196,8 @@ extern void lib_histogram_update_tooltip(const dt_scopes_t *const scopes);
 static inline void dt_scopes_refresh(const dt_scopes_t *const scopes)
 {
   gtk_widget_queue_draw(scopes->scope_draw);
+  if(darktable.lib->proxy.histogram.presenter)
+    gtk_widget_queue_draw(darktable.lib->proxy.histogram.presenter);
 }
 
 static inline void dt_scopes_reprocess()

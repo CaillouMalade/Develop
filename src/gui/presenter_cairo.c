@@ -46,6 +46,7 @@ typedef struct _widget_t
   // pattern space, and the widget's size then: a reference holds all of
   // GTK's target, other widgets around this one too
   cairo_surface_t *kept;
+  cairo_surface_t *draft;
   cairo_matrix_t kept_matrix;
   int kept_width, kept_height;
 } _widget_t;
@@ -78,6 +79,39 @@ static cairo_t *_begin(dt_presenter_backend_t *self,
   return widget_cr;
 }
 
+// smooth just the small fit draft. bilinear sampling over the entire
+// high-density canvas competes with input on the gui thread
+static cairo_surface_t *_smooth_draft(_widget_t *w, cairo_surface_t *surface, const dt_frame_t *frame)
+{
+  const dt_frame_geometry_t *g = dt_frame_geometry(frame);
+  if(!w || !g->reduced) return surface;
+
+  // fit rounds each dimension down. pad the fractional last sample
+  // up to the viewer clip so the border stays put during the gesture
+  const int width = 2 * (g->width + 1);
+  const int height = 2 * (g->height + 1);
+  if(w->draft && (cairo_image_surface_get_width(w->draft) != width
+                  || cairo_image_surface_get_height(w->draft) != height))
+    g_clear_pointer(&w->draft, cairo_surface_destroy);
+  if(!w->draft)
+  {
+    w->draft = cairo_image_surface_create(CAIRO_FORMAT_RGB24, width, height);
+    cairo_surface_set_device_scale(w->draft, 2, 2);
+  }
+
+  // reuse storage only. the frame or its display encoding can change
+  // between draws even when the dimensions stay the same
+  cairo_t *cr = cairo_create(w->draft);
+  cairo_set_source_surface(cr, surface, 0, 0);
+  cairo_pattern_set_extend(cairo_get_source(cr), CAIRO_EXTEND_PAD);
+  cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BILINEAR);
+  cairo_paint(cr);
+  const gboolean ok = cairo_status(cr) == CAIRO_STATUS_SUCCESS;
+  cairo_destroy(cr);
+  if(!ok) g_clear_pointer(&w->draft, cairo_surface_destroy);
+  return w->draft ? w->draft : surface;
+}
+
 static gboolean _image(dt_presenter_backend_t *self,
                        void *data,
                        cairo_t *cr,
@@ -92,7 +126,7 @@ static gboolean _image(dt_presenter_backend_t *self,
   if(!surface) return FALSE;
 
   cairo_save(cr);
-  cairo_set_source_surface(cr, surface, x, y);
+  cairo_set_source_surface(cr, _smooth_draft(data, surface, image->frame), x, y);
   cairo_pattern_set_filter(cairo_get_source(cr), image->filter);
   cairo_paint(cr);
   cairo_restore(cr);
@@ -193,14 +227,17 @@ static void _end(dt_presenter_backend_t *self,
 static void _clear(dt_presenter_backend_t *self,
                    void *data)
 {
-  if(data) _drop(data);
+  _widget_t *w = data;
+  if(!w) return;
+  _drop(w);
+  g_clear_pointer(&w->draft, cairo_surface_destroy);
 }
 
 static void _release(dt_presenter_backend_t *self,
                      void **data)
 {
   if(!*data) return;
-  _drop(*data);
+  _clear(self, *data);
   g_free(*data);
   *data = NULL;
 }

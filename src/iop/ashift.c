@@ -37,6 +37,7 @@
 #include "gui/gtk.h"
 #include "iop/iop_api.h"
 #include "gui/guides.h"
+#include "gui/studio.h"
 
 #include <assert.h>
 #include <gtk/gtk.h>
@@ -4850,8 +4851,10 @@ int button_pressed(dt_iop_module_t *self,
   float wd, ht;
   if(!dt_dev_get_preview_size(self->dev, &wd, &ht)) return 1;
 
-  // if we start to draw a straightening line
-  if(!g->lines && which == GDK_BUTTON_SECONDARY)
+  // if we start to draw a straightening line. Studio opens this module from its
+  // rotate cursor, where the primary button is the one that draws
+  if(!g->lines && (which == GDK_BUTTON_SECONDARY
+                   || (which == GDK_BUTTON_PRIMARY && dt_studio_active())))
   {
     dt_control_change_cursor("crosshair");
     g->straightening = TRUE;

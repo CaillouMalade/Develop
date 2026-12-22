@@ -16,6 +16,8 @@
    along with darktable.  If not, see <http://www.gnu.org/licenses/>.
  */
 #include "gui/gtk.h"
+#include "gui/studio_private.h"
+#include "gui/studio_files.h"
 #include "lua/types.h"
 #include "lua/widget/common.h"
 
@@ -43,10 +45,10 @@ static int is_directory_member(lua_State *L)
   luaA_to(L,lua_file_chooser_button,&file_chooser_button,1);
   if(lua_gettop(L) > 2) {
     const gboolean is_directory = lua_toboolean(L,3);
-    gtk_file_chooser_set_action(GTK_FILE_CHOOSER(file_chooser_button->widget),is_directory?GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER:GTK_FILE_CHOOSER_ACTION_OPEN);
+    dt_studio_location_set_directory(file_chooser_button->widget, is_directory);
     return 0;
   }
-  lua_pushboolean(L,gtk_file_chooser_get_action(GTK_FILE_CHOOSER(file_chooser_button->widget)) == GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER);
+  lua_pushboolean(L,dt_studio_location_directory(file_chooser_button->widget));
   return 1;
 }
 
@@ -56,10 +58,10 @@ static int title_member(lua_State *L)
   luaA_to(L,lua_file_chooser_button,&file_chooser_button,1);
   if(lua_gettop(L) > 2) {
     const char * title = luaL_checkstring(L,3);
-    gtk_file_chooser_button_set_title(GTK_FILE_CHOOSER_BUTTON(file_chooser_button->widget),title);
+    dt_studio_location_set_title(file_chooser_button->widget, title);
     return 0;
   }
-  lua_pushstring(L,gtk_file_chooser_button_get_title(GTK_FILE_CHOOSER_BUTTON(file_chooser_button->widget)));
+  lua_pushstring(L,dt_studio_location_title(file_chooser_button->widget));
   return 1;
 }
 
@@ -69,12 +71,10 @@ static int value_member(lua_State *L)
   luaA_to(L,lua_file_chooser_button,&file_chooser_button,1);
   if(lua_gettop(L) > 2) {
     const char * value = luaL_checkstring(L,3);
-    gtk_file_chooser_set_filename(GTK_FILE_CHOOSER(file_chooser_button->widget),value);
+    dt_studio_location_set(file_chooser_button->widget, value);
     return 0;
   }
-  gchar *filename = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(file_chooser_button->widget));
-  lua_pushstring(L,filename);
-  g_free(filename);
+  lua_pushstring(L, dt_studio_location_get(file_chooser_button->widget));
   return 1;
 }
 
@@ -82,7 +82,7 @@ static int tostring_member(lua_State *L)
 {
   lua_file_chooser_button widget;
   luaA_to(L, lua_file_chooser_button, &widget, 1);
-  const gchar *text = gtk_file_chooser_button_get_title(GTK_FILE_CHOOSER_BUTTON(widget->widget));
+  const gchar *text = dt_studio_location_title(widget->widget);
   gchar *res = g_strdup_printf("%s (\"%s\")", G_OBJECT_TYPE_NAME(widget->widget), text ? text : "");
   lua_pushstring(L, res);
   g_free(res);
@@ -91,7 +91,7 @@ static int tostring_member(lua_State *L)
 
 int dt_lua_init_widget_file_chooser_button(lua_State* L)
 {
-  dt_lua_init_widget_type(L,&file_chooser_button_type,lua_file_chooser_button,GTK_TYPE_FILE_CHOOSER_BUTTON);
+  dt_lua_init_widget_type(L,&file_chooser_button_type,lua_file_chooser_button,dt_studio_location_get_type());
 
   lua_pushcfunction(L, tostring_member);
   dt_lua_gtk_wrap(L);

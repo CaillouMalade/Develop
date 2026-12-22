@@ -368,7 +368,7 @@ static void _filename_widget_init(dt_lib_filtering_rule_t *rule, const dt_collec
   // the name tree
   GtkTreeModel *model
       = GTK_TREE_MODEL(gtk_list_store_new(TREE_NUM_COLS, G_TYPE_STRING, G_TYPE_STRING, G_TYPE_STRING, G_TYPE_INT));
-  filename->name_tree = gtk_tree_view_new_with_model(model);
+  filename->name_tree = dt_studio_tree_new_with_model(model);
   gtk_widget_show(filename->name_tree);
   gtk_widget_set_tooltip_text(filename->name_tree, _("click to select filename\n"
                                                      "ctrl+click to select multiple values"));
@@ -394,7 +394,7 @@ static void _filename_widget_init(dt_lib_filtering_rule_t *rule, const dt_collec
   // the extension tree
   model
       = GTK_TREE_MODEL(gtk_list_store_new(TREE_NUM_COLS, G_TYPE_STRING, G_TYPE_STRING, G_TYPE_STRING, G_TYPE_INT));
-  filename->ext_tree = gtk_tree_view_new_with_model(model);
+  filename->ext_tree = dt_studio_tree_new_with_model(model);
   gtk_widget_show(filename->ext_tree);
   gtk_widget_set_tooltip_text(filename->ext_tree, _("click to select extension\n"
                                                     "ctrl+click to select multiple values"));

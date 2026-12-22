@@ -1545,8 +1545,27 @@ gboolean dt_handle_dialog_enter(GtkEventControllerKey *key,
 {
   if(keyval == GDK_KEY_Return || keyval == GDK_KEY_KP_Enter)
   {
-    gtk_dialog_response(GTK_DIALOG(gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(key))),
-                        GTK_RESPONSE_ACCEPT);
+    GtkWidget *dialog = dt_gui_get_widget(key);
+    GtkWidget *focus = gtk_window_get_focus(GTK_WINDOW(dialog));
+    // GTK3 sends the event to the window before the focused control. Never
+    // accept an import or an edit when Enter belongs to a control in it.
+    if(focus)
+    {
+      if(GTK_IS_BUTTON(focus))
+      {
+        if(gtk_widget_is_sensitive(focus)) gtk_button_clicked(GTK_BUTTON(focus));
+        return TRUE;
+      }
+      GtkStyleContext *ctx = gtk_widget_get_style_context(focus);
+      if(GTK_IS_COMBO_BOX(focus) || GTK_IS_LIST_BOX_ROW(focus)
+         || gtk_widget_get_ancestor(focus, GTK_TYPE_POPOVER)
+         || gtk_style_context_has_class(ctx, "ds-range")
+         || gtk_style_context_has_class(ctx, "ds-rail")
+         || gtk_style_context_has_class(ctx, "ds-selector")
+         || gtk_style_context_has_class(ctx, "ds-option"))
+        return FALSE;
+    }
+    gtk_dialog_response(GTK_DIALOG(dialog), GTK_RESPONSE_ACCEPT);
     return TRUE;
   }
   return FALSE;

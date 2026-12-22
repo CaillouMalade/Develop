@@ -1,15 +1,402 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 
 /* Keep structural styling independent of the optional processing-panel theme. */
-@define-color ds_chrome #1e1e1e;
+@define-color ds_chrome #2d2d2d;
 @define-color ds_tool #2d2d2d;
-@define-color ds_rule #181818;
-@define-color ds_ink #c7c7c7;
-@define-color ds_accent #f39a39;
-@define-color ds_field #414141;
+@define-color ds_rule #191919;
+@define-color ds_ink #c3c3c3;
+@define-color ds_accent #f0903a;
+@define-color ds_field #232323;
+@define-color graph_bg @ds_field;
+@define-color graph_exterior @ds_tool;
+@define-color graph_border @ds_rule;
+@define-color graph_grid #414141;
+@define-color graph_fg @ds_ink;
+@define-color graph_fg_active @ds_accent;
+@define-color graph_overlay #969696;
+
+/* Controls share a surface across the viewer, hosted modules and windows
+   opened from other windows. GTK retains text composition, focus and ATK. */
+window.ds-window, dialog.ds-window, popover.ds-menu, menu.ds-menu,
+menubar.ds-menu, headerbar.ds-header, toolbar.ds-header, tooltip, .ds-file {
+  background: @ds_tool;
+  color: @ds_ink;
+  font-family: "Segoe UI", "Helvetica Neue", sans-serif;
+  font-size: 9.5pt;
+  text-shadow: none;
+}
+.ds-window label, .ds-menu label { text-shadow: none; }
+tooltip {
+  border: .75pt solid @ds_rule;
+  border-radius: 3pt;
+  padding: 3pt 5.25pt;
+  box-shadow: none;
+}
+tooltip label, label.ds-hint {
+  color: @ds_ink;
+  font-family: "Segoe UI", "Helvetica Neue", sans-serif;
+  font-size: 9.5pt;
+}
+label.ds-figures { font-feature-settings: "tnum"; }
+.ds-window separator, .ds-menu separator { background: @ds_rule; padding: 0; min-height: .75pt; }
+.ds-window frame > border, .ds-window separator.vertical { border-color: @ds_rule; }
+.ds-window frame > border { border-radius: 2.25pt; }
+.ds-command, .ds-item, .ds-menu modelbutton, .ds-check, .ds-choice-host button,
+.ds-input, .ds-stepper, .ds-stepper button, .ds-swatch, .ds-file button {
+  background: #414141;
+  color: @ds_ink;
+  border: none;
+  border-radius: 2.25pt;
+  box-shadow: none;
+  text-shadow: none;
+  -gtk-icon-shadow: none;
+  outline: none;
+  transition: none;
+  min-height: 15pt;
+  min-width: 0;
+  margin: 0;
+  padding: 1.5pt 4.5pt;
+}
+.ds-command:hover, .ds-stepper button:hover, .ds-choice-host button:hover, .ds-swatch:hover {
+  color: #eee;
+  background: #535353;
+}
+.ds-command:active, .ds-command:checked, .ds-choice-host button:checked {
+  color: @ds_accent;
+  background: @ds_rule;
+}
+.ds-command:disabled, .ds-input:disabled, .ds-check:disabled, .ds-stepper:disabled {
+  color: #777;
+}
+.ds-command label, .ds-check label, .ds-choice-host label, .ds-item label,
+.ds-menu modelbutton label, .ds-stepper button { color: inherit; }
+.ds-command:focus, .ds-check:focus, .ds-swatch:focus {
+  box-shadow: inset 0 0 0 .75pt #a36b3c;
+}
+.ds-command.suggested-action, button#studio-output-export, .ds-window .ds-command.default {
+  background: @ds_accent;
+  color: @ds_rule;
+  font-weight: 600;
+}
+.ds-command.destructive-action { background: #793d34; color: #ffe5dd; }
+.ds-command.suggested-action:disabled, .ds-window .ds-command.default:disabled {
+  background: #49433f;
+  color: #80766e;
+}
+.ds-command.flat, .ds-window .dt_module_btn, .ds-menu .ds-command,
+.ds-window .dt_plugin_ui .ds-command:not(.ds-text), .ds-command.toggle.flat {
+  background: transparent;
+  color: #a0a0a0;
+  padding: 0;
+  min-height: 0;
+}
+.ds-window .dt_module_btn.ds-command, .ds-menu .dt_module_btn.ds-command,
+.ds-window .dt_plugin_ui .dt_module_btn.ds-command {
+  min-width: 16.5pt;
+  min-height: 16.5pt;
+  padding: 2.25pt;
+  margin: 0;
+  border-radius: 2.25pt;
+}
+.ds-window .dt_module_btn:hover, .ds-menu .ds-command:hover, .ds-window .dt_plugin_ui .ds-command:hover {
+  color: #eee;
+  background: #434343;
+}
+.ds-window .dt_module_btn:checked, .ds-window .dt_plugin_ui .ds-command:checked { color: @ds_accent; }
+.ds-window .ds-input, .ds-window .ds-stepper, .ds-menu .ds-input, .ds-menu .ds-stepper,
+.ds-choice-host button, .ds-menu .ds-choice-host button { background: @ds_field; }
+.ds-input:focus, .ds-stepper:focus {
+  box-shadow: inset 0 0 0 .75pt @ds_accent;
+  color: #efefef;
+}
+.ds-input selection, .ds-stepper selection, .ds-input text selection {
+  background: #88542a;
+  color: white;
+}
+.ds-input text, .ds-stepper entry { background: @ds_field; color: @ds_ink; }
+.ds-stepper { padding: 0 0 0 3pt; }
+.ds-stepper button { background: #393939; border-radius: 0; padding: 0 2.25pt; min-width: 12pt; }
+.ds-stepper button:active { color: @ds_accent; }
+.ds-check { background: transparent; padding: .75pt 1.5pt; }
+.ds-check check, .ds-check radio, .ds-item check, .ds-item radio,
+.ds-list check, .ds-list radio, .ds-menu modelbutton check, .ds-menu modelbutton radio {
+  min-width: 9pt;
+  min-height: 9pt;
+  padding: 0;
+  margin: .75pt 3pt .75pt 0;
+  color: @ds_rule;
+  border: .75pt solid #8a8a8a;
+  border-radius: 1.5pt;
+  background: #191919;
+  box-shadow: none;
+  -gtk-icon-shadow: none;
+}
+.ds-check radio, .ds-list radio, .ds-item radio { border-radius: 50%; }
+.ds-check check:checked, .ds-check radio:checked, .ds-item check:checked, .ds-item radio:checked,
+.ds-list check:checked, .ds-list radio:checked, .ds-menu modelbutton check:checked, .ds-menu modelbutton radio:checked {
+  background: @ds_accent;
+  border-color: @ds_accent;
+  color: #232323;
+}
+.ds-check check:indeterminate, .ds-list check:indeterminate { background: #ad804b; }
+/* a Studio check paints its own mark beside the label; without the stock
+   indicator GTK names it a button, which must not look like one */
+button.ds-studio-check, button.ds-studio-check:hover, button.ds-studio-check:checked,
+button.ds-studio-check:active, button.ds-studio-check:disabled,
+#workspace button.ds-studio-check, #studio-review button.ds-studio-check,
+#studio-import-dialog button.ds-studio-check {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  outline: none;
+  min-height: 0;
+  padding: .75pt 1.5pt;
+}
+button.ds-studio-check label { color: @ds_ink; padding: 0 0 0 1.5pt; }
+button.ds-studio-check:disabled label { color: #6e6e6e; }
+.ds-list-canvas { background: @ds_tool; color: @ds_ink; font-size: 9.25pt; }
+#studio-metadata-dialog .ds-list-canvas { background: @ds_field; }
+/* These are our own disclosure and state marks. Do not inherit symbols
+   from whichever desktop theme happened to be installed. */
+.ds-window check, .ds-window radio, .ds-menu check, .ds-menu radio {
+  -gtk-icon-source: none;
+  -gtk-icon-shadow: none;
+  -gtk-icon-transform: none;
+  transition: none;
+}
+.ds-window check:checked, .ds-menu check:checked { -gtk-icon-source: url("../pixmaps/develop-ui-check.svg"); }
+.ds-window radio:checked, .ds-menu radio:checked { -gtk-icon-source: url("../pixmaps/develop-ui-dot.svg"); }
+.ds-window check:indeterminate, .ds-menu check:indeterminate {
+  -gtk-icon-source: url("../pixmaps/develop-ui-dash.svg");
+}
+.ds-file arrow, .ds-window menubutton arrow {
+  -gtk-icon-source: url("../pixmaps/develop-ui-down.svg");
+  min-height: 9pt;
+  min-width: 9pt;
+}
+.ds-list expander {
+  min-width: 9pt;
+  min-height: 9pt;
+  margin-right: 3pt;
+}
+.ds-list expander, .ds-menu arrow {
+  -gtk-icon-transform: none;
+  -gtk-icon-source: url("../pixmaps/develop-ui-next.svg");
+}
+.ds-list expander:checked, .ds-menu arrow.down {
+  -gtk-icon-source: url("../pixmaps/develop-ui-down.svg");
+}
+.ds-menu arrow.left, .ds-list:dir(rtl) expander:not(:checked) { -gtk-icon-transform: rotate(180deg); }
+.ds-choice-host arrow, .ds-menu .ds-choice-host arrow {
+  -gtk-icon-source: url("../pixmaps/develop-ui-choice.svg");
+  -gtk-icon-transform: none;
+  min-height: 9pt;
+  min-width: 9pt;
+}
+.ds-split > separator {
+  background: @ds_rule;
+  background-image: none;
+  border: none;
+  min-height: 2.25pt;
+  min-width: 2.25pt;
+}
+.ds-split > separator:hover { background: @ds_accent; }
+.ds-list-row { color: @ds_ink; outline: none; }
+.ds-list-row:focus { box-shadow: inset 0 0 0 .75pt #a36b3c; }
+.ds-stepper button.up { -gtk-icon-source: url("../pixmaps/develop-ui-inc.svg"); }
+.ds-stepper button.down { -gtk-icon-source: url("../pixmaps/develop-ui-dec.svg"); }
+.ds-location, .ds-font {
+  background: @ds_field;
+  padding: 0 3.75pt;
+  min-height: 16.5pt;
+}
+.ds-location .ds-location-path { margin: 0 4.5pt; }
+#studio-suggestion-menu { background: #292929; padding: 3pt; border: 1px solid #555; }
+#studio-suggestions { background: #292929; color: @ds_ink; font-size: 9pt; }
+#studio-suggestions:hover { background: #393939; }
+#studio-suggestions:selected { background: #525252; color: white; }
+#studio-files .ds-file-title { color: @ds_ink; font-weight: 600; padding: 0 3pt; }
+#studio-files #studio-file-list { background: #282828; border-radius: 2.25pt; }
+#studio-files #studio-file-list:selected { background: #535353; color: #fff; }
+#studio-files #studio-file-list header button { background: #383838; }
+#studio-files #studio-file-list header button:hover { background: #444; }
+#studio-files #studio-file-submit, #studio-files #studio-file-cancel,
+#studio-files #studio-file-keep, #studio-files #studio-file-replace { min-width: 48pt; }
+#studio-files .ds-input, #studio-files .ds-selector { min-height: 19.5pt; }
+#studio-files #studio-file-filter { min-width: 100pt; }
+#studio-files #studio-file-status { padding: 0 3pt; }
+switch.ds-check { background: @ds_rule; min-width: 22.5pt; border-radius: 8.25pt; padding: 1.5pt; }
+switch.ds-check slider { background: #a0a0a1; border-radius: 6.75pt; min-width: 10.5pt; }
+switch.ds-check:checked slider { background: @ds_accent; }
+menu.ds-menu, popover.ds-menu {
+  border: .75pt solid #484848;
+  border-radius: 3pt;
+  box-shadow: 0 3pt 7.5pt rgba(0,0,0,.4);
+  padding: 3pt;
+}
+.ds-menu .ds-item, .ds-menu modelbutton {
+  background: transparent;
+  padding: 1.5pt 6pt;
+  min-height: 15pt;
+}
+.ds-menu .ds-item:hover, .ds-menu modelbutton:hover, .ds-menu .ds-item:selected {
+  background: #494949;
+  color: #fff;
+}
+.ds-menu .ds-item:disabled, .ds-menu modelbutton:disabled { color: #777; }
+.ds-menu accelerator { color: #969696; }
+.ds-menu .ds-item:checked, .ds-menu modelbutton:checked { color: @ds_accent; }
+#workspace, #studio-settings-nav, #studio-metadata-dialog { color: @ds_ink; background: @ds_tool; }
+#workspace { padding: 9pt 12pt; margin: 0; min-width: 268pt; }
+#workspace label { padding: 0; margin: 0; font-size: 9.5pt; background: transparent; }
+#workspace .dt_workspace_template_radio_cell { padding: 0; background: @ds_tool; }
+#workspace button, #workspace entry { min-height: 18pt; padding: 1.5pt 6pt; }
+#workspace button label { padding: 0; }
+#workspace checkbutton { padding: 3pt 0; }
+#workspace label.ds-settings-title, #studio-recipe-dialog label.ds-settings-title,
+#studio-metadata-dialog label.ds-settings-title, #studio-settings-nav label.ds-settings-title {
+  padding: 7.5pt 0 4.5pt; color: #d1d1d1; background: transparent; font-size: 10.25pt; font-weight: 600;
+}
+#studio-metadata-dialog .ds-list { background: @ds_field; }
+#studio-metadata-dialog #studio-include { min-width: 105pt; padding: 0 12pt 6pt 6pt; }
+#studio-metadata-dialog #studio-overrides { border-left: .75pt solid @ds_rule; padding: 0 6pt 6pt 12pt; }
+#studio-metadata-dialog label.ds-settings-title { padding-bottom: 9pt; }
+#studio-metadata-dialog #studio-overrides scrolledwindow { background: @ds_field; }
+#studio-metadata-dialog .ds-check { padding: 2.25pt 3pt 2.25pt 0; }
+#studio-settings-nav { min-width: 132pt; padding: 6pt; border-right: .75pt solid @ds_rule; }
+#studio-settings-nav label.ds-settings-title { padding: 6pt 8.25pt 11.25pt; font-size: 11pt; }
+#studio-settings-nav #studio-settings-pages { background: @ds_tool; border: none; padding: 0; }
+#studio-settings-nav #studio-settings-pages row {
+  color: #afafaf; background: @ds_tool; padding: 3pt 7.5pt; min-height: 18pt; border-radius: 3pt;
+  border: none; margin: .75pt 0; box-shadow: none; outline: none;
+}
+#studio-settings-nav #studio-settings-pages row:hover { color: #e3e3e3; background: #393939; }
+#studio-settings-nav #studio-settings-pages row:selected { color: @ds_accent; background: #202020; }
+#studio-settings-nav #studio-settings-pages row:focus { box-shadow: inset 0 0 0 .75pt #a36b3c; }
+#studio-settings-nav #studio-settings-pages label.ds-settings-label {
+  color: inherit; font-size: 9.5pt; padding: 0 3pt 0 6pt; background: transparent;
+}
+#preferences-notebook #pref_section > label {
+  color: #d3d3d3; font-size: 10.25pt; font-weight: 600; padding: 4.5pt 0;
+}
+#preferences-notebook #preferences-box stack > box { background: @ds_tool; padding: 6pt 10.5pt; }
+#preferences-notebook #preferences-box stack > scrolledwindow { background: @ds_tool; padding: 6pt 10.5pt; }
+#preferences-notebook #preferences-box grid .ds-input, #preferences-notebook #preferences-box .ds-stepper,
+#preferences-notebook #preferences-box grid .ds-choice-host { margin: .75pt 0; }
+#preferences-notebook #preferences-box grid .ds-input { min-height: 14.25pt; padding: 0 4.5pt; }
+#preferences-notebook #preferences-box grid .ds-check { padding: 0; min-height: 15pt; }
+#studio-date-picker { padding: 6pt; }
+#studio-periods { padding: 1.5pt; }
+#studio-periods > box:last-child { margin-top: 6pt; }
+#studio-periods > box:last-child button { padding: 0 5.25pt; background: #444; }
+#studio-periods > box:last-child button:hover { background: #555; }
+#studio-periods #studio-date-value { min-width: 126pt; }
+#studio-date-picker label { font-size: 9pt; }
+#studio-dates label.ds-month { font-size: 9.5pt; font-weight: 600; }
+#studio-dates label.ds-weekday { font-size: 8.25pt; color: #999; min-height: 16.5pt; }
+#studio-dates button, #studio-dates button#studio-button {
+  padding: 0; min-height: 17.25pt; min-width: 19.5pt; margin: .75pt; border-radius: 2.25pt;
+  background: transparent; color: @ds_ink;
+}
+#studio-dates button:hover { background: #494949; }
+#studio-date-picker #studio-dates button.ds-day-mark { color: @ds_accent; }
+#studio-date-picker #studio-dates button.ds-day-selected,
+#studio-date-picker #studio-dates button.ds-day-selected label {
+  background: @ds_accent;
+  border-radius: 2.25pt;
+  color: #191919;
+}
+#studio-date-picker #studio-dates button.ds-day-selected label { font-weight: 600; }
+#studio-date-picker #studio-periods > box:last-child button label { background: transparent; }
+#studio-date-picker #studio-dates button.ds-day-selected:focus { box-shadow: inset 0 0 0 .75pt #f9ceaa; }
+#dt-range-band.ds-band { min-height: 18pt; background: @ds_field; color: @ds_ink; border: none; }
+#dt-range-band.ds-band:focus { box-shadow: inset 0 0 0 .75pt @ds_accent; }
+#dt-range-band-graph { color: #777; }
+#dt-range-band-icons { color: @ds_ink; }
+#dt-range-band-cursor { color: @ds_accent; }
+.ds-tabs, .ds-tabs > stack, .ds-tabs > header, .ds-tabs > header > tabs,
+.ds-list, .ds-list.view, .ds-list.view:backdrop, .ds-list row,
+.ds-window scrolledwindow, .ds-window viewport, .ds-window .dt_plugin_ui,
+.ds-disclosure, .ds-window .dt_plugin, .ds-window .ds-sheet,
+.ds-workspace, .ds-list .ds-flow-child {
+  border: none;
+  background: @ds_tool;
+  color: @ds_ink;
+  box-shadow: none;
+}
+.ds-tabs > header > tabs > tab, .ds-list header button {
+  background: #393939;
+  margin: 0 .375pt;
+  padding: .75pt 3pt;
+  border: none;
+  border-radius: 1.5pt;
+  min-height: 15pt;
+  box-shadow: none;
+  color: @ds_ink;
+}
+.ds-tabs > header > tabs > tab:checked, .ds-list header button:active {
+  background: @ds_rule;
+  color: @ds_accent;
+}
+.ds-tabs > header > tabs > tab label, .ds-list header button label {
+  border: none;
+  color: inherit;
+  font-size: 9pt;
+  font-weight: 500;
+}
+.ds-tabs > header > tabs > tab:checked label { color: @ds_accent; border: none; }
+.ds-tabs > header > tabs > tab:hover, .ds-list header button:hover { background: #484848; }
+.ds-list.view:selected, .ds-list.view:selected:backdrop, .ds-list row:selected,
+.ds-list .ds-flow-child:selected, .ds-calendar:selected {
+  color: white;
+  background: #505050;
+}
+.ds-list.view:hover, .ds-list row:hover, .ds-list .ds-flow-child:hover { background: #414141; }
+.ds-list .ds-flow-child:focus, .ds-window .ds-sheet:focus {
+  outline: .75pt solid @ds_accent;
+  outline-offset: -.75pt;
+}
+.ds-list.view, .ds-list row { font-size: 9.25pt; }
+.ds-progress trough { background: @ds_field; min-height: 3pt; border: none; }
+.ds-progress progress { background: @ds_accent; min-height: 3pt; border: none; }
+scrollbar.ds-scroll, scrollbar.ds-scroll trough, scrollbar.ds-scroll slider {
+  background: transparent;
+  border: none;
+  margin: 0;
+  padding: 0;
+  min-width: 4.5pt;
+  min-height: 4.5pt;
+  box-shadow: none;
+}
+scrollbar.ds-scroll slider { border-radius: 3pt; background: #555; }
+scrollbar.ds-scroll slider:hover { background: #777; }
+scrollbar.ds-scroll.vertical slider { min-height: 22.5pt; }
+scrollbar.ds-scroll.horizontal slider { min-width: 22.5pt; }
+#studio-drawer .dt_plugin_ui, #studio-drawer .dt_plugin, #studio-drawer .dt_plugin_ui label {
+  font-size: 9pt;
+  color: @ds_ink;
+}
+#studio-drawer .dt_plugin_ui .ds-rail, #studio-drawer .dt_plugin_ui .ds-selector,
+#studio-drawer .dt_plugin_ui .ds-option, .ds-rail, .ds-selector, .ds-option, .ds-span {
+  background: transparent;
+  color: @ds_ink;
+  margin: 0;
+  padding: 0;
+  border: none;
+  box-shadow: none;
+}
+#studio-drawer .dt_plugin_ui .ds-command { border-radius: 1.5pt; }
+#studio-drawer .dt_plugin_ui .ds-command:checked { color: @ds_accent; }
+#studio-drawer .ds-tabs > header > tabs > tab { padding: 0 2.25pt; }
+#studio-drawer .ds-tabs > header > tabs > tab label { font-size: 8.5pt; }
+
+/* the window supplies the common backdrop once. Painting it again in
+   the root and frame adds two full-canvas fills to every edit */
+#main_window.ds-studio { background: @ds_tool; }
+#studio-popover { background: #191919; }
+#studio, #studio-frame { background: transparent; }
 
 #studio, #studio-popover {
-  background: #191919;
   color: @ds_ink;
   font-family: "Segoe UI", "Helvetica Neue", sans-serif;
   font-size: 9.75pt;
@@ -17,6 +404,7 @@
 }
 
 #studio button#studio-button,
+#studio button.ds-directory,
 #studio button.ds-text,
 #studio button.ds-disclosure,
 #studio button.ds-library-item,
@@ -29,15 +417,16 @@
   padding: 0;
   margin: 0;
   border: 0;
-  border-radius: 3px;
+  border-radius: 2.25pt;
   box-shadow: none;
   text-shadow: none;
-  outline-offset: -2px;
+  outline-offset: -1.5pt;
   transition: none;
 }
 
 #studio button#studio-button label,
 #studio button#studio-button .ds-symbol,
+#studio button.ds-directory .ds-symbol,
 #studio button.ds-disclosure label,
 #studio button.ds-disclosure .ds-symbol,
 #studio button.ds-library-item .ds-symbol,
@@ -51,7 +440,7 @@
   min-height: 0;
 }
 
-#studio button#studio-button:hover, #studio button.ds-text:hover, #studio button.ds-library-item:hover {
+#studio button.ds-directory:hover, #studio button#studio-button:hover, #studio button.ds-text:hover, #studio button.ds-library-item:hover {
   color: #f3f3f3;
   background: #3b3b3b;
 }
@@ -62,52 +451,74 @@
 #studio button#studio-button:focus, #studio button.ds-text:focus { outline: 1px solid #ae7d47; }
 
 #studio-toolbar {
-  background: #222222;
-  border-bottom: 1px solid #131313;
-  padding: 3px 7px 2px;
-  min-height: 51px;
+  background: @ds_chrome;
+  border-bottom: .75pt solid @ds_rule;
+  padding: 0 5.25pt;
+  min-height: 63pt;
 }
 
-#studio-toolbar button#studio-button {
-  padding: 2px 5px;
-  min-width: 38px;
+#studio-toolbar .ds-catalog { color: #d6d6d6; }
+#studio-toolbar .ds-workspace-title {
+  min-height: 15pt;
+  font-family: "Segoe UI", sans-serif;
+  font-size: 9.75pt;
+  color: #c3c3c3;
+  font-weight: 600;
 }
+#studio-toolbar:not(.ds-compact) > box:last-child { min-height: 42.75pt; padding-top: 5.25pt; }
+#studio-toolbar.ds-roomy .ds-cursor-group { margin-left: 18.75pt; }
+#studio-toolbar.ds-roomy #studio-cursors { min-width: 356.25pt; }
+#studio-toolbar.ds-compact > box { min-height: 25.5pt; }
+#studio-toolbar .ds-paired button#studio-button { min-width: 17.25pt; padding: 0 3pt; }
+#studio-toolbar .ds-paired { margin: 0 4.5pt; }
+#studio-toolbar:not(.ds-compact) button#studio-button.ds-wide-caption { min-width: 0; }
+#studio-toolbar button#studio-button {
+  padding: 1.5pt 4.5pt;
+  min-width: 30pt;
+  color: #a0a0a0;
+}
+#studio #studio-toolbar button#studio-button .ds-symbol { color: #a0a0a0; }
+#studio #studio-toolbar button#studio-button:hover .ds-symbol { color: @ds_ink; }
+#studio #studio-toolbar button#studio-button.ds-on .ds-symbol { color: @ds_accent; }
+#studio #studio-toolbar button#studio-button:disabled .ds-symbol { color: #686868; }
+
+#studio-toolbar button#studio-button:hover { color: @ds_ink; }
 
 #studio-toolbar button#studio-button .ds-caption,
 #studio-toolbar .ds-caption {
-  color: #bcbcbc;
-  font-size: 9pt;
+  color: #969696;
+  font-size: 9.375pt;
   font-weight: 500;
-  padding-top: 3px;
+  text-shadow: 0 0 alpha(currentColor,.45);
+  padding-top: 7.5pt;
 }
 
 #studio-toolbar button#studio-button:disabled .ds-caption { color: #696969; }
 #studio-toolbar button#studio-button.ds-on .ds-caption { color: @ds_accent; }
 #studio-toolbar .ds-divider {
-  margin: 5px 8px;
+  margin: 3.75pt 6pt;
   min-width: 1px;
   background-color: #3f3f3f;
 }
 
 #studio-cursors {
   background: #181818;
-  border: 1px solid #303030;
-  border-radius: 6px;
-  padding: 0 2px;
+  border: .75pt solid #303030;
+  border-radius: 4.5pt;
+  padding: 0 1.5pt;
 }
 
 #studio-cursors button#studio-button {
-  min-width: 32px;
-  min-height: 25px;
-  padding: 1px 2px;
-  color: #cecece;
+  min-width: 20.25pt;
+  min-height: 18.75pt;
+  padding: .75pt 1.5pt;
+  color: #a0a0a0;
 }
 
 #studio-cursors button#studio-button:disabled { color: #686868; }
 #studio-cursors button#studio-button.ds-on { color: @ds_accent; }
 
-#studio-frame { background: #191919; }
-#studio-sidebar { border-right: 1px solid #111; background: @ds_tool; }
+#studio-sidebar { border-right: .75pt solid @ds_rule; background: @ds_tool; }
 #studio-sidebar stack, #studio-sidebar viewport, #studio-sidebar scrolledwindow {
   background: @ds_tool;
   box-shadow: none;
@@ -118,15 +529,16 @@
 
 #studio-tabs {
   background: @ds_chrome;
-  min-height: 51px;
-  border-bottom: 1px solid #171717;
-  padding: 0 3px;
+  /* 33 pixels between the rules at 1x, as in the reference */
+  min-height: 24.75pt;
+  border-bottom: .75pt solid @ds_rule;
+  padding: 0;
 }
 
 #studio-tabs button#studio-button {
-  min-width: 0;
+  min-width: 21pt;
   border-radius: 0;
-  padding: 2px 2px;
+  padding: 1.5pt 1.5pt;
   color: #c0c0c0;
 }
 
@@ -138,60 +550,148 @@
 #studio-tabs button#studio-button .ds-caption {
   font-size: 8.25pt;
   font-weight: 600;
-  padding-top: 4px;
+  padding-top: 3pt;
 }
 
-#studio .ds-section {
-  background: @ds_tool;
-  border-bottom: 1px solid #1e1e1e;
+/* the reference stops each rule one pixel short of the section's right edge,
+   so the rule is painted as an image under a transparent border. It is two
+   pixels at 1x and reaches one pixel above the border, into the row */
+#studio .ds-section,
+#studio .ds-section-header.ds-open {
+  background-color: @ds_tool;
+  background-image: linear-gradient(to left, @ds_tool 1px, @ds_rule 1px);
+  background-size: 100% 1.5pt;
+  background-position: left bottom;
+  background-repeat: no-repeat;
+  background-origin: border-box;
+  border-bottom: .75pt solid transparent;
 }
 
+/* the reference ends the header actions one pixel further from the edge */
 #studio .ds-section-header {
-  min-height: 25px;
-  background: @ds_tool;
-  padding: 0 6px;
+  min-height: 18.75pt;
+  background: transparent;
+  padding: 0 10.875pt 0 4.5pt;
 }
 
-#studio .ds-section-header.ds-open { border-bottom: 1px solid @ds_rule; }
-#studio button.ds-disclosure { padding: 0 4px 0 2px; color: #cecece; }
+#studio .ds-pinned .ds-section-header { padding-right: 9.375pt; }
+#studio .ds-pinned .ds-section:last-child > .ds-section-header:not(.ds-open),
+#studio .ds-pinned .ds-section:last-child > .ds-section-body {
+  box-shadow: inset 0 -3.75pt 0 @ds_rule;
+}
+#studio #studio-section-layers .ds-section-header { min-height: 18.75pt; }
+#studio #studio-section-scope .ds-section-header { min-height: 18.75pt; }
+#studio #studio-section-brushes .ds-section-header { min-height: 20.25pt; }
+#studio #studio-section-match .ds-section-header { min-height: 20.625pt; }
+#studio button.ds-disclosure { padding: 0 3pt 0 5.25pt; color: #cecece; }
+/* no lift for the name: the line box of Yu Gothic already sets it 2px
+   above the chevron's center, as the reference does */
+#studio .ds-section-header button.ds-disclosure label.ds-heading { margin-bottom: 0; }
 #studio button.ds-disclosure:hover { color: #fff; }
+
+/* the reference renders headings, row labels and toolbar captions alike, in
+   the narrower UI cut of Yu Gothic at regular weight: Yu Gothic Medium sets
+   "High Dynamic Range" 7px wider at 10.5pt, with visibly heavier strokes */
+#studio .ds-heading, #studio label.ds-param, #studio-popover label.ds-param,
+#studio .ds-field-line label.ds-selected {
+  font-family: "Helvetica Neue", "Inter", "Yu Gothic UI", "Yu Gothic", "Segoe UI", sans-serif;
+  font-weight: 400;
+}
+/* the toolbar captions keep the face whose line height the panel layout is measured with */
+#studio-toolbar .ds-caption {
+  font-family: "Helvetica Neue", "Inter", "Yu Gothic", "Segoe UI", sans-serif;
+  font-weight: 500;
+}
 
 #studio .ds-section-header .ds-heading, #studio .ds-heading {
   font-size: 10.5pt;
-  font-weight: 600;
-  padding: 0 6px;
-  color: #cbcbcb;
+  font-weight: 400;
+  padding: 0 4.5pt;
+  color: @ds_ink;
+}
+/* tool names use the full Yu Gothic cut rather than its UI cut: the
+   reference's caps are a pixel taller, with a lower x-height, shorter
+   descenders and its own letter widths */
+#studio .ds-section-header .ds-heading {
+  font-family: "Helvetica Neue", "Inter", "Yu Gothic", "Segoe UI", sans-serif;
 }
 
 #studio .ds-section-header button#studio-button {
-  min-width: 21px;
+  min-width: 12.75pt;
   padding: 0;
   color: #969696;
 }
 #studio .ds-section-header button#studio-button:hover { color: #f2f2f2; }
 #studio .ds-section-header button#studio-button.ds-on { color: @ds_accent; }
-#studio .ds-section-body { padding: 6px 12px 8px; }
-#studio-section-scope .ds-section-body { padding: 4px 10px 6px; }
-#studio .ds-row { min-height: 24px; }
-#studio label.ds-param { color: #d7d7d7; padding: 0; margin: 0; font-size: 10pt; }
-#studio .ds-row drawingarea { margin-right: 8px; }
-#studio entry.ds-number, #studio button#studio-layer {
+#studio .ds-section-body { padding: 3pt 6pt; }
+#studio .ds-tool-scroll .ds-section-body { padding-right: 5.25pt; }
+#studio #studio-section-exposure .ds-section-body,
+#studio #studio-section-layer-light .ds-section-body { padding-top: 3.375pt; padding-bottom: 2.25pt; }
+#studio #studio-section-range .ds-section-body,
+#studio #studio-section-layer-range .ds-section-body { padding-top: 4.5pt; }
+/* keep the tools below the histogram in place on images without exposure data */
+#studio label.ds-scope-info {
+  min-height: 12.375pt;
+  font-size: 9pt;
+  font-weight: 400;
+  color: @ds_ink;
+  padding: 0 0 3.75pt;
+}
+#studio #studio-section-scope .ds-section-body { padding: 1.5pt 7.5pt 1.125pt; }
+#studio .ds-row, #studio-popover .ds-row { min-height: 18pt; }
+#studio label.ds-param, #studio-popover label.ds-param {
+  color: @ds_ink;
+  padding: 0;
+  margin: 0;
+  font-size: 9.25pt;
+}
+/* the reference sets the name of a choice row in semibold */
+#studio .ds-field-line label.ds-param { font-size: 9pt; font-weight: 400; }
+#studio .ds-row > label.ds-param, #studio-popover .ds-row > label.ds-param { font-size: 9pt; }
+#studio entry.ds-number, #studio-popover entry.ds-number, #studio button#studio-layer {
   background: @ds_field;
   color: #d5d5d5;
   min-width: 0;
-  min-height: 18px;
+  min-height: 13.5pt;
   font-size: 9.75pt;
-  padding: 0 5px;
+  padding: 0 3.75pt;
   margin: 0;
   border: 1px solid transparent;
-  border-radius: 3px;
+  border-radius: 2.25pt;
   box-shadow: none;
   transition: none;
 }
 
-#studio entry.ds-number.ds-changed { color: #ffe2bf; box-shadow: inset 2px 0 @ds_accent; }
+#studio .ds-row entry.ds-number, #studio-popover .ds-row entry.ds-number {
+  min-width: 0;
+  min-height: 0;
+  /* the reference ends the value ink 3 pixels inside the box */
+  padding: 0 1.5pt 0 3pt;
+  margin: 0;
+  border-width: 0;
+  font-family: "Helvetica Neue", "Inter", "Segoe UI", sans-serif;
+  font-size: 9pt;
+  font-weight: 600;
+  text-shadow: 0 0 alpha(currentColor,.28);
+  border-radius: 3pt;
+  background: #232323;
+  color: @ds_ink;
+}
+#studio .ds-row entry.ds-number.ds-tight-number,
+#studio-popover .ds-row entry.ds-number.ds-tight-number {
+  padding: 0 .75pt;
+}
+#studio .ds-row entry.ds-number.ds-long-number,
+#studio-popover .ds-row entry.ds-number.ds-long-number {
+  font-size: 8.25pt;
+  font-weight: 500;
+}
+#studio-popover .ds-section-body { padding: 3pt 6pt 6pt; border-bottom: .75pt solid @ds_rule; }
 #studio entry.ds-number:hover { background: #4b4b4b; }
 #studio entry.ds-number:focus { background: #1c1c1c; border-color: #cc8843; color: white; }
+#studio .ds-row entry.ds-number:focus, #studio-popover .ds-row entry.ds-number:focus {
+  box-shadow: inset 0 0 0 .75pt #cc8843;
+}
 #studio entry.ds-number selection { color: white; background: #8f541f; }
 #studio #main-histogram { padding: 0; margin: 0; }
 #studio button.ds-library-item { padding: 2px 7px; min-height: 21px; }
@@ -199,44 +699,186 @@
 #studio label.ds-muted { padding: 4px 6px 4px 10px; color: #989898; }
 
 #studio-browser {
-  background: #1c1c1c;
-  border-left: 1px solid #101010;
+  background: @ds_tool;
+  border-left: .75pt solid @ds_rule;
 }
+#studio #studio-browser scrollbar.horizontal,
+#studio #studio-browser scrollbar.horizontal trough,
+#studio #studio-browser scrollbar.horizontal slider { min-height: 3.75pt; }
 
 #studio-browser-header, #studio-viewer-bar, #studio-info {
-  min-height: 27px;
+  min-height: 20.25pt;
   background: @ds_tool;
-  padding: 0 6px;
+  padding: 0 4.5pt;
 }
-#studio-browser-header { background: @ds_chrome; padding: 0 5px 0 9px; }
-#studio-browser-header .ds-count { font-size: 9pt; color: #bdbdbd; }
+#studio #studio-browser-header {
+  background: @ds_tool;
+  border-top: .75pt solid @ds_rule;
+  padding: 0 6pt;
+  min-height: 19.5pt;
+}
+#studio #studio-browser-header #studio-search {
+  padding: 0 4.5pt;
+  margin: 1.5pt;
+  min-height: 15pt;
+  border-radius: 9pt;
+}
+#studio #studio-browser-header #studio-search.ds-options { padding-right: 21pt; }
+#studio #studio-browser-header button#studio-search-options {
+  margin-right: 3pt;
+  min-width: 16.5pt;
+  min-height: 15pt;
+  border-radius: 7.5pt;
+}
+#studio #studio-browser-header button#studio-search-options .ds-symbol { color: inherit; }
+#studio #studio-browser-header button#studio-browser-order {
+  background: #393939;
+  margin: 0 0 0 9pt;
+  min-height: 14.25pt;
+}
+#studio-browser-header .ds-count {
+  font-size: 10.5pt;
+  font-weight: 400;
+  color: @ds_ink;
+}
 #studio-browser-header button#studio-button,
-#studio-viewer-bar button#studio-button { min-width: 21px; padding: 0 1px; }
+#studio-viewer-bar button#studio-button { min-width: 15.75pt; padding: 0 .75pt; }
 #studio-browser entry { margin: 4px; min-height: 22px; padding: 0 4px; font-size: 9.75pt; }
-#studio-thumbnails { font-size: 9pt; color: #c4c4c4; background: #1c1c1c; }
-#studio #studio-info { background: #191919; padding: 0 12px; }
-#studio-info label { color: #c5c5c5; font-size: 9pt; padding: 0; }
-#studio-info label.ds-filename { margin: 0 6px; }
-#studio #studio-layer { margin: 3px 3px; min-height: 17px; padding: 0 7px; }
+#studio-thumbnails { font-size: 9pt; color: @ds_ink; background: @ds_tool; }
+#studio #studio-info { background: @ds_tool; padding: 0 9pt .75pt; }
+#studio .ds-bar-host:focus > #studio-info { box-shadow: inset 0 0 0 .75pt #ae7d47; }
+#studio-viewer-bar { border-bottom: .75pt solid @ds_rule; }
+#studio #studio-info.ds-fit-info { min-height: 15.75pt; margin: -7.5pt 0 12pt; }
+#studio-info label {
+  color: @ds_ink;
+  font-size: 9.5pt;
+  font-weight: 400;
+  padding: 0;
+}
+#studio-info label.ds-filename { margin: 0 4.5pt; }
+#studio-popover button.ds-text label.ds-accelerator { color: #8a8a8a; margin-left: 18pt; }
+#studio #studio-viewer-bar button#studio-layer { background: @ds_field; margin: 2.25pt 2.25pt; min-height: 12.75pt; padding: 0 5.25pt; }
 #studio #studio-layer label, #studio #studio-zoom label { font-size: 9pt; }
-#studio #studio-zoom { min-width: 34px; margin: 2px; padding: 0 4px; }
+#studio #studio-viewer-bar.ds-roomy button#studio-layer {
+  min-width: 67.5pt;
+  min-height: 12.75pt;
+  padding: 0 5.25pt;
+  margin: 2.25pt 2.25pt 2.25pt 9pt;
+  border-width: .75pt;
+}
+#studio-viewer-bar .ds-layer-add {
+  background: #393939;
+  border-radius: 2.25pt;
+  margin: 2.25pt 0;
+}
+#studio #studio-add-layer-options { min-width: 12pt; }
+#studio #studio-add-layer-options:hover { background: #515151; }
+#studio #studio-zoom { min-width: 30pt; margin: 1.5pt 0 1.5pt 1.5pt; padding: 0 .75pt 0 2.25pt; }
+#studio #studio-viewer-bar #studio-zoom + button#studio-button { min-width: 13.5pt; }
 #studio-viewer-bar label.ds-status { font-size: 9pt; color: @ds_ink; }
-#studio-viewer-bar scale, #studio-viewer-bar scale contents { padding: 0; margin: 0; }
-#studio-viewer-bar scale trough { min-height: 4px; border-radius: 3px; background: #191919; border: 0; }
-#studio-viewer-bar scale highlight { min-height: 4px; background: #727272; }
-#studio-viewer-bar scale slider {
-  margin: -2px 0;
-  min-width: 14px;
-  min-height: 8px;
-  background: #bababa;
-  box-shadow: none;
+#studio develop-range, #studio-import-dialog develop-range { padding: 0; margin: 0; }
+#studio-popover #studio-choices row.ds-emphasis label { font-weight: 700; }
+#studio-popover #studio-choices, #studio-popover #studio-choices row {
+  background: @ds_tool;
   border: none;
-  border-radius: 4px;
+  padding: 0;
+  margin: 0;
+  box-shadow: none;
+}
+#studio-popover #studio-choices row { min-height: 18pt; padding: 0 4.5pt; }
+#studio-popover #studio-choices row label.ds-choice { color: @ds_ink; font-size: 9pt; padding: 0 4.5pt; }
+#studio-popover #studio-choices row .ds-symbol { color: @ds_accent; }
+#studio-popover #studio-choices row:selected { background: #474747; }
+#studio-popover #studio-choices row:hover { background: #3c3c3c; }
+#studio-popover #studio-choices row:disabled label.ds-choice { color: #828282; }
+#studio-popover label.ds-choice-heading { color: @ds_ink; font-weight: 600; padding: 3pt 6pt; }
+#studio-popover #studio-choice-search { margin: 3pt; }
+/* Keep utilities, adjustment drawers and the panel layout on the same grid. */
+.ds-panel-layout, .ds-panel-layout #outer-border, .ds-panel-layout #header-toolbar,
+.ds-panel-layout #footer-toolbar, .ds-panel-layout #modules-tabs, .ds-panel-layout #top-hinter,
+.ds-panel-layout .dt_plugin_ui, .ds-panel-layout .dt_plugin_ui_main,
+#studio-drawer #blending-box, #studio-drawer #blending-tabs,
+#studio-drawer #iop-expander #blending-tabs.dt_section_label.dt_masks_embedded,
+#studio-drawer #collapsible, #studio-drawer #collapsible #bauhaus-slider {
+  background: @ds_tool;
+  color: @ds_ink;
+  border: none;
+  box-shadow: none;
+}
+.ds-panel-layout #module-header, .ds-panel-layout #iop-expander #module-header,
+#studio-drawer #module-header, #studio-drawer #iop-expander #module-header,
+.ds-panel-layout #basics-header-box, #studio-drawer #basics-header-box,
+#studio-drawer label.dt_section_label, #studio-drawer #blending-box .dt_section_label,
+.ds-panel-layout label.dt_section_label {
+  min-height: 18.75pt;
+  padding: 0 3.75pt;
+  margin: 0;
+  background: @ds_tool;
+  color: @ds_ink;
+  border: none;
+  border-top: 0.75pt solid #191919;
+  font-size: 9pt;
+  font-weight: 600;
+  box-shadow: none;
+}
+/* a full tool's section names read as the tab headings do, and its
+   masking controls start after a rule with room above, as a new section */
+#studio #studio-drawer .dt_plugin_ui label.dt_section_label {
+  font-family: "Helvetica Neue", "Inter", "Yu Gothic UI", "Yu Gothic", "Segoe UI", sans-serif;
+  font-size: 10.5pt;
+  font-weight: 400;
+}
+/* a collapsible heading shares its row with its toggle, so it keeps the
+   smaller size that fits the whole name */
+#studio #studio-drawer .dt_plugin_ui .dt_section_expander label.dt_section_label { font-size: 9pt; }
+#studio #studio-drawer #blending-box {
+  margin-top: 4.5pt;
+  padding-top: 3pt;
+  border-top: 0.75pt solid #191919;
+}
+#studio-drawer #blending-box .dt_section_label label,
+#studio-drawer #blending-box .dt_section_label .dt_bauhaus,
+#studio-drawer .dt_section_label label { border: none; background: transparent; }
+.ds-panel-layout #module-header label, #studio-drawer #module-header label,
+.ds-panel-layout #iop-panel-label, #studio-drawer #iop-panel-label {
+  font-size: 9pt;
+  font-weight: 600;
+  color: @ds_ink;
+}
+#studio-drawer .dt_plugin_ui label.dt_warning, .ds-panel-layout label.dt_warning {
+  background: #34312e;
+  color: #e7c7aa;
+  border: none;
+  border-left: 1.5pt solid @ds_accent;
+  padding: 4.5pt;
+  font-size: 8.25pt;
+}
+.ds-panel-layout .dt_plugin_ui .ds-command, #studio-drawer .dt_plugin_ui .dt_module_btn {
+  min-height: 18pt;
+  min-width: 18pt;
+  margin: 0;
+  padding: 0;
+  color: #a0a0a0;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+.ds-panel-layout .dt_plugin_ui .ds-command:checked, #studio-drawer .dt_plugin_ui .dt_module_btn:checked {
+  background: #383838;
+  color: @ds_accent;
+}
+.ds-panel-layout .dt_plugin_ui .ds-command:hover, #studio-drawer .dt_plugin_ui .dt_module_btn:hover {
+  background: #414141;
 }
 #studio-drawer-header { min-height: 32px; padding: 0 6px; border-bottom: 1px solid #151515; }
 #studio-drawer-header button#studio-button { padding: 4px 5px; }
 #studio-drawer-header .ds-heading { font-size: 10.5pt; font-weight: 600; padding-left: 4px; }
 #studio-drawer .dt_plugin_ui_main, #studio-drawer .dt_plugin_ui { background-color: @ds_tool; }
+#studio-drawer .dt_plugin_ui_main, #studio-drawer #blending-box {
+  padding-left: 6pt;
+  padding-right: 2.25pt;
+}
+#studio-drawer .dt_plugin_ui .dt_module_btn.ds-value-picker { min-width: 15pt; }
 #studio-drawer scrolledwindow, #studio-drawer viewport { background: @ds_tool; padding: 0; }
 #studio scrollbar, #studio scrollbar trough, #studio scrollbar slider {
   background: transparent;
@@ -249,6 +891,14 @@
 #studio scrollbar slider { background: #515151; border-radius: 4px; }
 #studio scrollbar slider:hover { background: #787878; }
 #studio scrollbar.vertical slider { min-height: 32px; }
+/* the gutter and the column's right border form one 17-pixel dark band,
+   with the thumb three pixels in from the panel, as in the reference */
+#studio .ds-tool-scroll > scrollbar.vertical { min-width: 6pt; padding: 0 3.75pt 0 2.25pt; background: #191919; }
+#studio .ds-tool-scroll > scrollbar.vertical trough,
+#studio .ds-tool-scroll > scrollbar.vertical slider { min-width: 6pt; }
+#studio .ds-tool-scroll > scrollbar.vertical slider { background: #5a5a5a; }
+#studio .ds-tool-scroll > scrollbar.vertical slider:hover { background: #787878; }
+#studio .ds-tool-scroll > scrollbar.vertical slider { border-radius: 3pt; }
 #studio scrollbar.horizontal slider { min-width: 32px; }
 #studio-sidebar > stack:disabled { opacity: .48; }
 #studio-empty .ds-unavailable { color: #b8b8b8; padding: 0 6px 18px; }
@@ -256,8 +906,20 @@
 #studio-empty button#studio-import.ds-text { color: #dedede; padding: 6px 18px; background: #434343; border-radius: 4px; }
 #studio-empty button#studio-import.ds-text:hover { color: #fff; background: #535353; }
 #studio-popover { background: #333; border: 1px solid #505050; padding: 4px; }
-#studio-popover button.ds-text { padding: 4px 12px; min-width: 115px; }
+#studio-popover button.ds-text { padding: 3pt 9pt; min-width: 86.25pt; }
+#studio-popover #studio-palette button.ds-text {
+  min-width: 0;
+  min-height: 16.5pt;
+  padding: 1.5pt 4.5pt;
+  background: #3d3d3d;
+  margin: 4.5pt .75pt 0;
+}
+#studio-popover #studio-palette button.ds-text:hover { background: #505050; }
+#studio-popover #studio-palette #studio-apply-color:not(:disabled) { color: @ds_accent; }
+#studio-popover #studio-palette #studio-color-hex { margin-left: 3pt; }
+#studio-popover #studio-palette .ds-row entry.ds-number { min-width: 0; }
 #studio-popover button.ds-text:hover { background: #4a4a4a; color: #fff; }
+#studio-popover button.ds-text:focus { box-shadow: inset 0 0 0 .75pt #ae7d47; }
 #studio-popover button.ds-text.ds-on { color: @ds_accent; }
 
 #studio-tabs button#studio-button.ds-on label,
@@ -266,37 +928,64 @@
 #studio-popover button.ds-text.ds-on label { color: @ds_accent; }
 #studio #studio-button:disabled .ds-symbol,
 #studio #studio-button:disabled label { color: #686868; }
-#studio .ds-section-header button#studio-button .ds-symbol { color: #a3a3a3; }
+#studio .ds-section-header button#studio-button .ds-symbol { color: #bababa; }
 #studio .ds-section-header button#studio-button:hover .ds-symbol { color: #eee; }
-#studio .ds-section-header button#studio-button.ds-on .ds-symbol { color: #e4a45f; }
-#studio .ds-section-header button#studio-button:first-child { margin-left: 3px; }
-#studio button.ds-disclosure label.ds-heading { padding-left: 6px; }
+#studio .ds-section-header button#studio-button.ds-on .ds-symbol { color: @ds_accent; }
+#studio .ds-section-header button#studio-button:first-child { margin-left: 2.25pt; }
+#studio button.ds-disclosure label.ds-heading { padding-left: 3pt; }
+#studio.ds-low-density #studio-toolbar .ds-caption,
+#studio.ds-low-density .ds-heading, #studio.ds-low-density label.ds-param {
+  text-shadow: 0 0 alpha(currentColor,.58), .75pt 0 alpha(currentColor,.16);
+}
+/* the reference's tool names carry about 14% more ink, mostly just right of
+   each stem: GTK's DirectWrite rendering parameters are out of reach, so the
+   difference is drawn back with a full copy and a half-pixel offset one.
+   Other platforms keep the generic rule above */
+#studio.ds-low-density.ds-directwrite .ds-section-header .ds-heading {
+  text-shadow: 0 0 alpha(currentColor,1), .375pt 0 alpha(currentColor,.5);
+}
+#studio.ds-low-density .ds-row entry.ds-number {
+  text-shadow: 0 0 alpha(currentColor,.55), .75pt 0 alpha(currentColor,.12);
+}
+#studio label.ds-scope-info, #studio-info label, #studio-browser-header .ds-count {
+  font-family: "Helvetica Neue", "Inter", "Segoe UI", sans-serif;
+}
 #studio button.ds-library-item label { font-size: 9.75pt; }
-#studio #studio-layer, #studio #studio-zoom { margin-top: 3px; margin-bottom: 3px; }
-#studio-sidebar .ds-section-header { min-height: 26px; }
+#studio #studio-layer, #studio #studio-zoom { margin-top: 2.25pt; margin-bottom: 2.25pt; }
+#studio-sidebar .ds-section-header { min-height: 18.75pt; }
 #studio #studio-button:focus, #studio button.ds-text:focus { outline-color: #8a653f; }
 
 #studio-cursors button#studio-button.ds-chevron {
-  min-width: 14px;
-  padding: 0 2px 0 0;
+  min-width: 10.5pt;
+  padding: 0 1.5pt 0 0;
   color: #aaa;
-  margin-left: -3px;
+  margin-left: -2.25pt;
 }
-#studio-toolbar.ds-compact { min-height: 34px; }
-#studio-toolbar.ds-compact button#studio-button { min-width: 26px; padding: 1px 2px; }
-#studio-toolbar.ds-compact #studio-cursors button#studio-button { min-width: 26px; }
-#studio button#studio-layer label.ds-layer-name { padding-right: 6px; font-weight: 600; }
+/* room for the menu arrow beside the symbol, inside the command */
+#studio-toolbar:not(.ds-compact) button#studio-button.ds-split { min-width: 27.75pt; }
+#studio-toolbar overlay > button#studio-button.ds-chevron {
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  margin: 6.75pt 0 0 28.5pt;
+  color: #aaa;
+}
+#studio-toolbar overlay > button#studio-button.ds-chevron.ds-end { margin-left: 0; }
+/* the wider Auto Adjust caption puts its arrow 32 pixels right of the symbol */
+#studio-toolbar overlay > button#studio-button.ds-chevron.ds-far { margin-left: 48pt; }
+#studio-toolbar.ds-compact { min-height: 25.5pt; }
+#studio-toolbar.ds-compact button#studio-button { min-width: 19.5pt; padding: 1px 1.5pt; }
+#studio-toolbar.ds-compact #studio-cursors button#studio-button { min-width: 19.5pt; }
+#studio button#studio-layer label.ds-layer-name { font-size: 9.75pt; font-weight: 600; }
 #studio #studio-zoom label { font-weight: 600; }
 
 #studio button.ds-library-item.ds-on { background: #535353; color: #fff; }
 #studio button.ds-library-item.ds-on .ds-symbol { color: @ds_accent; }
 #studio #studio-section-imports .ds-section-body, #studio #studio-section-folders .ds-section-body,
 #studio #studio-section-albums .ds-section-body, #studio #studio-section-ratings .ds-section-body {
-  padding: 5px 10px 6px 22px;
+  padding: 3.75pt 7.5pt 4.5pt 16.5pt;
 }
-#studio-browser-header scale { padding: 0; margin: 0 9px; }
-#studio-browser-header scale trough { min-height: 3px; background: #454545; border: 0; }
-#studio-browser-header scale slider { min-width: 10px; min-height: 9px; background: #bababa; border: 0; }
+#studio-browser-header develop-range { padding: 0; margin: 0 6.75pt; }
 
 #studio-review-bar {
   background: @ds_chrome;
@@ -343,10 +1032,7 @@
   border-radius: 2px;
 }
 #studio-review checkbutton label { color: inherit; }
-#studio-review scale { padding: 0; margin: 0 10px; }
-#studio-review scale trough { min-height: 2px; border: 0; background: #606060; }
-#studio-review scale highlight { background: #919191; }
-#studio-review scale slider { min-width: 10px; min-height: 11px; border-radius: 2px; background: #bababa; border: 0; }
+#studio-review develop-range { padding: 0; margin: 0 10px; }
 #studio-review .ds-percentage { background: @ds_field; min-width: 48px; border-radius: 3px; }
 #studio-review button.ds-text.ds-on, #studio-review-bar button.ds-text.ds-on {
   color: @ds_accent;
@@ -422,13 +1108,13 @@
   min-width: 13px;
   min-height: 13px;
   border-radius: 2px;
-  border: 1px solid #464646;
-  background: #1c1c1c;
+  border: 1px solid #8a8a8a;
+  background: #191919;
   color: @ds_accent;
 }
-#studio-import-dialog expander { margin: 5px 0 0; }
-#studio-import-dialog expander title { padding: 0 11px; }
-#studio-import-dialog expander grid { margin: 7px 12px; }
+#studio-import-dialog .ds-disclosure { margin: 3.75pt 0 0; }
+#studio-import-dialog .ds-fold-title { padding: 0 6pt; }
+#studio-import-dialog .ds-disclosure grid { margin: 5.25pt 9pt; }
 #studio-import-dialog entry {
   min-height: 22px;
   padding: 0 5px;
@@ -443,39 +1129,39 @@
 #studio-import-dialog #studio-import-bar button.ds-on .ds-symbol { color: @ds_accent; }
 #studio-import-dialog #studio-import-bar button:hover { background: @ds_field; }
 #studio-import-dialog #studio-import-picks { padding: 6px 8px; background: @ds_chrome; }
-#studio-import-dialog scale { margin: 0 6px; padding: 0; }
-#studio-import-dialog scale trough { min-height: 3px; background: #555; border: 0; }
-#studio-import-dialog scale slider { min-width: 11px; min-height: 11px; background: #bbb; border: 0; }
+#studio-import-dialog develop-range { margin: 0 6px; padding: 0; }
 #studio-import-dialog treeview { background: @ds_chrome; color: @ds_ink; }
 #studio-import-dialog treeview:selected { background: #494949; color: #fff; }
 #studio-import-dialog #studio-import-grid { font-size: 9pt; }
 
-#studio-output expander { border-top: 1px solid @ds_rule; }
-#studio-output expander > title {
-  padding: 2px 8px;
-  min-height: 23px;
+.ds-window .ds-disclosure button.ds-fold-title,
+.ds-window .ds-disclosure button.ds-fold-title:checked {
+  min-height: 18.75pt;
+  padding: 0 6pt;
+  margin: 0;
+  color: @ds_ink;
   background: @ds_tool;
+  border: none;
+  border-radius: 0;
 }
-#studio-output expander > title > arrow {
-  color: #bcbcbc;
-  min-width: 11px;
-  min-height: 11px;
-}
-#studio-output expander > title .ds-heading {
-  padding: 0 6px;
-  color: #e1e1e1;
-  font-size: 10.25pt;
+.ds-window .ds-disclosure button.ds-fold-title:hover { background: #373737; }
+#studio-output .ds-disclosure { border-top: .75pt solid @ds_rule; }
+#studio-output .ds-fold-title .ds-heading {
+  padding: 0;
+  color: @ds_ink;
+  font-size: 9.75pt;
   font-weight: 600;
 }
-#studio-output .ds-output-options, #studio-output .ds-output-extras { padding: 2px 10px 7px; }
+#studio-output .ds-output-options, #studio-output .ds-output-extras { padding: 1.5pt 6pt 5.25pt; }
 #studio-output entry.ds-invalid, #studio-output entry.ds-invalid:focus { box-shadow: inset 0 0 0 1px #ff8561; }
-#studio-output label { color: @ds_ink; font-size: 9.5pt; }
+#studio-output label, #studio-native-export label { color: @ds_ink; font-size: 9.5pt; }
 #studio-output .ds-output-name { padding: 0; }
 #studio-output .ds-output-alert { color: @ds_accent; }
 #studio-output .ds-output-placeholder { color: #aaa; }
 #studio-output .ds-output-summary { padding: 2px 0; }
 #studio #studio-output button.ds-text, #studio-output entry,
-#studio-output spinbutton, #studio-recipe-dialog entry {
+#studio-output spinbutton, #studio-recipe-dialog entry,
+#studio #studio-native-export button.ds-text, #studio-native-export entry {
   min-height: 22px;
   min-width: 0;
   padding: 0 6px;
@@ -487,20 +1173,23 @@
   color: #ddd;
   font-size: 9.5pt;
 }
+#studio #studio-output button.ds-selector { margin: 1.5pt 0; }
 #studio-output spinbutton entry { margin: 0; padding: 0; }
 #studio-output spinbutton button { min-width: 12px; min-height: 14px; margin: 0; padding: 0 2px; }
-#studio #studio-output button.ds-text:hover { background: #535353; }
-#studio #studio-output button.ds-text:disabled { color: #888; }
-#studio-output entry:focus, #studio-recipe-dialog entry:focus { box-shadow: inset 0 0 0 1px @ds_accent; }
-#studio-output scale { min-height: 18px; margin: 0; padding: 0 8px; }
-#studio-output scale trough, #studio-output scale highlight {
-  min-height: 2px; border: 0; background: #777;
+#studio #studio-output button.ds-text:hover,
+#studio #studio-native-export button.ds-text:hover { background: #535353; }
+#studio #studio-output button.ds-text:disabled,
+#studio #studio-native-export button.ds-text:disabled { color: #888; }
+#studio-output entry:focus, #studio-recipe-dialog entry:focus,
+#studio-native-export entry:focus { box-shadow: inset 0 0 0 1px @ds_accent; }
+#studio #studio-native-export #studio-return-export { margin: 6pt 6pt 3pt; }
+#studio #studio-native-export > box { padding: 0 6pt 6pt; }
+#studio #studio-drawer #studio-native-export label.dt_section_label {
+  margin: 3pt -6pt 1.5pt;
+  padding: 0 6pt;
+  font-size: 9.75pt;
 }
-#studio-output scale highlight { background: #aaa; }
-#studio-output scale slider {
-  min-height: 12px; min-width: 10px; margin: -5px;
-  background: #d1d1d1; border-radius: 2px; border: none; box-shadow: none;
-}
+#studio-output develop-range { min-height: 18pt; margin: 0; padding: 0; }
 #studio-output #studio-save-recipe {
   min-width: 22px;
   min-height: 20px;
@@ -524,8 +1213,8 @@
 #studio-output label.ds-output-example { padding: 2px 0; color: #eee; }
 #studio-output checkbutton { min-height: 24px; padding: 1px 0; }
 #studio-output #studio-naming { border: none; }
-#studio-output #studio-naming > title { padding: 3px 0; }
-#studio-output #studio-naming > title .ds-heading { color: @ds_ink; font-size: 9.5pt; font-weight: normal; }
+#studio-output #studio-naming .ds-fold-title { padding: 3px 0; }
+#studio-output #studio-naming .ds-fold-title .ds-heading { color: @ds_ink; font-size: 9.5pt; font-weight: normal; }
 #studio #studio-drawer button.ds-output-primary.ds-text:hover { background: #ffb054; }
 #studio #studio-drawer button.ds-output-primary.ds-text:disabled { background: #454545; color: #888; }
 #studio-recipe-dialog { background: @ds_tool; color: @ds_ink; padding: 12px; }
@@ -542,8 +1231,8 @@
 #studio-clipboard #studio-adjustments { color: #ddd; background: #242424; padding: 3px; }
 #studio-clipboard #studio-adjustments:selected { background: #454545; }
 #studio-clipboard #studio-adjustments check { min-height: 16px; min-width: 16px; }
-#studio-clipboard expander { padding: 8px 0; }
-#studio-clipboard expander label { color: @ds_ink; padding: 2px 4px; }
+#studio-clipboard .ds-disclosure { padding: 8px 0; }
+#studio-clipboard .ds-disclosure label { color: @ds_ink; padding: 2px 4px; }
 #studio-clipboard button, #studio-recipe-dialog button {
   min-height: 25px; padding: 1px 8px; margin: 2px; border-radius: 4px;
   box-shadow: none; border: 0; background: @ds_field; color: #ddd;
@@ -552,35 +1241,149 @@
 #studio-clipboard button#studio-clipboard-ok, #studio-recipe-dialog button#studio-recipe-save { background: @ds_accent; color: #151515; }
 #studio-clipboard button label, #studio-recipe-dialog button label { color: inherit; }
 
-#studio .ds-context { margin: 4px 9px; }
+#studio .ds-context { margin: 1.5pt 3.375pt; }
+#studio #studio-section-navigator .ds-section-body { padding: 5.25pt 0 6pt 1.5pt; }
+#studio #studio-section-navigator .ds-context {
+  margin: 0;
+  border: .75pt solid #929292;
+}
+#studio #studio-section-focus .ds-section-body,
+#studio #studio-section-focus .ds-context { margin: 0; padding: 0; }
+#studio .ds-loupe-controls { padding: 6pt 3.75pt 12pt 6pt; }
+#studio .ds-loupe-scale { min-height: 20.25pt; }
+#studio .ds-loupe-scale button { background: transparent; }
+#studio .ds-loupe-scale button#studio-loupe-minus { min-width: 18pt; margin-left: 8.25pt; }
+#studio .ds-loupe-scale button#studio-loupe-plus { min-width: 13.5pt; }
+#studio .ds-loupe-scale button#studio-loupe-reset { min-width: 18pt; margin-left: 19.5pt; }
+#studio .ds-loupe-scale button:hover { background: #454545; }
+#studio .ds-loupe-controls .ds-field-line { min-height: 18pt; margin-right: 2.25pt; }
+#studio .ds-loupe-controls button { min-width: 15pt; min-height: 15pt; padding: 0; margin: 0; }
+#studio .ds-loupe-controls button.ds-on { color: @ds_accent; }
+#studio #studio-section-denoise .ds-context, #studio #studio-section-spots .ds-context {
+  margin: 0 10.5pt 0 3pt;
+}
+#studio #studio-section-denoise button.ds-text, #studio #studio-section-spots button.ds-text {
+  min-height: 16.5pt;
+  padding: 0;
+}
+/* sharpening opens 4px below its heading: the Details stack then scrolls
+   over the reference's range, and its scrollbar thumb lands where the
+   reference's does */
+#studio #studio-section-sharp .ds-section-body { padding-top: 3pt; }
+#studio #studio-section-denoise .ds-section-body { padding-bottom: 6pt; }
+#studio #studio-section-denoise button#studio-enhanced-denoise {
+  margin-top: 6.75pt;
+  min-height: 17.25pt;
+  padding: 0 0 0 8.25pt;
+  background: transparent;
+  border: none;
+  border-top: .75pt solid #515151;
+  border-radius: 0;
+  box-shadow: none;
+}
+#studio #studio-section-denoise #studio-denoiseprofile-strength.ds-locked { opacity: 1; }
+#studio #studio-section-denoise #studio-denoiseprofile-strength.ds-locked > .ds-track,
+#studio #studio-section-denoise #studio-denoiseprofile-strength.ds-locked > entry.ds-number { opacity: .42; }
+#studio #studio-section-film .ds-row.ds-idle:not(.ds-editing):not(:hover) > .ds-track:not(:focus) { opacity: .175; }
+#studio #studio-section-film .ds-row.ds-idle:not(.ds-editing):not(:hover) > entry.ds-number { opacity: .52; }
+#studio #studio-section-spots .ds-section-body { padding: 4.5pt 6pt 5.25pt; }
+#studio #studio-section-spots .ds-context { margin-right: 6pt; }
+#studio #studio-section-spots #studio-remove-dust,
+#studio #studio-section-spots #studio-dust-options {
+  background: #454545;
+  min-height: 16.5pt;
+  padding: 0;
+  border: none;
+}
+#studio #studio-section-spots #studio-dust-options { min-width: 21pt; margin-left: 3pt; background: transparent; }
+#studio #studio-section-spots #studio-remove-dust:hover,
+#studio #studio-section-spots #studio-dust-options:hover { background: #535353; }
+#studio .ds-context.ds-field-line {
+  margin: 0 2.25pt 0 0;
+  min-height: 18pt;
+}
+#studio button.ds-selector, #studio-popover button.ds-selector, .ds-window button.ds-selector {
+  border: none;
+  border-radius: 2.25pt;
+  background: #414141;
+  color: @ds_ink;
+  min-width: 0;
+  min-height: 15pt;
+  padding: 0 4.5pt 0 6pt;
+  box-shadow: none;
+  margin: 0;
+}
+#studio button.ds-selector:hover, #studio-popover button.ds-selector:hover,
+.ds-window button.ds-selector:hover { background: #4a4a4a; }
+/* the base theme paints every descendant of a popover, which cut the field
+   fill around the value and the arrows */
+#studio-popover button.ds-selector *, popover .ds-window button.ds-selector * {
+  background-color: transparent;
+}
+#studio button.ds-selector:focus, .ds-window button.ds-selector:focus {
+  box-shadow: inset 0 0 0 .75pt @ds_accent;
+}
+#studio button.ds-selector label.ds-selected, #studio-popover button.ds-selector label.ds-selected,
+.ds-window button.ds-selector label.ds-selected {
+  font-size: 9.5pt;
+  font-weight: 500;
+  color: @ds_ink;
+  padding: 0;
+}
 #studio #studio-optics-ashift, #studio #studio-optics-lens { margin: 2px 0 6px; }
-#studio .ds-graph { margin-bottom: 6px; }
-#studio .ds-graph notebook tab { min-height: 23px; padding: 1px 5px; }
-#studio .ds-graph button { min-width: 22px; min-height: 23px; margin: 0; }
-#studio .ds-graph button:checked { background: #191919; color: @ds_accent; }
+#studio #studio-section-color .ds-section-body { padding-bottom: 8.625pt; }
+#studio #studio-section-clarity .ds-section-body { padding-top: 2.25pt; padding-bottom: 6pt; }
+#studio #studio-section-dehaze .ds-section-body { padding-top: 4.5pt; padding-bottom: 6.75pt; }
+#studio #studio-section-dehaze .ds-context.ds-field-line { margin: -3.75pt -1.5pt 0 0; min-height: 20.25pt; }
+#studio #studio-haze-color { min-width: 18.75pt; padding: 0; }
+#studio #studio-haze-color colorswatch { min-width: 0; padding: 0; margin: 0; }
+#studio #studio-haze-pick { min-width: 15pt; padding: 0; }
+#studio .ds-grades {
+  margin: 1.5pt 0 3.75pt;
+  box-shadow: inset 0 -.75pt #525252;
+}
+#studio .ds-grades button.ds-text {
+  padding: 0 1.5pt;
+  margin: 0;
+  min-width: 0;
+  min-height: 15pt;
+  border-radius: 0;
+  border: none;
+  border-bottom: 1.5pt solid transparent;
+  background: transparent;
+}
+#studio .ds-grades button.ds-text label { font-size: 9pt; color: @ds_ink; }
+#studio .ds-grades button.ds-text.ds-on { border-bottom-color: @ds_accent; }
+#studio .ds-grades button.ds-text.ds-on label { color: @ds_accent; font-weight: 600; }
+#studio .ds-grades button.ds-text:hover label { color: white; }
+#studio #studio-balance-wheels { font-size: 9.25pt; font-weight: 400; }
+#studio .ds-graph-host { margin-bottom: 6px; }
+#studio .ds-graph-host notebook tab { min-height: 23px; padding: 1px 5px; }
+#studio .ds-graph-host button { min-width: 22px; min-height: 23px; margin: 0; }
+#studio .ds-graph-host button:checked { background: #191919; color: @ds_accent; }
 #studio .ds-layer-row, #studio-popover .ds-layer-row {
-  background: #262626; padding: 1px 3px; border-bottom: 1px solid #1b1b1b;
+  background: #262626; padding: 1px 2.25pt; border-bottom: 1px solid #1b1b1b;
 }
 #studio .ds-layer-row.ds-current, #studio-popover .ds-layer-row.ds-current { background: #464646; }
 #studio .ds-layer-row button.ds-layer-select, #studio-popover .ds-layer-row button.ds-layer-select {
-  min-height: 25px; padding: 1px 3px; margin: 0;
+  min-height: 18.75pt; padding: 1px 2.25pt; margin: 0;
 }
 #studio .ds-layer-row .ds-layer-title, #studio-popover .ds-layer-row .ds-layer-title {
-  margin-left: 7px; font-size: 9.5pt; color: #d2d2d2;
+  margin-left: 5.25pt; font-size: 9.5pt; color: #d2d2d2;
 }
 #studio .ds-current .ds-layer-title, #studio-popover .ds-current .ds-layer-title { color: white; }
-#studio .ds-layer-row button#studio-layer-visibility { min-width: 22px; color: #696969; }
+#studio .ds-layer-row button#studio-layer-visibility { min-width: 16.5pt; color: #696969; }
 #studio .ds-layer-row button#studio-layer-visibility.ds-on { color: #ddd; }
-#studio-section-layers .ds-context { margin: 4px 0 0; }
+#studio-section-layers .ds-context { margin: 1.5pt 0 0; }
 #studio .ds-mask-actions button, #studio .ds-mask-actions button#studio-button {
-  background: transparent; box-shadow: none; border: none; padding: 0 4px; min-height: 24px;
-  min-width: 25px; color: #ccc;
+  background: transparent; box-shadow: none; border: none; padding: 0 3pt; min-height: 18pt;
+  min-width: 18.75pt; color: #ccc;
 }
 #studio .ds-mask-actions button:hover, #studio .ds-mask-actions button#studio-button:hover { background: #454545; }
 #studio .ds-mask-actions button.ds-on, #studio .ds-mask-actions button#studio-button.ds-on { color: @ds_accent; }
 #studio-section-layers .ds-muted { font-size: 9pt; }
 #studio .ds-context button.ds-text {
-  min-height: 23px; padding: 0 4px; margin: 2px 0;
+  min-height: 17.25pt; padding: 0 3pt; margin: 1.5pt 0;
   background: @ds_field; color: #ddd;
 }
 #studio .ds-context button.ds-text label { color: inherit; font-size: 9.5pt; }
@@ -589,14 +1392,7 @@
 #studio .ds-context button.ds-on { color: @ds_accent; background: #181818; }
 #studio .ds-context button.ds-done { background: #535353; color: #fff; }
 #studio .ds-context button.ds-done:hover { background: #666; }
-#studio .ds-context scale { min-height: 18px; padding: 0 10px 0 4px; margin: 0; }
-#studio .ds-context scale trough, #studio .ds-context scale highlight {
-  min-height: 2px; border: 0; background: #626262;
-}
-#studio .ds-context scale slider {
-  min-height: 12px; min-width: 10px; margin: -5px;
-  background: #c4c4c4; border-radius: 2px; border: 0; box-shadow: none;
-}
+#studio .ds-context develop-range { min-height: 18px; padding: 0 10px 0 4px; margin: 0; }
 #studio .ds-context spinbutton, #studio .ds-context spinbutton entry {
   margin: 1px 0; padding: 0 2px; border: 0; background: @ds_field; color: #ddd;
   min-width: 0; min-height: 20px; box-shadow: none; border-radius: 3px; font-size: 9.5pt;

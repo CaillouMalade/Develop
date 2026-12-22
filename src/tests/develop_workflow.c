@@ -29,6 +29,7 @@
 #include "gui/accelerators.h"
 #include "gui/gtk.h"
 #include "gui/splash.h"
+#include "gui/studio_private.h"
 #include "libs/lib.h"
 #include "views/view.h"
 
@@ -66,29 +67,65 @@ static cairo_surface_t *_draw_widget(GtkWidget *widget)
 
 static gboolean _render(GtkWidget *widget, const char *filename)
 {
+  // grouping can replace the browser just before this capture. A deferred
+  // allocation makes gtk_widget_draw bail out but PNG encoding still succeeds
+  if(GTK_IS_CONTAINER(widget)) gtk_container_check_resize(GTK_CONTAINER(widget));
   cairo_surface_t *surface = _draw_widget(widget);
-  const cairo_status_t status = cairo_surface_write_to_png(surface, filename);
+  const int w = cairo_image_surface_get_width(surface);
+  const int h = cairo_image_surface_get_height(surface);
+  const int stride = cairo_image_surface_get_stride(surface);
+  const unsigned char *pixels = cairo_image_surface_get_data(surface);
+  const uint32_t first = pixels && h && w ? *(const uint32_t *)pixels : 0;
+  gboolean painted = FALSE;
+  for(int y = 0; pixels && y < h && !painted; y += 4)
+  {
+    const uint32_t *row = (const uint32_t *)(pixels + y * stride);
+    for(int x = 0; x < w && !painted; x += 4)
+      painted = ((row[x] ^ first) & 0x00ffffff) != 0;
+  }
+  const gboolean saved = painted && cairo_surface_write_to_png(surface, filename) == CAIRO_STATUS_SUCCESS;
   cairo_surface_destroy(surface);
-  return status == CAIRO_STATUS_SUCCESS;
+  return saved;
 }
 
 static gboolean _moved_both(GtkWidget *viewer)
 {
   cairo_surface_t *before = _draw_widget(viewer);
   const int col = cairo_image_surface_get_width(before) / 2;
-  const int y = cairo_image_surface_get_height(before) / 3;
+  const int height = cairo_image_surface_get_height(before);
   const int stride = cairo_image_surface_get_stride(before);
-  const float x = dt_action_process("lib/albums/pan previews", 0, "left", "move", 1.0f);
+  const char *action = "lib/albums/pan previews";
+  const float x = dt_action_process(action, 0, "left", "move", 1.f);
   cairo_surface_t *after = _draw_widget(viewer);
-  gboolean moved = fabsf(x - 0.4f) < 0.001f;
-  for(int i = 0; i < 2 && moved; i++)
+  const float center = dt_action_process(action, 0, "center", "move", 1.f);
+  cairo_surface_t *restored = _draw_widget(viewer);
+  const float repeat = dt_action_process(action, 0, "left", "move", 1.f);
+  cairo_surface_t *again = _draw_widget(viewer);
+  gboolean moved = fabsf(x - 0.4f) < 0.001f && center == 0.5f && repeat == x;
+
+  // at 4x a single scanline can lie entirely inside the fixture's flat disk.
+  // check both image interiors, excluding the labels, borders and filmstrip
+  for(int i = 0; i < 2; i++)
   {
-    const int offset = y * stride + 4 * (i * col + col / 8);
-    moved = memcmp(cairo_image_surface_get_data(before) + offset,
-                   cairo_image_surface_get_data(after) + offset, 4 * (col * 3 / 4)) != 0;
+    unsigned int changed = 0;
+    for(int y = height / 8; y < 2 * height / 3; y++)
+    {
+      const int offset = y * stride + 4 * (i * col + col / 8);
+      const int size = 4 * (col * 3 / 4);
+      const unsigned char *a = cairo_image_surface_get_data(before) + offset;
+      const unsigned char *b = cairo_image_surface_get_data(after) + offset;
+      if(memcmp(a, b, size)) changed++;
+      if(memcmp(a, cairo_image_surface_get_data(restored) + offset, size)
+         || memcmp(b, cairo_image_surface_get_data(again) + offset, size))
+        moved = FALSE;
+    }
+    g_print("pan preview %d at %.2f changed %u rows\n", i + 1, x, changed);
+    moved &= changed > 0;
   }
   cairo_surface_destroy(before);
   cairo_surface_destroy(after);
+  cairo_surface_destroy(restored);
+  cairo_surface_destroy(again);
   return moved;
 }
 
@@ -207,6 +244,38 @@ static gboolean _respond_to_import(gpointer data)
     if(!tree) continue;
     GtkTreeModel *model = gtk_tree_view_get_model(tree);
     if(gtk_tree_model_iter_n_children(model, NULL) != 4) break;
+
+    // Exercise both transitions of the header image before selecting
+    // files. Give GTK a paint between clicks to check the active arrow.
+    static int phase, previous;
+    static GtkSortType order;
+    if(phase < 3)
+    {
+      GtkTreeSortable *list = GTK_TREE_SORTABLE(model);
+      GtkTreeViewColumn *column = gtk_tree_view_get_column(tree, 1);
+      GtkWidget *header = gtk_tree_view_column_get_button(column);
+      if(!phase)
+      {
+        gtk_tree_sortable_get_sort_column_id(list, &previous, &order);
+        gtk_tree_sortable_set_sort_column_id(list, GTK_TREE_SORTABLE_UNSORTED_SORT_COLUMN_ID, GTK_SORT_ASCENDING);
+      }
+      else
+      {
+        const gboolean sorted = gtk_tree_view_column_get_sort_indicator(column)
+          && gtk_tree_view_column_get_sort_order(column) == (phase == 1 ? GTK_SORT_ASCENDING : GTK_SORT_DESCENDING)
+          && gtk_widget_get_mapped(header) && !dt_studio_surface_check(header)
+          && _render(header, phase == 1 ? "import-ascending.png" : "import-descending.png");
+        if(!_check(sorted, "import header order and controls"))
+        {
+          gtk_dialog_response(l->data, GTK_RESPONSE_CANCEL);
+          g_list_free(windows);
+          return G_SOURCE_REMOVE;
+        }
+      }
+      if(phase++ < 2) gtk_tree_view_column_clicked(column);
+      else gtk_tree_sortable_set_sort_column_id(list, previous, order);
+      break;
+    }
 
     GtkTreeSelection *selection = gtk_tree_view_get_selection(tree);
     if(gtk_tree_selection_count_selected_rows(selection) == 2 && imported_from_dialog)
@@ -679,7 +748,7 @@ static gboolean _exercise(gpointer unused)
       CHECK(!darktable.splash.start_screen);
       dt_conf_set_bool("show_splash_screen", TRUE);
       gtk_window_unmaximize(GTK_WINDOW(window));
-      gtk_window_resize(GTK_WINDOW(window), 1440, 900);
+      gtk_window_resize(GTK_WINDOW(window), DT_PIXEL_APPLY_DPI(1440), DT_PIXEL_APPLY_DPI(900));
       break;
     case 1:
       CHECK(_render(window, "edit.png"));
@@ -758,13 +827,13 @@ static gboolean _exercise(gpointer unused)
     case 7:
       CHECK(_render(window, "export.png"));
       CHECK(dt_ui_panel_visible(darktable.gui->ui, DT_UI_PANEL_RIGHT));
-      gtk_window_resize(GTK_WINDOW(window), 1152, 760);
+      gtk_window_resize(GTK_WINDOW(window), DT_PIXEL_APPLY_DPI(1152), DT_PIXEL_APPLY_DPI(760));
       step = 72;
       break;
     case 72:
     case 74:
     {
-      CHECK(gtk_widget_get_allocated_width(window) <= 1152);
+      CHECK(gtk_widget_get_allocated_width(window) <= DT_PIXEL_APPLY_DPI(1152));
       CHECK(_render(window, "compact.png"));
       dt_action_t *button = dt_action_locate(NULL, (gchar *[]){"lib", "filter", "filters and sort", NULL}, FALSE);
       CHECK(button && GTK_IS_BUTTON(button->target) && gtk_widget_get_mapped(button->target));
@@ -779,9 +848,14 @@ static gboolean _exercise(gpointer unused)
       GtkWidget *popup = gtk_widget_get_ancestor(rules, GTK_TYPE_POPOVER);
       CHECK(popup && gtk_widget_get_mapped(popup));
       CHECK(gtk_widget_get_ancestor(sort, GTK_TYPE_POPOVER) == popup);
-      CHECK(_render(popup, "filter-menu.png"));
+      GtkRequisition minimum;
+      gtk_widget_get_preferred_size(popup, &minimum, NULL);
+      CHECK(gtk_widget_get_allocated_width(popup) >= minimum.width
+            && gtk_widget_get_allocated_height(popup) >= minimum.height);
+      CHECK(_render(popup, step == 74 ? "filter-menu.png" : "filter-reopened.png"));
       gtk_popover_popdown(GTK_POPOVER(popup));
-      if(step == 76) gtk_window_resize(GTK_WINDOW(window), 1920, 900);
+      if(step == 76)
+        gtk_window_resize(GTK_WINDOW(window), DT_PIXEL_APPLY_DPI(1920), DT_PIXEL_APPLY_DPI(900));
       break;
     }
     case 76:
@@ -791,7 +865,7 @@ static gboolean _exercise(gpointer unused)
       CHECK(gtk_widget_get_mapped(rules));
       CHECK(gtk_widget_get_mapped(dt_view_filter_get_sort_box(darktable.view_manager)));
       CHECK(_render(window, "wide.png"));
-      gtk_window_resize(GTK_WINDOW(window), 1440, 900);
+      gtk_window_resize(GTK_WINDOW(window), DT_PIXEL_APPLY_DPI(1440), DT_PIXEL_APPLY_DPI(900));
       break;
     }
     case 77:
@@ -1600,6 +1674,7 @@ int main(int argc, char **argv)
   char *args[] = { argv[0], "--configdir", config, "--cachedir", cache, "--tmpdir", temp,
                    "--library", ":memory:", "--disable-opencl", "-t", "4",
                    "--conf", "ui_last/develop_workspace=false", input, NULL };
+  g_setenv("DEVELOP_AUDIT_CONTROLS", "check", FALSE);
   if(dt_init(G_N_ELEMENTS(args) - 1, args, TRUE, TRUE, NULL)) return EXIT_FAILURE;
   g_timeout_add(850, _exercise, NULL);
   dt_gui_gtk_run(darktable.gui);
@@ -1614,6 +1689,7 @@ int main(int argc, char **argv)
 #endif
   }
   dt_cleanup();
+  if(dt_studio_surface_failures()) result = EXIT_FAILURE;
   g_free(temp);
   g_free(cache);
   g_free(config);

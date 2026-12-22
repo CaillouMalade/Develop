@@ -16,6 +16,7 @@
    along with darktable.  If not, see <http://www.gnu.org/licenses/>.
 */
 #include "common/film.h"
+#include "gui/studio_private.h"
 #include "common/collection.h"
 #include "common/darktable.h"
 #include "common/debug.h"
@@ -364,7 +365,7 @@ static gboolean ask_and_delete(gpointer user_data)
     gtk_list_store_insert_with_values(store, NULL, -1, 0, list_iter->data, -1);
   }
 
-  GtkWidget *tree = gtk_tree_view_new_with_model(GTK_TREE_MODEL(store));
+  GtkWidget *tree = dt_studio_tree_new_with_model(GTK_TREE_MODEL(store));
   gtk_tree_view_set_headers_visible(GTK_TREE_VIEW(tree), FALSE);
   gtk_widget_set_name(GTK_WIDGET(tree), "delete-dialog");
   GtkTreeViewColumn *column = gtk_tree_view_column_new_with_attributes(_("name"), gtk_cell_renderer_text_new(),

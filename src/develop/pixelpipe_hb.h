@@ -210,6 +210,10 @@ typedef enum dt_dev_pixelpipe_stopper_t
   DT_DEV_PIXELPIPE_STOP_PIECE,
 } dt_dev_pixelpipe_stopper_t;
 
+// positive serials allow a reduced fit preview, negative ones keep full
+// resolution. The final pass must survive exposes until it has published
+#define DT_DEV_ADJUSTMENT_FINAL G_MININT
+
 typedef struct dt_dev_detail_mask_t
 {
   dt_iop_roi_t roi;
@@ -228,6 +232,11 @@ typedef struct dt_dev_pixelpipe_t
 {
   // store history/zoom caches
   dt_dev_pixelpipe_cache_t cache;
+  // the GUI publishes an adjustment serial. Only the pipe worker owns the
+  // captured serial and the full-size source region for this render
+  gint adjusting, rendering_adjustment;
+  dt_iop_roi_t fit_source;
+  int fit_pos;
   // set to an iop_order to invalidate cachelines >= given order before next pixelpipe run
   uint32_t cache_obsolete_order;
   uint64_t runs; // used only for pixelpipe cache statistics
@@ -288,6 +297,9 @@ typedef struct dt_dev_pixelpipe_t
   // (dt_dev_pixelpipe_frame()), which holds its geometry; the last
   // module's output for the others. the size describes either
   struct dt_frame_t *frame;
+  // only the fitted viewer retains its last painted frame across release
+  struct dt_frame_t *drag_frame;
+  uint32_t synced_edit, frame_edit, released_edit;
   void *backbuf;
   int backbuf_width, backbuf_height;
   dt_hash_t backbuf_hash;
@@ -358,6 +370,9 @@ typedef struct dt_dev_pixelpipe_t
   // sum of all per-piece detail/raster mask caches currently allocated in this pipe
   size_t mask_cache_size;
   gint64 started_time; // monotonic timestamp (in microseconds) when the pipe started
+  // guarded by the preview pipe mutex, including when the full pipe supplies scopes
+  gint scope_gesture;
+  gint64 scope_updated;
 } dt_dev_pixelpipe_t;
 
 struct dt_develop_t;

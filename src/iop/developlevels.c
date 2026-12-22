@@ -11,6 +11,7 @@
 #include "dtgtk/drawingarea.h"
 #include "gui/accelerators.h"
 #include "gui/color_picker_proxy.h"
+#include "gui/studio_private.h"
 #include "gui/gtk.h"
 #include "iop/develop_tone.h"
 #include "iop/iop_api.h"
@@ -366,9 +367,9 @@ static void _layout(GtkWidget *widget,
 {
   GtkAllocation allocation;
   gtk_widget_get_allocation(widget, &allocation);
-  l->handle = DT_PIXEL_APPLY_DPI(7);
+  l->handle = DT_PIXEL_APPLY_DPI(10);
   l->bar = DT_PIXEL_APPLY_DPI(6);
-  l->inset = l->handle;
+  l->inset = DT_PIXEL_APPLY_DPI(8);
   l->width = MAX(allocation.width - 2.0 * l->inset, 1.0);
   const double gap = DT_PIXEL_APPLY_DPI(3);
   l->hist_h = MAX(allocation.height - 2.0 * l->handle - l->bar - 2.0 * gap, 1.0);
@@ -384,21 +385,19 @@ static void _draw_handle(cairo_t *cr,
                          const double gray,
                          const gboolean active)
 {
-  cairo_move_to(cr, x, y);
-  cairo_line_to(cr, x + 0.5 * size, y + size);
-  cairo_line_to(cr, x - 0.5 * size, y + size);
-  cairo_close_path(cr);
+  const double width = DT_PIXEL_APPLY_DPI(14.);
+  dt_studio_handle(cr, x, y + size * .5, width, size, active, FALSE);
+  const double edge = DT_PIXEL_APPLY_DPI(2.);
   cairo_set_source_rgb(cr, gray, gray, gray);
-  cairo_fill_preserve(cr);
-  set_color(cr, active ? darktable.bauhaus->graph_fg_active : darktable.bauhaus->graph_fg);
-  cairo_set_line_width(cr, DT_PIXEL_APPLY_DPI(active ? 1.5 : 1.0));
-  cairo_stroke(cr);
+  dt_gui_draw_rounded_rectangle(cr, width - 2. * edge, size - 2. * edge,
+                                round(x - .5 * width) + edge, round(y) + edge);
 }
 
 static gboolean _area_draw(GtkWidget *widget,
                            cairo_t *cr,
                            dt_iop_module_t *self)
 {
+  dt_studio_painted(widget, "ds-graph");
   dt_iop_developlevels_gui_data_t *g = self->gui_data;
   const dt_iop_developlevels_params_t *const p = self->params;
   const int ch = g->channel;
@@ -976,6 +975,7 @@ void gui_init(dt_iop_module_t *self)
   g_signal_connect(G_OBJECT(g->auto_button), "clicked", G_CALLBACK(_auto_clicked), self);
 
   g->area = dtgtk_drawing_area_new_with_aspect_ratio(0.45);
+  dt_gui_add_class(g->area, "ds-graph");
   gtk_widget_set_name(g->area, "developlevels-graph");
   gtk_widget_set_name(g->auto_button, "developlevels-auto");
   g_object_set_data(G_OBJECT(g->area), "iop-instance", self);

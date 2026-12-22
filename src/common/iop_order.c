@@ -132,6 +132,7 @@ const dt_iop_order_entry_t legacy_order[] = {
   { {33.2f }, "colorequal", 0},
   { {33.3f }, "developcolor", 0},
   { {33.5f }, "colorbalancergb", 0},
+  { {33.62f }, "develophdr", 0},
   { {33.64f }, "developlayer", 0},
   { {33.7f }, "satcurvergb", 0},
   { {34.0f }, "colorize", 0},
@@ -263,6 +264,7 @@ const dt_iop_order_entry_t v30_order[] = {
   { {41.2f }, "colorequal", 0},
   { {41.3f }, "developcolor", 0},
   { {41.5f }, "colorbalancergb", 0},    // scene-referred color manipulation
+  { {41.62f }, "develophdr", 0},
   { {41.64f }, "developlayer", 0},
   { {41.7f }, "satcurvergb", 0},     // scene-referred saturation adjustment
   { {42.0f }, "rgbcurve", 0},        // really versatile way to edit colour in scene-referred and display-referred workflow
@@ -391,6 +393,7 @@ const dt_iop_order_entry_t v50_order[] = {
   { {41.2f }, "colorequal", 0},
   { {41.3f }, "developcolor", 0},
   { {41.5f }, "colorbalancergb", 0},    // scene-referred color manipulation
+  { {41.62f }, "develophdr", 0},
   { {41.64f }, "developlayer", 0},
   { {41.7f }, "satcurvergb", 0},     // scene-referred saturation adjustment
   { {42.0f }, "rgbcurve", 0},        // really versatile way to edit colour in scene-referred and display-referred workflow
@@ -519,6 +522,7 @@ const dt_iop_order_entry_t v30_jpg_order[] = {
   { { 41.2f }, "colorequal", 0 },
   { { 41.3f }, "developcolor", 0 },
   { { 41.5f }, "colorbalancergb", 0 }, // scene-referred color manipulation
+  { { 41.62f }, "develophdr", 0 },
   { { 41.64f }, "developlayer", 0 },
   { { 41.7f }, "satcurvergb", 0 },   // scene-referred saturation adjustment
   { { 42.0f }, "rgbcurve", 0 },      // really versatile way to edit colour in scene-referred and display-referred
@@ -650,6 +654,7 @@ const dt_iop_order_entry_t v50_jpg_order[] = {
   { { 41.2f }, "colorequal", 0 },
   { { 41.3f }, "developcolor", 0 },
   { { 41.5f }, "colorbalancergb", 0 }, // scene-referred color manipulation
+  { { 41.62f }, "develophdr", 0 },
   { { 41.64f }, "developlayer", 0 },
   { { 41.7f }, "satcurvergb", 0 },   // scene-referred saturation adjustment
   { { 42.0f }, "rgbcurve", 0 },      // really versatile way to edit colour in scene-referred and display-referred
@@ -794,6 +799,7 @@ void dt_ioppr_migrate_legacy_iop_order_list(GList *iop_order_list)
   _insert_before_after(iop_order_list, "colorbalance", "colorharmonizer", TRUE);
   _insert_before_after(iop_order_list, "channelmixerrgb", "developdetail", TRUE);
   _insert_before_after(iop_order_list, "satcurvergb", "developlayer", TRUE);
+  _insert_before_after(iop_order_list, "developlayer", "develophdr", TRUE);
   _insert_before_after(iop_order_list, "colorbalancergb", "developcolor", TRUE);
   _insert_before_after(iop_order_list, "colisa", "developlevels", TRUE);
   _insert_before_after(iop_order_list, "colisa", "developcurve", TRUE);

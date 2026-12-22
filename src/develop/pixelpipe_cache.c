@@ -206,13 +206,15 @@ gboolean dt_dev_pixelpipe_cache_available(dt_dev_pixelpipe_t *pipe,
 // While looking for the oldest cacheline we always ignore the first two lines as they are used
 // for swapping buffers while in entries==DT_PIPECACHE_MIN or masking mode
 static int _get_oldest_cacheline(dt_dev_pixelpipe_cache_t *cache,
-                                 const dt_dev_pixelpipe_cache_test_t mode)
+                                 const dt_dev_pixelpipe_cache_test_t mode,
+                                 const size_t reuse_size)
 {
   // we never want the latest used cacheline! It was <= 0 and the weight has increased just now
   int age = 1;
   int id = 0;
   for(int k = DT_PIPECACHE_MIN; k < cache->entries; k++)
   {
+    if(reuse_size && cache->size[k] != reuse_size) continue;
     gboolean older = (cache->used[k] > age) && (k != cache->lastline);
     if(older)
     {
@@ -231,17 +233,17 @@ static int _get_oldest_cacheline(dt_dev_pixelpipe_cache_t *cache,
 
 static int _get_c_cacheline(dt_dev_pixelpipe_cache_t *cache)
 {
-  int oldest = _get_oldest_cacheline(cache, DT_CACHETEST_INVALID);
+  int oldest = _get_oldest_cacheline(cache, DT_CACHETEST_INVALID, 0);
   if(oldest > 0) return oldest;
 
-  oldest = _get_oldest_cacheline(cache, DT_CACHETEST_FREE);
+  oldest = _get_oldest_cacheline(cache, DT_CACHETEST_FREE, 0);
   if(oldest > 0) return oldest;
 
-  oldest = _get_oldest_cacheline(cache, DT_CACHETEST_PLAIN);
+  oldest = _get_oldest_cacheline(cache, DT_CACHETEST_PLAIN, 0);
   return (oldest == 0) ? cache->calls & 1 : oldest;
 }
 
-static int _get_cacheline(dt_dev_pixelpipe_t *pipe)
+static int _get_cacheline(dt_dev_pixelpipe_t *pipe, const size_t size)
 {
   dt_dev_pixelpipe_cache_t *cache = &pipe->cache;
   // If pipe has only two cachelines or we are in masking or nocache mode
@@ -250,7 +252,14 @@ static int _get_cacheline(dt_dev_pixelpipe_t *pipe)
   if((cache->entries == DT_PIPECACHE_MIN) || pipe->mask_display || pipe->nocache)
     return cache->calls & 1;
 
-  cache->lastline = _get_c_cacheline(cache);
+  // freeing a sensor-size buffer for a small draft can cost more than the
+  // render. Recycle a cold, equal-size line without evicting the fit input.
+  int reuse = 0;
+  if(pipe->fit_source.width)
+    reuse = _get_oldest_cacheline(cache, DT_CACHETEST_USED, size);
+  else if(pipe->rendering_adjustment == DT_DEV_ADJUSTMENT_FINAL)
+    reuse = _get_oldest_cacheline(cache, DT_CACHETEST_INVALID, size);
+  cache->lastline = reuse ? reuse : _get_c_cacheline(cache);
   return cache->lastline;
 }
 
@@ -330,7 +339,7 @@ gboolean dt_dev_pixelpipe_cache_get(dt_dev_pixelpipe_t *pipe,
   //
   // Otherwise, get an old/free cacheline and allocate required size.
   // Check both for free and non-matching (and grow or shrink buffer).
-  const int cline = _get_cacheline(pipe);
+  const int cline = _get_cacheline(pipe, size);
 
   if(((cache->entries == DT_PIPECACHE_MIN) && (cache->size[cline] < size))
      || ((cache->entries > DT_PIPECACHE_MIN) && (cache->size[cline] != size)))
@@ -498,7 +507,20 @@ void dt_dev_pixelpipe_cache_checkmem(dt_dev_pixelpipe_t *pipe, const gboolean tr
   // alternating buffers so no cleanup
   if(cache->entries == DT_PIPECACHE_MIN) return;
 
-  // We always free cachelines marked as not valid
+  const size_t available = dt_get_available_mem();
+  size_t trim_limit = cache->mem_fraction == 0 ? 0 : available / cache->mem_fraction;
+  // DT_MEGA * 6000 overflows a 32-bit unsigned long on Windows
+  const gboolean lowmem = available / DT_MEGA < 6000;
+  if(lowmem && trim) trim_limit = 0;
+  if(trim) trim_limit /= 4;
+
+  // freeing old sensor buffers blocks both the first draft and the final
+  // render. Allow reuse through release only while the cache has headroom
+  const gboolean interactive = pipe->fit_source.width
+    || (dt_pipe_is_full(pipe) && pipe->rendering_adjustment == DT_DEV_ADJUSTMENT_FINAL);
+  if(!trim && !lowmem && interactive && cache->allmem < trim_limit - trim_limit / 4)
+    return;
+
   size_t freed = 0;
   size_t freed_invalid = 0;
   int free_cnt = 0;
@@ -512,14 +534,9 @@ void dt_dev_pixelpipe_cache_checkmem(dt_dev_pixelpipe_t *pipe, const gboolean tr
     }
   }
 
-  size_t trim_limit = cache->mem_fraction == 0 ? 0 : dt_get_available_mem() / cache->mem_fraction;
-  const gboolean lowmem = dt_get_available_mem() < DT_MEGA * 6000;
-  if(lowmem && trim) trim_limit = 0;
-  if(trim) trim_limit /= 4;
-
   while(cache->mem_fraction && (trim_limit < cache->allmem))
   {
-    const int k = _get_oldest_cacheline(cache, DT_CACHETEST_USED);
+    const int k = _get_oldest_cacheline(cache, DT_CACHETEST_USED, 0);
     if(k == 0) break;
 
     freed += _free_cacheline(cache, k);

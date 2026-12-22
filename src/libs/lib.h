@@ -86,6 +86,14 @@ typedef struct dt_lib_t
                                    void (*cb)(const dt_color_harmony_guide_t *, void *),
                                    void *user_data);
       gboolean is_linear;
+      // the bins of the histogram mode, read with the scopes lock held
+      const uint32_t *(*get_bins)(struct dt_lib_module_t *self,
+                                  int *count,
+                                  uint32_t *peak,
+                                  gboolean *linear);
+      // a widget drawing the scope data in place of the module's own, redrawn
+      // whenever the module's scope is
+      GtkWidget *presenter;
     } histogram;
 
     struct

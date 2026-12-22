@@ -438,7 +438,7 @@ static void _misc_widget_init(dt_lib_filtering_rule_t *rule,
   // the name tree
   GtkTreeModel *model
       = GTK_TREE_MODEL(gtk_list_store_new(TREE_NUM_COLS, G_TYPE_STRING, G_TYPE_STRING, G_TYPE_STRING, G_TYPE_INT));
-  misc->name_tree = gtk_tree_view_new_with_model(model);
+  misc->name_tree = dt_studio_tree_new_with_model(model);
   gtk_widget_show(misc->name_tree);
   gtk_widget_set_tooltip_text(misc->name_tree, _("click to select\n"
                                                  "ctrl+click to select multiple values"));

@@ -42,6 +42,7 @@
 #include "develop/blend.h"
 #include "develop/imageop_gui.h"
 #include "dtgtk/drawingarea.h"
+#include "gui/studio_private.h"
 #include "common/math.h"
 #include "common/chromatic_adaptation.h"
 #include "common/colorspaces_inline_conversions.h"
@@ -3501,6 +3502,8 @@ void commit_params(dt_iop_module_t *self,
       )
     {
       piece->process_cl_ready = FALSE;
+      // illuminant detection needs the entire image in one call
+      if(dt_pipe_is_full(piece->pipe)) piece->process_tiling_ready = FALSE;
     }
   }
 
@@ -3874,6 +3877,7 @@ static gboolean _illuminant_color_draw(GtkWidget *widget,
                                        cairo_t *crf,
                                        const dt_iop_module_t *self)
 {
+  dt_studio_painted(widget, "ds-canvas");
   const dt_iop_channelmixer_rgb_params_t *p = self->params;
 
   // Init
@@ -3918,6 +3922,7 @@ static gboolean _target_color_draw(GtkWidget *widget,
                                   cairo_t *crf,
                                   const dt_iop_module_t *self)
 {
+  dt_studio_painted(widget, "ds-canvas");
   const dt_iop_channelmixer_rgb_gui_data_t *g = self->gui_data;
 
   // Init
@@ -3963,6 +3968,7 @@ static gboolean _origin_color_draw(GtkWidget *widget,
                                   cairo_t *crf,
                                   const dt_iop_module_t *self)
 {
+  dt_studio_painted(widget, "ds-canvas");
   const dt_iop_channelmixer_rgb_gui_data_t *g = self->gui_data;
 
   // Init

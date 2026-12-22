@@ -25,6 +25,7 @@
 #include "develop/imageop_math.h"
 #include "develop/imageop_gui.h"
 #include "dtgtk/drawingarea.h"
+#include "gui/studio_private.h"
 #include "gui/color_picker_proxy.h"
 #include "gui/presets.h"
 #include "gui/accelerators.h"
@@ -765,6 +766,7 @@ static gboolean _area_draw_callback(GtkWidget *widget,
                                     cairo_t *crf,
                                     dt_iop_module_t *self)
 {
+  dt_studio_painted(widget, "ds-graph");
   dt_iop_rgbcurve_gui_data_t *g = self->gui_data;
   dt_iop_rgbcurve_params_t *p = self->params;
   dt_develop_t *dev = darktable.develop;
@@ -867,8 +869,7 @@ static gboolean _area_draw_callback(GtkWidget *widget,
     const float x = _curve_to_mouse(curve_nodes[k].x, g->zoom_factor, g->offset_x),
                 y = _curve_to_mouse(curve_nodes[k].y, g->zoom_factor, g->offset_y);
 
-    cairo_arc(cr, x * width, -y * height, DT_PIXEL_APPLY_DPI(3), 0, 2. * M_PI);
-    cairo_stroke(cr);
+    dt_studio_point(cr, x * width, -y * height, FALSE);
   }
 
   // draw selected cursor
@@ -882,8 +883,7 @@ static gboolean _area_draw_callback(GtkWidget *widget,
                 y = _curve_to_mouse(curve_nodes[g->selected].y,
                                     g->zoom_factor, g->offset_y);
 
-    cairo_arc(cr, x * width, -y * height, DT_PIXEL_APPLY_DPI(4), 0, 2. * M_PI);
-    cairo_stroke(cr);
+    dt_studio_point(cr, x * width, -y * height, TRUE);
   }
 
   // draw histogram in background
@@ -1126,8 +1126,7 @@ static gboolean _area_draw_callback(GtkWidget *widget,
                 y = _curve_to_mouse(curve_nodes[g->selected].y,
                                     g->zoom_factor, g->offset_y);
 
-    cairo_arc(cr, x * width, -y * height, DT_PIXEL_APPLY_DPI(4), 0, 2. * M_PI);
-    cairo_stroke(cr);
+    dt_studio_point(cr, x * width, -y * height, TRUE);
   }
 
   // draw curve
@@ -1530,6 +1529,7 @@ void gui_init(dt_iop_module_t *self)
   // to reset curve"));
 
   gtk_widget_set_can_focus(GTK_WIDGET(g->area), TRUE);
+  dt_gui_add_class(GTK_WIDGET(g->area), "ds-graph");
   g_signal_connect(G_OBJECT(g->area), "draw",
                    G_CALLBACK(_area_draw_callback), self);
   gtk_widget_add_events(GTK_WIDGET(g->area),

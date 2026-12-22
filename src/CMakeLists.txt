@@ -191,6 +191,12 @@ FILE(GLOB SOURCE_FILES
   "gui/studio_import.c"
   "gui/studio_layers.c"
   "gui/studio_optics.c"
+  "gui/studio_controls.c"
+  "gui/studio_list.c"
+  "gui/studio_surfaces.c"
+  "gui/studio_swatch.c"
+  "gui/studio_location.c"
+  "gui/studio_files.c"
   "gui/studio_tools.c"
   "gui/studio_icons.c"
   "gui/gtk.c"
@@ -1255,6 +1261,25 @@ endif(USE_XMLLINT)
 include_directories("${CMAKE_SOURCE_DIR}/data/kernels")
 
 add_library(lib_darktable SHARED ${DARKTABLE_BINDIR}/preferences_gen.h ${DARKTABLE_BINDIR}/version_gen.c ${SOURCES})
+
+# Keep the panel skin with the renderer even before a workspace is loaded.
+# Toolchains without the GLib utilities can use the installed data files.
+find_program(DEVELOP_RESOURCE_COMPILER glib-compile-resources)
+if(DEVELOP_RESOURCE_COMPILER)
+  set(_resource_dir "${CMAKE_SOURCE_DIR}/data")
+  file(GLOB _ui_icons CONFIGURE_DEPENDS "${_resource_dir}/pixmaps/develop-ui-*.svg")
+  set(_ui_manifest "${_resource_dir}/develop-ui.gresource.xml")
+  set(_ui_source "${CMAKE_CURRENT_BINARY_DIR}/develop-ui-resources.c")
+  add_custom_command(
+    OUTPUT "${_ui_source}"
+    COMMAND "${DEVELOP_RESOURCE_COMPILER}" --generate-source --internal
+            --c-name=develop_ui "--sourcedir=${_resource_dir}" "--target=${_ui_source}" "${_ui_manifest}"
+    DEPENDS "${_ui_manifest}" "${_resource_dir}/themes/chunk-studio.css"
+            "${_resource_dir}/pixmaps/develop.svg" ${_ui_icons}
+    VERBATIM)
+  target_sources(lib_darktable PRIVATE "${_ui_source}")
+endif()
+
 set_property(SOURCE "common/interpolation.c" APPEND PROPERTY
   COMPILE_OPTIONS -fno-fast-math -ffp-contract=off)
 # The pipeline's colorspace conversions must round like the OpenCL

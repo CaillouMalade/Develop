@@ -17,6 +17,7 @@
 */
 
 #include <glib.h>
+#include "gui/studio_private.h"
 #include <glib/gstdio.h>
 #include <sqlite3.h>
 #include <stdio.h>
@@ -1493,7 +1494,7 @@ static void _crawler_show_image_list(GList *images, const gboolean modal)
   }
   g_list_free_full(images, g_free);
 
-  GtkWidget *tree = gtk_tree_view_new_with_model(GTK_TREE_MODEL(store));
+  GtkWidget *tree = dt_studio_tree_new_with_model(GTK_TREE_MODEL(store));
   GtkTreeSelection *selection = gtk_tree_view_get_selection(GTK_TREE_VIEW(tree));
   gtk_tree_selection_set_mode(selection, GTK_SELECTION_MULTIPLE);
 
@@ -1570,7 +1571,7 @@ static void _crawler_show_image_list(GList *images, const gboolean modal)
   gui->spinner = gtk_spinner_new();
 
   /* Log report */
-  gui->log = gtk_tree_view_new();
+  gui->log = dt_studio_tree_new();
 
   gtk_tree_view_insert_column_with_attributes
     (GTK_TREE_VIEW(gui->log), -1,

@@ -33,6 +33,7 @@
 #include "develop/imageop_gui.h"
 #include "develop/pixelpipe.h"
 #include "dtgtk/paint.h"
+#include "gui/studio_private.h"
 #include "dtgtk/resetlabel.h"
 #include "gui/accelerators.h"
 #include "gui/gtk.h"
@@ -1088,6 +1089,7 @@ static gboolean _target_color_draw(GtkWidget *widget,
                                    cairo_t *crf,
                                    const dt_iop_module_t *self)
 {
+  dt_studio_painted(widget, "ds-canvas");
   dt_iop_exposure_gui_data_t *g = self->gui_data;
 
   // Init
@@ -1133,6 +1135,7 @@ static gboolean _origin_color_draw(GtkWidget *widget,
                                    cairo_t *crf,
                                    dt_iop_module_t *self)
 {
+  dt_studio_painted(widget, "ds-canvas");
   dt_iop_exposure_gui_data_t *g = self->gui_data;
 
   // Init

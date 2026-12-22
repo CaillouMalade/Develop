@@ -14,6 +14,7 @@
 #include "gui/accelerators.h"
 #include "gui/cull.h"
 #include "gui/gtk.h"
+#include "gui/studio_private.h"
 #include "libs/lib.h"
 #include "libs/lib_api.h"
 
@@ -214,7 +215,7 @@ static void _new_smart(GtkWidget *widget, dt_lib_module_t *self)
   dt_bauhaus_combobox_add(delivery, _("never exported"));
   for(int i = 2; i < G_N_ELEMENTS(albums); i++)
     dt_bauhaus_combobox_add(delivery, _(albums[i].title));
-  GtkWidget *current = gtk_check_button_new_with_label(_("include current collection rules"));
+  GtkWidget *current = dt_studio_check_new(_("include current collection rules"));
   gtk_widget_set_tooltip_text(current, _("includes rules from collections, excluding temporary filters"));
   GtkWidget *error = gtk_label_new(NULL);
   gtk_label_set_line_wrap(GTK_LABEL(error), TRUE);

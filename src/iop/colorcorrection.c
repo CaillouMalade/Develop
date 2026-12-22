@@ -24,6 +24,7 @@
 #include "develop/imageop.h"
 #include "develop/imageop_gui.h"
 #include "dtgtk/drawingarea.h"
+#include "gui/studio_private.h"
 #include "gui/accelerators.h"
 #include "gui/gtk.h"
 #include "gui/presets.h"
@@ -253,6 +254,7 @@ void gui_init(dt_iop_module_t *self)
                                                      "bright means highlights, dark means shadows. "
                                                      "use mouse wheel to change saturation."));
   gtk_widget_set_can_focus(GTK_WIDGET(g->area), TRUE);
+  dt_gui_add_class(GTK_WIDGET(g->area), "ds-graph");
   g_signal_connect(G_OBJECT(g->area), "draw", G_CALLBACK(dt_iop_colorcorrection_draw), self);
   gtk_widget_add_events(GTK_WIDGET(g->area),
                         GDK_POINTER_MOTION_MASK | GDK_BUTTON_PRESS_MASK
@@ -283,6 +285,7 @@ void gui_cleanup(dt_iop_module_t *self)
 
 static gboolean dt_iop_colorcorrection_draw(GtkWidget *widget, cairo_t *crf, dt_iop_module_t *self)
 {
+  dt_studio_painted(widget, "ds-graph");
   dt_iop_colorcorrection_gui_data_t *g = self->gui_data;
   dt_iop_colorcorrection_params_t *p = self->params;
 
@@ -336,18 +339,10 @@ static gboolean dt_iop_colorcorrection_draw(GtkWidget *widget, cairo_t *crf, dt_
   cairo_stroke(cr);
 
   cairo_set_source_rgb(cr, 0.1, 0.1, 0.1);
-  if(g->selected == 1)
-    cairo_arc(cr, loa, lob, DT_PIXEL_APPLY_DPI(5), 0, 2. * M_PI);
-  else
-    cairo_arc(cr, loa, lob, DT_PIXEL_APPLY_DPI(3), 0, 2. * M_PI);
-  cairo_fill(cr);
+  dt_studio_color_point(cr, loa, lob, g->selected == 1);
 
   cairo_set_source_rgb(cr, 0.9, 0.9, 0.9);
-  if(g->selected == 2)
-    cairo_arc(cr, hia, hib, DT_PIXEL_APPLY_DPI(5), 0, 2. * M_PI);
-  else
-    cairo_arc(cr, hia, hib, DT_PIXEL_APPLY_DPI(3), 0, 2. * M_PI);
-  cairo_fill(cr);
+  dt_studio_color_point(cr, hia, hib, g->selected == 2);
 
   cairo_destroy(cr);
   cairo_set_source_surface(crf, cst, 0, 0);

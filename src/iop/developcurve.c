@@ -12,6 +12,7 @@
 #include "dtgtk/drawingarea.h"
 #include "gui/accelerators.h"
 #include "gui/color_picker_proxy.h"
+#include "gui/studio_private.h"
 #include "gui/gtk.h"
 #include "iop/develop_tone.h"
 #include "iop/iop_api.h"
@@ -509,8 +510,10 @@ static void _update_readout(dt_iop_module_t *self)
     }
   }
 
-  gtk_label_set_text(GTK_LABEL(g->readout),
-                     text ? text : _("click to add, right-click to remove"));
+  // Studio starts its captions with a capital; the translation keeps its words
+  gchar *caption = dt_studio_title(text ? text : _("click to add, right-click to remove"));
+  gtk_label_set_text(GTK_LABEL(g->readout), caption);
+  g_free(caption);
   g_free(text);
   gtk_widget_set_sensitive(g->add_point, g->sample_valid);
 }
@@ -691,6 +694,7 @@ static gboolean _area_draw(GtkWidget *widget,
                            cairo_t *cr,
                            dt_iop_module_t *self)
 {
+  dt_studio_painted(widget, "ds-graph");
   dt_iop_developcurve_gui_data_t *g = self->gui_data;
   const dt_iop_developcurve_params_t *const p = self->params;
   const int ch = g->channel;
@@ -759,19 +763,7 @@ static gboolean _area_draw(GtkWidget *widget,
   {
     const double x = p->nodes[ch][k].x * width;
     const double y = (1.0 - p->nodes[ch][k].y) * height;
-    cairo_arc(cr, x, y, DT_PIXEL_APPLY_DPI(k == g->selected ? 5.0 : 3.5), 0.0, 2.0 * M_PI);
-    if(k == g->selected)
-    {
-      set_color(cr, darktable.bauhaus->graph_fg_active);
-      cairo_fill_preserve(cr);
-    }
-    else
-    {
-      set_color(cr, darktable.bauhaus->graph_bg);
-      cairo_fill_preserve(cr);
-    }
-    set_color(cr, curve_color);
-    cairo_stroke(cr);
+    dt_studio_point(cr, x, y, k == g->selected);
   }
 
   return TRUE;
@@ -1122,6 +1114,9 @@ void gui_init(dt_iop_module_t *self)
   dt_ui_notebook_page(g->channel_tabs, N_("R"), _("curve for the red channel"));
   dt_ui_notebook_page(g->channel_tabs, N_("G"), _("curve for the green channel"));
   dt_ui_notebook_page(g->channel_tabs, N_("B"), _("curve for the blue channel"));
+  for(int i = 0; i < gtk_notebook_get_n_pages(g->channel_tabs); i++)
+    dt_studio_sentence_case(gtk_notebook_get_tab_label(g->channel_tabs,
+                                                       gtk_notebook_get_nth_page(g->channel_tabs, i)));
   g_signal_connect(G_OBJECT(g->channel_tabs), "switch_page", G_CALLBACK(_tab_switch), self);
 
   g->picker = dt_color_picker_new(self, DT_COLOR_PICKER_POINT_AREA | DT_COLOR_PICKER_IO
@@ -1143,6 +1138,7 @@ void gui_init(dt_iop_module_t *self)
   dt_gui_add_class(g->add_point, "dt_transparent_background");
 
   g->area = dtgtk_drawing_area_new_with_aspect_ratio(1.0);
+  dt_gui_add_class(g->area, "ds-graph");
   gtk_widget_set_name(g->area, "developcurve-graph");
   gtk_widget_set_name(g->add_point, "developcurve-add-point");
   g_object_set_data(G_OBJECT(g->area), "iop-instance", self);
@@ -1161,7 +1157,9 @@ void gui_init(dt_iop_module_t *self)
   dt_gui_connect_key(g->area, _area_key_pressed, self);
 
   g->readout = dt_ui_label_new("");
-  dt_gui_add_class(g->readout, "dt_monospace");
+  // the interface face with tabular figures keeps the numbers still during a drag
+  dt_gui_add_class(g->readout, "ds-hint");
+  dt_gui_add_class(g->readout, "ds-figures");
 
   GtkWidget *editor = dt_gui_vbox(dt_gui_hbox(dt_gui_expand(g->channel_tabs), g->picker, g->add_point),
                                   g->area, g->readout);

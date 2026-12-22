@@ -45,6 +45,7 @@
 #include "dtgtk/drawingarea.h"
 #include "dtgtk/expander.h"
 #include "dtgtk/paint.h"
+#include "gui/studio_private.h"
 #include "gui/accelerators.h"
 #include "gui/color_picker_proxy.h"
 #include "gui/gtk.h"
@@ -3328,13 +3329,15 @@ void filmic_gui_draw_icon(cairo_t *cr, const dt_iop_filmicrgb_gui_button_data_t 
 
   const float scale = 0.85;
   cairo_scale(cr, scale, scale);
-  button->icon(cr, -scale * button->w / 2., -scale * button->h / 2., scale * button->w, scale * button->h, 0, NULL);
+  dt_studio_glyph(NULL, cr, button->icon, -scale * button->w / 2., -scale * button->h / 2.,
+                  scale * button->w, scale * button->h, 0, NULL);
   cairo_restore(cr);
 }
 
 
 static gboolean dt_iop_tonecurve_draw(GtkWidget *widget, cairo_t *crf, dt_iop_module_t *self)
 {
+  dt_studio_painted(widget, "ds-graph");
   dt_iop_filmicrgb_params_t *p = self->params;
   dt_iop_filmicrgb_gui_data_t *g = self->gui_data;
   gboolean contrast_clamped = dt_iop_filmic_rgb_compute_spline(p, &g->spline);
@@ -3639,10 +3642,7 @@ static gboolean dt_iop_tonecurve_draw(GtkWidget *widget, cairo_t *crf, dt_iop_mo
     }
 
     cairo_set_source_rgb(cr, 0.75, 0.5, 0.0);
-    cairo_arc(cr, x_grey * g->graph_width, (1.0 - y_grey) * g->graph_height, DT_PIXEL_APPLY_DPI(6), 0,
-              2. * M_PI);
-    cairo_fill(cr);
-    cairo_stroke(cr);
+    dt_studio_color_point(cr, x_grey * g->graph_width, (1.0 - y_grey) * g->graph_height, TRUE);
 
     // latitude nodes
     float x_black = 0.f;
@@ -3709,10 +3709,16 @@ static gboolean dt_iop_tonecurve_draw(GtkWidget *widget, cairo_t *crf, dt_iop_mo
 
         if(red) cairo_set_source_rgb(cr, 0.8, 0.35, 0.35);
 
-        // draw bullet
-        cairo_arc(cr, x * g->graph_width, (1.0 - y) * g->graph_height, DT_PIXEL_APPLY_DPI(4), start_angle, end_angle);
-        cairo_fill(cr);
-        cairo_stroke(cr);
+        // keep the half marker on the latitude boundary
+        cairo_save(cr);
+        const double cx = x * g->graph_width, cy = (1.0 - y) * g->graph_height;
+        if(end_angle - start_angle < DT_2PI_F)
+        {
+          cairo_arc(cr, cx, cy, DT_PIXEL_APPLY_DPI(9), start_angle, end_angle);
+          cairo_clip(cr);
+        }
+        dt_studio_color_point(cr, cx, cy, red);
+        cairo_restore(cr);
 
         // reset color for next points
         if(red) set_color(cr, darktable.bauhaus->graph_fg);
@@ -4359,6 +4365,7 @@ void gui_init(dt_iop_module_t *self)
   dt_action_define_iop(self, NULL, N_("graph"), GTK_WIDGET(g->area), NULL);
 
   gtk_widget_set_can_focus(GTK_WIDGET(g->area), TRUE);
+  dt_gui_add_class(GTK_WIDGET(g->area), "ds-graph");
   g_signal_connect(G_OBJECT(g->area), "draw", G_CALLBACK(dt_iop_tonecurve_draw), self);
   dt_gui_connect_click_all(g->area, area_button_press, NULL, self);
   dt_gui_connect_motion(g->area, area_motion_notify, area_enter_notify, area_leave_notify, self);
@@ -4451,7 +4458,12 @@ void gui_init(dt_iop_module_t *self)
                                 "increase to make the transition softer and blurrier."));
 
   // Highlight Reconstruction Mask
-  GtkWidget *hbox = dt_gui_hbox(dt_ui_label_new(_("display highlight reconstruction mask")));
+  GtkWidget *mask_label = dt_ui_label_new(_("display highlight reconstruction mask"));
+  // the name takes a second line beside its button rather than losing its end
+  gtk_label_set_line_wrap(GTK_LABEL(mask_label), TRUE);
+  gtk_label_set_lines(GTK_LABEL(mask_label), 2);
+  gtk_widget_set_hexpand(mask_label, TRUE);
+  GtkWidget *hbox = dt_gui_hbox(mask_label);
   g->show_highlight_mask = dt_iop_togglebutton_new(self, NULL, N_("display highlight reconstruction mask"), NULL, G_CALLBACK(show_mask_callback),
                                            FALSE, 0, 0, dtgtk_cairo_paint_showmask, hbox);
   dtgtk_togglebutton_set_paint(DTGTK_TOGGLEBUTTON(g->show_highlight_mask), dtgtk_cairo_paint_showmask, 0, NULL);

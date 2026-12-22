@@ -27,6 +27,7 @@
 #include "develop/develop.h"
 #include "develop/imageop.h"
 #include "dtgtk/button.h"
+#include "gui/studio_private.h"
 #include "dtgtk/togglebutton.h"
 #include "gui/accelerators.h"
 #include "gui/color_picker_proxy.h"
@@ -142,6 +143,7 @@ static gboolean _sample_draw_callback(GtkWidget *widget,
                                       cairo_t *cr,
                                       dt_colorpicker_sample_t *sample)
 {
+  dt_studio_painted(widget, "ds-canvas");
   const guint width = gtk_widget_get_allocated_width(widget);
   const guint height = gtk_widget_get_allocated_height(widget);
 
@@ -162,7 +164,7 @@ static gboolean _sample_draw_callback(GtkWidget *widget,
                                   gtk_widget_get_state_flags(widget), &fg_color);
 
       gdk_cairo_set_source_rgba(cr, &fg_color);
-      dtgtk_cairo_paint_lock(cr, border, border, icon_width, icon_height, 0, NULL);
+      dt_studio_mark_icon(cr, DS_LOCK, border, border, icon_width, icon_height, 0);
     }
   }
 
@@ -179,7 +181,7 @@ static gboolean _sample_draw_callback(GtkWidget *widget,
                                   gtk_widget_get_state_flags(widget), &fg_color);
 
       gdk_cairo_set_source_rgba(cr, &fg_color);
-      dtgtk_cairo_paint_store(cr, border, border, icon_width, icon_height, 0, NULL);
+      dt_studio_mark_icon(cr, DS_EXPORT, border, border, icon_width, icon_height, 0);
     }
   }
 
@@ -815,11 +817,11 @@ void gui_init(dt_lib_module_t *self)
   data->samples_container = dt_gui_vbox();
 
   data->display_samples_check_box =
-    gtk_check_button_new_with_label(_("display samples on image/vectorscope"));
+    dt_studio_check_new(_("display samples on image/vectorscope"));
   dt_action_define(DT_ACTION(self), NULL, N_("display samples"),
                    data->display_samples_check_box, &dt_action_def_toggle);
   gtk_label_set_ellipsize
-    (GTK_LABEL(gtk_bin_get_child(GTK_BIN(data->display_samples_check_box))),
+    (GTK_LABEL(dt_studio_check_label(data->display_samples_check_box)),
      PANGO_ELLIPSIZE_MIDDLE);
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(data->display_samples_check_box),
                                dt_conf_get_bool("ui_last/colorpicker_display_samples"));
@@ -827,11 +829,11 @@ void gui_init(dt_lib_module_t *self)
                    G_CALLBACK(_display_samples_changed), NULL);
 
   GtkWidget *restrict_button =
-    gtk_check_button_new_with_label(_("restrict scope to selection"));
+    dt_studio_check_new(_("restrict scope to selection"));
   dt_action_define(DT_ACTION(self), NULL, N_("restrict scope"),
                    restrict_button, &dt_action_def_toggle);
   gtk_label_set_ellipsize
-    (GTK_LABEL(gtk_bin_get_child(GTK_BIN(restrict_button))),
+    (GTK_LABEL(dt_studio_check_label(restrict_button)),
      PANGO_ELLIPSIZE_MIDDLE);
   gboolean restrict_histogram = dt_conf_get_bool("ui_last/colorpicker_restrict_histogram");
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(restrict_button), restrict_histogram);

@@ -668,6 +668,7 @@ static void _draw_falloff(dt_iop_developcolor_gui_data_t *g,
 
 static gboolean _area_draw(GtkWidget *widget, cairo_t *cr, dt_iop_module_t *self)
 {
+  dt_studio_painted(widget, "ds-graph");
   dt_iop_developcolor_gui_data_t *g = self->gui_data;
   const dt_iop_developcolor_params_t *p = self->params;
   const dt_iop_developcolor_geometry_t geo = _geometry(widget);
@@ -753,13 +754,7 @@ static gboolean _area_draw(GtkWidget *widget, cairo_t *cr, dt_iop_module_t *self
     float x, y;
     _handle_position(&geo, r, hdl, &x, &y);
     const gboolean active = g->hover == hdl || g->drag == hdl;
-    cairo_new_path(cr);
-    cairo_arc(cr, x, y, DT_PIXEL_APPLY_DPI(active ? 4.5 : 3.), 0., 2. * M_PI);
-    cairo_set_source_rgba(cr, 1., 1., 1., 1.);
-    cairo_fill_preserve(cr);
-    cairo_set_source_rgba(cr, 0., 0., 0., 0.8);
-    cairo_set_line_width(cr, DT_PIXEL_APPLY_DPI(1.));
-    cairo_stroke(cr);
+    dt_studio_point(cr, x, y, active);
   }
 
   // the sample, and where the current adjustments take it
@@ -1367,6 +1362,7 @@ void gui_init(dt_iop_module_t *self)
   g->hover = g->drag = DC_HANDLE_NONE;
 
   g->area = dtgtk_drawing_area_new_with_aspect_ratio(0.70);
+  dt_gui_add_class(g->area, "ds-graph");
   gtk_widget_set_name(g->area, "developcolor-wheel");
   gtk_widget_set_tooltip_text(g->area,
                               _("hue and saturation of the selected range.\n"
