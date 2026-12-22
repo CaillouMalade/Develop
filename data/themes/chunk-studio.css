@@ -467,6 +467,8 @@ scrollbar.ds-scroll.horizontal slider { min-width: 22.5pt; }
 }
 #studio-toolbar:not(.ds-compact) > box:last-child { min-height: 42.75pt; padding-top: 5.25pt; }
 #studio-toolbar.ds-roomy .ds-cursor-group { margin-left: 18.75pt; }
+/* take up the taller line, which moved the tools up and their caption down */
+#studio.ds-quartz .ds-cursor-group > .ds-caption { margin-top: -1.5pt; }
 #studio-toolbar.ds-roomy #studio-cursors { min-width: 356.25pt; }
 #studio-toolbar.ds-compact > box { min-height: 25.5pt; }
 #studio-toolbar .ds-paired button#studio-button { min-width: 17.25pt; padding: 0 3pt; }

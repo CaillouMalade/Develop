@@ -2039,6 +2039,10 @@ void dt_studio_init(void)
   // the Studio CSS keys its compensation on this class
   dt_studio_mark(s->root, "ds-directwrite", TRUE);
 #endif
+#ifdef GDK_WINDOWING_QUARTZ
+  // Helvetica Neue has taller lines than the faces used elsewhere
+  dt_studio_mark(s->root, "ds-quartz", TRUE);
+#endif
   GdkRGBA accent;
   if(!styled || !gtk_style_context_lookup_color(gtk_widget_get_style_context(s->root), "ds_accent", &accent))
     dt_gui_box_add(s->root, gtk_label_new(_("Develop workspace style missing or invalid - check the installation")));
