@@ -23,6 +23,7 @@
 #endif
 #ifdef __APPLE__
 #include <sys/malloc.h>
+#include "osx/osx.h"
 #endif
 
 #include "common/collection.h"
@@ -2100,6 +2101,9 @@ int dt_init(int argc,
   // however after gtk_disable_setlocale
   if(init_gui)
   {
+#ifdef __APPLE__
+    dt_osx_keep_arguments();
+#endif
     gtk_init(&argc, &argv);
 
     darktable.themes = NULL;

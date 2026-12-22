@@ -317,6 +317,15 @@ void dt_osx_prepare_environment()
   }
 }
 
+// AppKit opens every argument that isn't an option as a document, such as the
+// value after --library. dt_init() reads the arguments itself. Files opened
+// from the Finder arrive as events and are not affected
+void dt_osx_keep_arguments()
+{
+  [[NSUserDefaults standardUserDefaults]
+    registerDefaults:@{ @"NSTreatUnknownArgumentsAsOpen" : @"NO" }];
+}
+
 void dt_osx_focus_window()
 {
   [NSApp activateIgnoringOtherApps:YES];
