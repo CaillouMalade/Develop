@@ -46,7 +46,7 @@ typedef struct dt_studio_t
   GtkWidget *native, *canvas, *home, *root, *window, *toolbar, *viewer, *frame, *placeholder;
   GtkWidget *content, *sidebar, *tabs[DS_TAB_COUNT], *pages, *side, *bottom;
   GtkWidget *filename, *format, *exif[3], *rating, *zoom, *magnify, *viewerbar, *footer, *cursor;
-  GtkWidget *heading, *share, *auto_adjust, *undo_label, *copy_label, *info_button, *history_button;
+  GtkWidget *heading, *share, *auto_adjust, *auto_options, *undo_label, *copy_label, *info_button, *history_button;
   GtkWidget *actions[DS_NONE], *options[DS_NONE], *layer_name, *body, *adjustment;
   GtkWidget *cull, *reviewbar, *drawer, *drawer_home, *drawer_widget, *drawer_content, *drawer_title, *drawer_footer;
   GtkWidget *hint, *empty_name, *empty_action, *status, *tabbar, *main, *compact_tools;

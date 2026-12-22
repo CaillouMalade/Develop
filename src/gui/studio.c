@@ -824,7 +824,9 @@ static GtkWidget *_split_action(dt_studio_t *s, GtkWidget *body, const dt_studio
     if(icon == DS_AUTO) dt_gui_add_class(arrow, "ds-far");
     g_object_bind_property(button, "sensitive", arrow, "sensitive", G_BINDING_SYNC_CREATE);
   }
-  s->options[icon] = arrow;
+  // auto adjust comes after the symbols that index the toolbar commands
+  if(icon == DS_AUTO) s->auto_options = arrow;
+  else s->options[icon] = arrow;
   GtkWidget *overlay = gtk_overlay_new();
   gtk_container_add(GTK_CONTAINER(overlay), body);
   gtk_overlay_add_overlay(GTK_OVERLAY(overlay), arrow);
@@ -854,6 +856,7 @@ static void _resize_toolbar(GtkWidget *bar, const GtkAllocation *allocation, dt_
   gtk_widget_set_visible(s->heading, !compact);
   _toolbar_caption(s->share, compact);
   _toolbar_caption(s->auto_adjust, compact);
+  gtk_widget_set_visible(s->auto_options, !compact);
   for(int i = 0; i < DS_NONE; i++)
   {
     if(s->options[i]) gtk_widget_set_visible(s->options[i], !compact);
