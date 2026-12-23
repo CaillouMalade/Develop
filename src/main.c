@@ -22,6 +22,9 @@
 #include "common/gimp.h"
 #include "common/image_cache.h"
 #include "gui/gtk.h"
+#ifdef HAVE_DEVELOP_UPDATES
+#include "common/update.h"
+#endif
 #include <stdlib.h>
 
 #ifdef __APPLE__
@@ -248,6 +251,10 @@ int main(int argc, char *argv[])
     dt_gui_gtk_run(darktable.gui);
 
   dt_cleanup();
+
+#ifdef HAVE_DEVELOP_UPDATES
+  if(!darktable.restart) dt_update_finish();
+#endif
 
   if(darktable.restart && darktable.restart_argv)
   {

@@ -52,6 +52,14 @@ extern "C" int apple_main(int argc, char *argv[]);
 int o_argc;     // original argc
 char **o_argv;  // original argv
 
+gboolean dt_osx_natural_scrolling(void)
+{
+  // GTK3 Quartz retains the NSEvent for keys but not for scroll events.
+  // Natural scrolling is the macOS default when no preference is stored.
+  NSNumber *natural = [[NSUserDefaults standardUserDefaults] objectForKey:@"com.apple.swipescrolldirection"];
+  return !natural || natural.boolValue;
+}
+
 float dt_osx_get_ppd()
 {
   @autoreleasepool

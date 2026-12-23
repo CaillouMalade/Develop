@@ -406,7 +406,7 @@ def studio_test(executable, root, *, render=None, audit_scale=0):
         return {p.name: hashlib.sha256(p.read_bytes()).digest() for p in folder.iterdir()}
 
     original = fingerprints(card)
-    phases = ("editor", "editor-reopen") if render else ("first", "reopen", "preview")
+    phases = ("editor", "editor-reopen") if render else ("first", "reopen", "motion", "preview")
     if audit_scale:
         phases = ("controls-2x" if audit_scale == 2 else "controls",)
     for phase in phases:

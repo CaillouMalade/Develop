@@ -11,11 +11,11 @@ the upstream license, authors, source notices and About credits.
 ## Build provenance
 
 The seven gitlinks and [.gitmodules](../../.gitmodules) are inherited unchanged.
-The manual [Mac build source](mac-build.yml) checks out only RawSpeed, whereami,
+The [release workflow](../../.github/workflows/develop-macos.yml) checks out only RawSpeed, whereami,
 OpenCL headers and libxcf. System LibRaw comes from Homebrew. The workflow uses
 the upstream [Brewfile](../../.ci/Brewfile) with unused optional packages filtered out.
 The override 5.7.0 identifies the upstream processing and model compatibility line.
-The disk image name includes the short source revision. The app plist records the full revision.
+The disk image name includes the stable version. The app plist records the full revision.
 
 The build uses the standard Apple Silicon macOS 15 runner. It stages the app
 with the [Homebrew packager](../../packaging/macosx/3_make_hb_darktable_package.sh),
@@ -44,14 +44,13 @@ the same test.
 The CLI must also refuse to overwrite its generated input, replace a regular
 output and copy a DNG beside an existing XMP without modifying the XMP.
 The tests compare the DNG bytes and parse the new sidecar.
-The manual workflow uploads only the DMG, without a ZIP wrapper, with seven-day
-retention. It writes the SHA-256 digest to the private run summary. The app
+The private rehearsal stages both platforms with seven-day retention. The app
 uses ad-hoc signing and has no notarization or Developer ID signature.
-The workflow here is a source copy. Updating it does not publish or start a job.
+See the [release checklist](Release.md) for source, notice and signing gates.
 
 ## Windows portable build
 
-Use a dedicated MSYS2 UCRT64 environment with the [Windows build
+For local development only, use a dedicated MSYS2 UCRT64 environment with the [Windows build
 dependencies](../../packaging/windows/README.md), UCRT64 LibRaw and Ninja.
 Start at a clean source revision and use a **new** staging directory. The
 packager checks the installed tree, so it must not contain previous builds.

@@ -75,6 +75,24 @@ typedef struct dt_studio_t
   double fit_stops;
 } dt_studio_t;
 
+// a value drawn by a control on its way to a new state
+typedef struct dt_studio_ease_t
+{
+  double from, to;
+  gint64 start;
+  gboolean set;
+} dt_studio_ease_t;
+
+// Call these from a draw handler with the state to show. They return what to
+// draw now and repaint until it is reached. The first call, a hidden widget
+// and gtk-enable-animations=0 give the target itself
+double dt_studio_ease(GtkWidget *widget, double target);
+double dt_studio_ease_area(GtkWidget *widget, dt_studio_ease_t *e, const GdkRectangle *area, double target);
+void dt_studio_fade(GtkWidget *widget);
+void dt_studio_fade_on_map(GtkWidget *widget);
+GtkWidget *dt_studio_pane_new(GtkWidget *body);
+void dt_studio_pane_open(GtkWidget *pane, gboolean open, gboolean animate);
+
 void dt_studio_all_tools(GtkButton *button, dt_studio_t *s);
 void dt_studio_surfaces_init(void);
 GdkPixbuf *dt_studio_logo(int size);
@@ -148,14 +166,17 @@ gchar *dt_studio_tool_title(const char *key);
 void dt_studio_point(cairo_t *cr, double x, double y, gboolean active);
 void dt_studio_color_point(cairo_t *cr, double x, double y, gboolean active);
 void dt_studio_handle(cairo_t *cr, double x, double y, double width, double height,
-                      gboolean active, gboolean hover);
+                      gboolean active, double hover);
 void dt_studio_rail(GtkWidget *widget, cairo_t *cr, double width, double position, double center,
                     gboolean dragging, cairo_pattern_t *gradient);
-void dt_studio_check(cairo_t *cr, double x, double y, double size, gboolean checked);
+void dt_studio_check(cairo_t *cr, double x, double y, double size, double checked);
 void dt_studio_mark_icon(cairo_t *cr, dt_studio_icon_t icon, int x, int y, int w, int h, int flags);
 void dt_studio_glyph(GtkWidget *widget, cairo_t *cr, DTGTKCairoPaintIconFunc paint,
                      int x, int y, int w, int h, int flags, void *data);
 GtkWidget *dt_studio_icon(dt_studio_icon_t symbol, int size);
+void dt_studio_chevron(GtkWidget *widget, cairo_t *cr, gboolean open);
+GtkWidget *dt_studio_chevron_new(int size);
+void dt_studio_chevron_set(GtkWidget *chevron, gboolean open);
 void dt_studio_image_information(GtkWidget *item);
 GtkWidget *dt_studio_button(dt_studio_icon_t symbol, int size, const char *label,
                             const char *tip, GCallback callback, gpointer data);
@@ -213,6 +234,7 @@ typedef struct dt_studio_slider_t
   int decimals;
 } dt_studio_slider_t;
 
+double dt_studio_slider_delta(double delta);
 gboolean dt_studio_slider_active(GtkWidget *widget);
 void dt_studio_slider_info(GtkWidget *widget, dt_studio_slider_t *info);
 float dt_studio_slider_value(GtkWidget *widget, float position);

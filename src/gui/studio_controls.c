@@ -4,6 +4,19 @@
 #include "bauhaus/bauhaus.h"
 #include "common/gdk_event_utils.h"
 #include <gtk/gtk-a11y.h>
+#ifdef GDK_WINDOWING_QUARTZ
+#include "osx/osx.h"
+#endif
+
+// Slider values follow hand motion. Only undo AppKit's content scrolling
+// inversion after the event has been routed away from the panel.
+double dt_studio_slider_delta(const double delta)
+{
+#ifdef GDK_WINDOWING_QUARTZ
+  if(dt_osx_natural_scrolling()) return -delta;
+#endif
+  return delta;
+}
 
 gchar *dt_studio_tool_title(const char *key)
 {
@@ -355,9 +368,9 @@ void dt_studio_control_text(GtkWidget *widget, cairo_t *cr, const gchar *text,
 // and handle are used by tool rows, the browser, masks and output controls.
 void dt_studio_handle(cairo_t *cr, const double x, const double y,
                       const double width, const double height,
-                      const gboolean active, const gboolean hover)
+                      const gboolean active, const double hover)
 {
-  const double a = hover ? .84 : 160. / 255;
+  const double a = 160. / 255 + (.84 - 160. / 255) * CLAMP(hover, 0., 1.);
   if(active) cairo_set_source_rgb(cr, 240. / 255, 144. / 255, 58. / 255);
   else cairo_set_source_rgb(cr, a, a, a);
   dt_gui_draw_rounded_rectangle(cr, width, height, round(x - width * .5), round(y - height * .5));
@@ -422,7 +435,8 @@ void dt_studio_rail(GtkWidget *widget, cairo_t *cr, double width, double positio
   const double mid = round(height / 2.);
   const double inset = _rail_inset(widget);
   const double x = round(inset + (width - 2. * inset) * position);
-  const gboolean hover = (gtk_widget_get_state_flags(widget) & GTK_STATE_FLAG_PRELIGHT) != 0;
+  // only the glow of the handle eases, its place is always the value
+  const double hover = dt_studio_ease(widget, gtk_widget_get_state_flags(widget) & GTK_STATE_FLAG_PRELIGHT ? 1. : 0.);
   if(_zoom_rail(widget))
   {
     const double unit = DT_PIXEL_APPLY_DPI(1.);
@@ -434,7 +448,7 @@ void dt_studio_rail(GtkWidget *widget, cairo_t *cr, double width, double positio
     cairo_line_to(cr, width - radius, mid);
     cairo_stroke(cr);
     cairo_set_line_width(cr, 8. * unit);
-    const double level = hover ? .82 : .69;
+    const double level = .69 + .13 * hover;
     if(dragging) cairo_set_source_rgb(cr, .94, .565, .227);
     else cairo_set_source_rgb(cr, level, level, level);
     cairo_move_to(cr, x - 6. * unit, mid);
@@ -809,6 +823,7 @@ static void _range_scroll(GtkEventControllerScroll *c, double dx, double dy, DtS
   gdk_event_free(event);
 #endif
   if(!moved || !isfinite(dy) || fabs(dx) > fabs(dy) || !dy) return;
+  dy = dt_studio_slider_delta(dy);
   if(time - r->last_scroll > 250 || r->remainder * dy > 0.) r->remainder = 0.;
   r->last_scroll = time;
   r->remainder -= dy;
@@ -1416,20 +1431,17 @@ static gboolean _fold_key(GtkEventControllerKey *c, guint key, guint code,
 static gboolean _fold_mark(GtkWidget *icon, cairo_t *cr, GtkToggleButton *button)
 {
   dt_studio_painted(icon, "ds-canvas");
-  const gboolean rtl = gtk_widget_get_direction(icon) == GTK_TEXT_DIR_RTL;
-  const dt_studio_icon_t arrow = gtk_toggle_button_get_active(button)
-                                  ? DS_DOWN : rtl ? DS_LEFT : DS_RIGHT;
   const double ink = 160. / 255;
   cairo_set_source_rgb(cr, ink, ink, ink);
-  dt_studio_mark_icon(cr, arrow, 0, 0, gtk_widget_get_allocated_width(icon),
-                      gtk_widget_get_allocated_height(icon), 0);
+  dt_studio_chevron(icon, cr, gtk_toggle_button_get_active(button));
   return TRUE;
 }
 
-static void _fold_changed(GtkToggleButton *button, GtkRevealer *pane)
+static void _fold_changed(GtkToggleButton *button, GtkWidget *pane)
 {
   const gboolean open = gtk_toggle_button_get_active(button);
-  gtk_revealer_set_reveal_child(pane, open);
+  // outside a scrolled panel every step would resize the dialog around it
+  dt_studio_pane_open(pane, open, gtk_widget_get_ancestor(pane, GTK_TYPE_SCROLLED_WINDOW) != NULL);
   gtk_widget_queue_draw(GTK_WIDGET(button));
   atk_object_notify_state_change(gtk_widget_get_accessible(GTK_WIDGET(button)), ATK_STATE_EXPANDED, open);
 }
@@ -1451,9 +1463,7 @@ GtkWidget *dt_studio_fold(GtkWidget *label, GtkWidget *body, gboolean open, GtkW
   atk_object_add_relationship(obj, ATK_RELATION_CONTROLLER_FOR, gtk_widget_get_accessible(body));
   dt_gui_connect_key(button, _fold_key, button);
 
-  GtkWidget *pane = gtk_revealer_new();
-  gtk_revealer_set_transition_type(GTK_REVEALER(pane), GTK_REVEALER_TRANSITION_TYPE_NONE);
-  gtk_container_add(GTK_CONTAINER(pane), body);
+  GtkWidget *pane = dt_studio_pane_new(body);
   g_signal_connect_object(button, "toggled", G_CALLBACK(_fold_changed), pane, 0);
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(button), open);
   if(toggle) *toggle = button;

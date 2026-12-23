@@ -193,6 +193,7 @@ FILE(GLOB SOURCE_FILES
   "gui/studio_optics.c"
   "gui/studio_controls.c"
   "gui/studio_list.c"
+  "gui/studio_motion.c"
   "gui/studio_surfaces.c"
   "gui/studio_swatch.c"
   "gui/studio_location.c"
@@ -1421,6 +1422,45 @@ if(APPLE)
   set_target_properties(lib_darktable PROPERTIES LINK_FLAGS "-framework Carbon -framework AppKit -framework Security")
 endif(APPLE)
 target_link_libraries(darktable lib_darktable)
+
+set(DEVELOP_UPDATE_VERSION "" CACHE STRING "Stable Develop version (X.Y.Z)")
+set(DEVELOP_UPDATE_PUBLIC_KEY_HEX "" CACHE STRING "Raw Ed25519 release public key in hex")
+if((WIN32 OR APPLE) AND NOT DEVELOP_UPDATE_PUBLIC_KEY_HEX STREQUAL "" AND NOT DEVELOP_UPDATE_VERSION STREQUAL "")
+  if((WIN32 AND NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|amd64|x86_64)$")
+      OR (APPLE AND NOT CMAKE_OSX_ARCHITECTURES STREQUAL "arm64" AND
+          (CMAKE_OSX_ARCHITECTURES OR NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "arm64")))
+    message(FATAL_ERROR "Develop updates require Windows x64 or Apple Silicon")
+  endif()
+  string(LENGTH "${DEVELOP_UPDATE_PUBLIC_KEY_HEX}" _key_length)
+  if(NOT _key_length EQUAL 64 OR NOT DEVELOP_UPDATE_PUBLIC_KEY_HEX MATCHES "^[0-9a-fA-F]+$"
+     OR DEVELOP_UPDATE_PUBLIC_KEY_HEX MATCHES "^0+$")
+    message(FATAL_ERROR "Expected a nonzero 32-byte Develop public key in hex")
+  endif()
+  set(_part "(0|[1-9][0-9]*)")
+  if(NOT DEVELOP_UPDATE_VERSION MATCHES "^${_part}[.]${_part}[.]${_part}$"
+     OR DEVELOP_UPDATE_VERSION MATCHES "[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]")
+    message(FATAL_ERROR "Expected a stable Develop version (X.Y.Z, up to nine digits each)")
+  endif()
+  find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)
+  pkg_check_modules(UPDATE_JSON REQUIRED json-glib-1.0>=1.10)
+  target_sources(lib_darktable PRIVATE common/update.c gui/update.c)
+  target_link_libraries(lib_darktable PRIVATE OpenSSL::Crypto)
+  target_compile_definitions(lib_darktable PRIVATE HAVE_DEVELOP_UPDATES)
+  set_property(SOURCE common/update.c APPEND PROPERTY COMPILE_DEFINITIONS
+    DEVELOP_UPDATE_VERSION="${DEVELOP_UPDATE_VERSION}" DEVELOP_UPDATE_PUBLIC_KEY_HEX="${DEVELOP_UPDATE_PUBLIC_KEY_HEX}")
+  target_compile_definitions(darktable PRIVATE HAVE_DEVELOP_UPDATES)
+  if(WIN32)
+    target_link_libraries(lib_darktable PRIVATE ole32 uuid)
+    add_executable(develop-update WIN32 win/develop-update.c)
+    target_link_options(develop-update PRIVATE -municode -static)
+    target_link_libraries(develop-update PRIVATE shell32)
+    _detach_debuginfo(develop-update bin)
+    add_dependencies(darktable develop-update)
+    add_executable(develop-update-gui-test EXCLUDE_FROM_ALL tests/develop_update_gui.c)
+    target_link_libraries(develop-update-gui-test PRIVATE lib_darktable)
+    install(TARGETS develop-update DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT DTApplication)
+  endif()
+endif()
 
 if (WIN32)
   set_target_properties(darktable PROPERTIES LINK_FLAGS "-mconsole -mwindows -Wl,-subsystem,console")

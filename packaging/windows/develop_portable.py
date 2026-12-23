@@ -6,6 +6,7 @@ import hashlib
 import os
 from pathlib import Path
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -63,6 +64,8 @@ def dependencies(app, prefix, collect=False):
         files = []
         for name in sorted(imports):
             key = name.lower()
+            if "DEVELOP_EVIDENCE" in os.environ and "x265" in key:
+                raise ValueError(f"forbidden dependency {name}")
             if key in seen or key.startswith(("api-ms-", "ext-ms-")):
                 continue
             seen.add(key)
@@ -86,7 +89,7 @@ def notices(prefix, included):
         raise ValueError("the portable MSYS2 package database is required for notices")
     for manifest in sorted(database.glob("mingw-w64-ucrt-x86_64-*/files")):
         files = manifest.read_text(encoding="utf-8").splitlines()
-        if not any(name in included for name in files):
+        if not any(name.casefold() in included for name in files):
             continue
         for name in files:
             if name.startswith("ucrt64/share/licenses/") and not name.endswith("/"):
@@ -103,6 +106,17 @@ def package(install, prefix, onnx, out, revision):
     archive = out / f"Develop-Windows-x64-{revision}.zip"
     included = set()
     content = {p.relative_to(install).as_posix(): p for p in install.rglob("*") if p.is_file()}
+    evidence = os.getenv("DEVELOP_EVIDENCE")
+    if evidence:
+        helper = install / "bin/develop-update.exe"
+        for dll in imports_of([helper], prefix):
+            if not dll.lower().startswith(("api-ms-", "ext-ms-")) and not (
+                    Path(os.environ["SYSTEMROOT"]) / "System32" / dll).is_file():
+                raise ValueError(f"non-system updater import {dll}")
+        for codec in (Path(evidence) / "runtime").glob("libheif*.dll"):
+            target = install / "bin" / codec.name
+            shutil.copyfile(codec, target)
+            content["bin/" + codec.name] = target
     extra = dependencies(install, prefix, collect=True)
     print("Adding transitive dependencies", sorted(extra))
     content.update(extra)
@@ -112,10 +126,15 @@ def package(install, prefix, onnx, out, revision):
                 raise ValueError(f"unexpected link {path.name}")
             if name in EXCLUDE:
                 continue
+            if path.suffix.lower() == ".jpg":
+                if not re.fullmatch(r"share/darktable/(pixmaps/splashscreen-0[1-4]|style/(thumb|image)-1)\.jpg", name):
+                    raise ValueError(f"unexpected JPEG {name}")
+                if path.read_bytes() != (ROOT / "data" / name.removeprefix("share/darktable/")).read_bytes():
+                    raise ValueError(f"modified project artwork {name}")
             if not name.startswith(("bin/", "lib/", "share/")) or path.suffix.lower() in (
-                    ".dbg", ".pdb", ".xmp", ".dtdata", ".db", ".log", ".dtmodel", ".onnx", ".dng", ".jpg"):
+                    ".dbg", ".pdb", ".xmp", ".dtdata", ".db", ".log", ".dtmodel", ".onnx", ".dng"):
                 raise ValueError(f"unexpected build input {name}")
-            included.add("ucrt64/" + name)
+            included.add("ucrt64/" + name.casefold())
             data = path.read_bytes()
             if path.name == "loaders.cache":
                 data = re.sub(rb"(?m)^# LoaderDir = [^\n]+\n", b"", data)
@@ -147,15 +166,28 @@ def package(install, prefix, onnx, out, revision):
             raise ValueError("duplicate files in package")
         bundle.extractall(unpack)
     app = unpack / "Develop"
+    if evidence:
+        base = os.environ["DEVELOP_BASE"]
+        subprocess.run([sys.executable, "-B", ROOT / "tools/release/compliance.py", "stage",
+                        app, evidence, base, revision], check=True)
+        with zipfile.ZipFile(base + ".zip", "x", compression=zipfile.ZIP_DEFLATED) as final:
+            for path in sorted(app.rglob("*")):
+                if path.is_file():
+                    final.write(path, path.relative_to(unpack))
+        with zipfile.ZipFile(base + ".zip") as final:
+            final.extractall(out / "Final")
+        app = out / "Final/Develop"
     for name in REQUIRED:
         if not (app / name).is_file() or not (app / name).stat().st_size:
             raise ValueError(f"missing resource {name}")
     dependencies(app, prefix)
     subprocess.run([sys.executable, "-B", ROOT / "src/tests/develop_smoke.py",
                     app / "bin/darktable-cli.exe", out / "Synthetic test"], check=True)
+    if evidence:
+        archive = Path(base + ".zip")
     with archive.open("rb") as fp:
         checksum = hashlib.file_digest(fp, "sha256").hexdigest()
-    archive.with_suffix(".zip.sha256").write_text(f"{checksum}  {archive.name}\n", encoding="ascii")
+    (out / (archive.name + ".sha256")).write_text(f"{checksum}  {archive.name}\n", encoding="ascii")
     print(archive.name, checksum)
 
 

@@ -51,7 +51,8 @@ label.ds-figures { font-feature-settings: "tnum"; }
   text-shadow: none;
   -gtk-icon-shadow: none;
   outline: none;
-  transition: none;
+  transition: background-color 120ms ease-out, color 120ms ease-out, border-color 120ms ease-out,
+              box-shadow 120ms ease-out, opacity 120ms ease-out;
   min-height: 15pt;
   min-width: 0;
   margin: 0;
@@ -162,7 +163,7 @@ button.ds-studio-check:disabled label { color: #6e6e6e; }
   -gtk-icon-source: none;
   -gtk-icon-shadow: none;
   -gtk-icon-transform: none;
-  transition: none;
+  transition: background-color 120ms ease-out, border-color 120ms ease-out;
 }
 .ds-window check:checked, .ds-menu check:checked { -gtk-icon-source: url("../pixmaps/develop-ui-check.svg"); }
 .ds-window radio:checked, .ds-menu radio:checked { -gtk-icon-source: url("../pixmaps/develop-ui-dot.svg"); }
@@ -421,7 +422,8 @@ scrollbar.ds-scroll.horizontal slider { min-width: 22.5pt; }
   box-shadow: none;
   text-shadow: none;
   outline-offset: -1.5pt;
-  transition: none;
+  transition: background-color 120ms ease-out, color 120ms ease-out, border-color 120ms ease-out,
+              box-shadow 120ms ease-out, opacity 120ms ease-out;
 }
 
 #studio button#studio-button label,
@@ -483,6 +485,15 @@ scrollbar.ds-scroll.horizontal slider { min-width: 22.5pt; }
 #studio #studio-toolbar button#studio-button:hover .ds-symbol { color: @ds_ink; }
 #studio #studio-toolbar button#studio-button.ds-on .ds-symbol { color: @ds_accent; }
 #studio #studio-toolbar button#studio-button:disabled .ds-symbol { color: #686868; }
+
+/* only marks with a color of their own fade by themselves: one that inherits
+   already follows its button, and would trail behind it */
+#studio #studio-toolbar button#studio-button .ds-symbol,
+#studio-toolbar button#studio-button .ds-caption,
+#studio .ds-section-header button#studio-button .ds-symbol,
+#studio button#studio-button.ds-on .ds-symbol,
+#studio-tabs button#studio-button.ds-on label,
+#studio-popover button.ds-text.ds-on label { transition: color 120ms ease-out; }
 
 #studio-toolbar button#studio-button:hover { color: @ds_ink; }
 
@@ -578,7 +589,7 @@ scrollbar.ds-scroll.horizontal slider { min-width: 22.5pt; }
 
 #studio .ds-pinned .ds-section-header { padding-right: 9.375pt; }
 #studio .ds-pinned .ds-section:last-child > .ds-section-header:not(.ds-open),
-#studio .ds-pinned .ds-section:last-child > .ds-section-body {
+#studio .ds-pinned .ds-section:last-child > revealer > .ds-section-body {
   box-shadow: inset 0 -3.75pt 0 @ds_rule;
 }
 #studio #studio-section-layers .ds-section-header { min-height: 18.75pt; }
@@ -902,6 +913,7 @@ scrollbar.ds-scroll.horizontal slider { min-width: 22.5pt; }
 #studio .ds-tool-scroll > scrollbar.vertical slider:hover { background: #787878; }
 #studio .ds-tool-scroll > scrollbar.vertical slider { border-radius: 3pt; }
 #studio scrollbar.horizontal slider { min-width: 32px; }
+#studio-sidebar > stack { transition: opacity 120ms ease-out; }
 #studio-sidebar > stack:disabled { opacity: .48; }
 #studio-empty .ds-unavailable { color: #b8b8b8; padding: 0 6px 18px; }
 #studio-empty .ds-welcome { color: #d7d7d7; font-size: 14pt; font-weight: 500; padding: 12px 0 18px; }
@@ -1081,7 +1093,8 @@ scrollbar.ds-scroll.horizontal slider { min-width: 22.5pt; }
   box-shadow: none;
   border: 0;
   border-radius: 3px;
-  transition: none;
+  transition: background-color 120ms ease-out, color 120ms ease-out, border-color 120ms ease-out,
+              box-shadow 120ms ease-out, opacity 120ms ease-out;
 }
 #studio-import-dialog button:hover { background: #535353; }
 #studio-import-dialog button:disabled { color: #888; }

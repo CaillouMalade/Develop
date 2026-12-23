@@ -151,6 +151,17 @@ changes (where available).
 
 ## UI/UX Improvements
 
+- Develop can now show an update in the Studio toolbar on Windows x64
+  and Apple Silicon. Click to download it, then choose when to restart.
+  Develop verifies the release and keeps the previous version for recovery.
+
+- Develop now moves between its states with short animations. Tool
+  sections slide open and shut, the tool tabs, drawers, browser and
+  review panels fade in, and buttons, check marks and thumbnails ease
+  into their hover and selected looks. The photo and the slider values
+  still respond at once. Everything switches instantly when the GTK
+  setting gtk-enable-animations is off.
+
 - The Develop browser now puts layout, sorting and search next to the
   thumbnails. Use the same file and folder dialog across the editor,
   including advanced tools and export destinations. Hover over a
@@ -790,6 +801,10 @@ changes (where available).
   that way.
 
 ## Bug Fixes
+
+- Fixed HEIC export with Kvazaar for supported 4:2:0 images. With
+  libheif 1.18 or newer, export now fails if the encoder changes the
+  requested bit depth or chroma subsampling.
 
 - Fixed a soft 100% view when the window acquired a higher display
   scale after startup. Returning to 100% in Focus also keeps the same

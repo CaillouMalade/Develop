@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 
 #include "gui/studio_private.h"
+#ifdef HAVE_DEVELOP_UPDATES
+#include "common/update.h"
+#endif
 #include "common/act_on.h"
 #include "common/collection.h"
 #include "common/history.h"
@@ -853,7 +856,7 @@ static void _resize_toolbar(GtkWidget *bar, const GtkAllocation *allocation, dt_
   gtk_widget_set_visible(s->compact_tools, !compact);
   gtk_widget_set_visible(s->copy_label, !compact);
   gtk_widget_set_visible(s->undo_label, !compact);
-  gtk_widget_set_visible(s->heading, !compact);
+  gtk_widget_set_visible(s->heading, !compact || g_object_get_data(G_OBJECT(s->heading), "update-available"));
   _toolbar_caption(s->share, compact);
   _toolbar_caption(s->auto_adjust, compact);
   gtk_widget_set_visible(s->auto_options, !compact);
@@ -992,6 +995,9 @@ static GtkWidget *_toolbar(dt_studio_t *s)
   gtk_label_set_ellipsize(GTK_LABEL(title_label), PANGO_ELLIPSIZE_MIDDLE);
   gtk_widget_set_hexpand(title_label, TRUE);
   s->heading = dt_gui_hbox(title_label);
+#ifdef HAVE_DEVELOP_UPDATES
+  dt_update_toolbar(s->heading);
+#endif
   dt_gui_add_class(s->heading, "ds-catalog");
   GtkWidget *bar = dt_gui_vbox(s->heading, dt_gui_hbox(left, s->cursor, end));
   gtk_widget_set_name(bar, "studio-toolbar");
@@ -1360,6 +1366,7 @@ static void _show_drawer(GtkWidget *widget, const char *title)
   dt_studio_mark(s->tabs[s->tab], "ds-on", FALSE);
   gtk_widget_show(s->drawer);
   gtk_widget_show(widget);
+  dt_studio_fade(s->drawer_content);
 }
 
 static GtkWidget *_drawer(dt_studio_t *s)

@@ -222,7 +222,7 @@ struct dt_studio_section_t
 {
   dt_studio_t *s;
   const dt_studio_section_def_t *def;
-  GtkWidget *box, *header, *toggle, *right, *down, *body, *pin, *reset, *menu;
+  GtkWidget *box, *header, *toggle, *chevron, *pane, *body, *pin, *reset, *menu;
   GtkWidget *optics, *extra, *expand, *presets, *automatic;
   GtkWidget *dial, *modes[5];
   int zone, arc;
@@ -417,6 +417,11 @@ static void _start_rendering(dt_studio_row_t *row)
 {
   dt_studio_tools_t *tools = row->section->s->tools;
   if(tools->active) return;
+#ifdef GDK_WINDOWING_QUARTZ
+  // Switching between the fitted frame and a nearest-neighbour draft
+  // makes fine detail flash on Retina displays, especially on wheel bursts.
+  const gboolean fit = FALSE;
+#else
   const dt_studio_parameter_t *p = row->spec;
   // retain the original resolution for detail, geometry and brush edits
   const gboolean fit = !strcmp(p->op, "exposure") || !strcmp(p->op, "develophdr")
@@ -424,6 +429,7 @@ static void _start_rendering(dt_studio_row_t *row)
                        || !strcmp(p->op, "developlevels")
                        || (!strcmp(p->op, "developlayer") && strcmp(p->field, "clarity")
                            && strcmp(p->field, "structure"));
+#endif
   dt_dev_pixelpipe_t *pipe = darktable.develop->full.pipe;
   // a new drag may interrupt the previous release, never its own frames
   if(fit && g_atomic_int_get(&pipe->adjusting) == DT_DEV_ADJUSTMENT_FINAL)
@@ -762,7 +768,7 @@ static void _scroll(GtkEventControllerScroll *controller, double dx, double dy, 
   const double whole = trunc(t->ticks + copysign(1.e-7, t->ticks));
   if(!whole) return;
   t->ticks -= whole;
-  _nudge(row, -whole * step);
+  _nudge(row, dt_studio_slider_delta(-whole) * step);
 }
 
 static gboolean _key(GtkEventControllerKey *controller, guint key, guint code,
@@ -2122,9 +2128,9 @@ static void _sync_editor(dt_studio_section_t *section)
 
 static void _disclose(dt_studio_section_t *section)
 {
-  gtk_widget_set_visible(section->right, !section->open);
-  gtk_widget_set_visible(section->down, section->open);
-  gtk_widget_set_visible(section->body, section->open);
+  dt_studio_chevron_set(section->chevron, section->open);
+  // the editor of a graph goes back to its module as the section closes
+  dt_studio_pane_open(section->pane, section->open, section->open || !section->host);
   dt_studio_mark(section->pin, "ds-on", section->pinned);
   g_autofree gchar *action = dt_studio_title(section->pinned ? _("unpin section") : _("pin section"));
   gtk_label_set_text(GTK_LABEL(gtk_bin_get_child(GTK_BIN(section->pin))), action);
@@ -2178,11 +2184,20 @@ static gboolean _reveal_section(gpointer user_data)
   return G_SOURCE_REMOVE;
 }
 
-static void _expanded(GtkWidget *box, GtkAllocation *allocation, gpointer user_data)
+static void _expanded(GtkWidget *box, GtkAllocation *allocation, dt_studio_section_t *section)
 {
-  g_signal_handlers_disconnect_by_func(box, _expanded, NULL);
+  // follow the section down until all of it has its place
+  if(!section->open || gtk_revealer_get_child_revealed(GTK_REVEALER(section->pane)))
+    g_signal_handlers_disconnect_by_func(box, _expanded, section);
   // the viewport sets the scroll bounds after allocating its children
   g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, _reveal_section, g_object_ref(box), g_object_unref);
+}
+
+static void _follow(dt_studio_section_t *section)
+{
+  g_signal_handlers_disconnect_by_func(section->box, _expanded, section);
+  if(section->open)
+    g_signal_connect(section->box, "size-allocate", G_CALLBACK(_expanded), section);
 }
 
 static void _collapse(GtkButton *widget, dt_studio_section_t *section)
@@ -2197,8 +2212,7 @@ static void _collapse(GtkButton *widget, dt_studio_section_t *section)
   }
   if(section == section->s->tools->inline_tool) dt_studio_drawer_close();
   section->open = !section->open;
-  if(section->open)
-    g_signal_connect(section->box, "size-allocate", G_CALLBACK(_expanded), NULL);
+  _follow(section);
   _disclose(section);
   _save_layout(section->s->tools);
 }
@@ -3082,8 +3096,7 @@ static void _section(dt_studio_tools_t *tools, dt_studio_section_t *section,
   section->def = def;
   section->open = def->open;
   section->pinned = def->pinned;
-  section->right = dt_studio_icon(DS_RIGHT, 14);
-  section->down = dt_studio_icon(DS_DOWN, 14);
+  section->chevron = dt_studio_chevron_new(14);
   gchar *title = dt_studio_tool_title(def->label);
   GtkWidget *name = dt_studio_label(title, "ds-heading", 0.);
   g_free(title);
@@ -3093,7 +3106,7 @@ static void _section(dt_studio_tools_t *tools, dt_studio_section_t *section,
   gtk_widget_set_focus_on_click(section->toggle, FALSE);
   gtk_widget_set_hexpand(section->toggle, TRUE);
   dt_gui_add_class(section->toggle, "ds-disclosure");
-  gtk_container_add(GTK_CONTAINER(section->toggle), dt_gui_hbox(section->right, section->down, name));
+  gtk_container_add(GTK_CONTAINER(section->toggle), dt_gui_hbox(section->chevron, name));
   g_signal_connect(section->toggle, "clicked", G_CALLBACK(_collapse), section);
   section->body = dt_gui_vbox();
   dt_gui_add_class(section->body, "ds-section-body");
@@ -3198,7 +3211,8 @@ static void _section(dt_studio_tools_t *tools, dt_studio_section_t *section,
   dt_gui_box_add(section->header, section->menu);
   // right-click and the menu key on the scope open its options from here
   if(!strcmp(def->id, "scope")) tools->scope_options = section->menu;
-  section->box = dt_gui_vbox(section->header, section->body);
+  section->pane = dt_studio_pane_new(section->body);
+  section->box = dt_gui_vbox(section->header, section->pane);
   dt_gui_add_class(section->box, "ds-section");
   gchar *id = g_strdup_printf("studio-section-%s", def->id);
   gtk_widget_set_name(section->box, id);
@@ -3287,6 +3301,8 @@ void dt_studio_tab(const dt_studio_tab_t tab)
   dt_studio_t *s = dt_studio_instance();
   if(!s || (unsigned int)tab >= DS_TAB_COUNT) return;
   dt_studio_focus();
+  // behind a drawer there is no page on screen to fade from
+  const gboolean covered = !gtk_widget_get_mapped(s->pages);
   dt_studio_drawer_close();
   if(tab != DS_TAB_ADJUST && dt_studio_layer_current(s)) dt_iop_request_focus(NULL);
   s->tab = tab;
@@ -3298,6 +3314,8 @@ void dt_studio_tab(const dt_studio_tab_t tab)
   else if(s->active) s->select_adjust = FALSE;
   for(int i = 0; i < DS_TAB_COUNT; i++)
     dt_studio_mark(s->tabs[i], "ds-on", i == tab);
+  gtk_stack_set_transition_type(GTK_STACK(s->pages), covered ? GTK_STACK_TRANSITION_TYPE_NONE
+                                                             : GTK_STACK_TRANSITION_TYPE_CROSSFADE);
   gtk_stack_set_visible_child(GTK_STACK(s->pages), s->tools->page[tab]);
   dt_studio_tools_sensitivity(s);
   dt_studio_refresh();
@@ -3311,6 +3329,8 @@ dt_studio_tools_t *dt_studio_tools_new(dt_studio_t *s)
   gtk_widget_set_name(s->tabbar, "studio-tabs");
   s->pages = gtk_stack_new();
   gtk_stack_set_homogeneous(GTK_STACK(s->pages), FALSE);
+  gtk_stack_set_transition_duration(GTK_STACK(s->pages), 130);
+  dt_studio_fade_on_map(s->pages);
   gtk_widget_set_vexpand(s->pages, TRUE);
   const char *names[] = { N_("library"), N_("shape"), N_("style"), N_("adjust"), N_("retouch"), N_("details") };
   for(int i = 0; i < DS_TAB_COUNT; i++)
@@ -3390,7 +3410,11 @@ void dt_studio_tools_layer_selected(dt_studio_t *s)
   for(int i = 0; i < G_N_ELEMENTS(_sections); i++)
     if(!strcmp(_sections[i].id, "layers")) panel = &s->tools->sections[i];
   if(!panel) return;
-  panel->open = TRUE;
+  if(!panel->open)
+  {
+    panel->open = TRUE;
+    _follow(panel);
+  }
   _disclose(panel);
   s->tools->wheel = NULL;
   dt_studio_tools_update(s, TRUE);

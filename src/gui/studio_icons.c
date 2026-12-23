@@ -1048,20 +1048,23 @@ static gboolean _paint(GtkWidget *widget, cairo_t *cr, gpointer data)
 
 
 void dt_studio_check(cairo_t *cr, const double x, const double y, const double size,
-                     const gboolean checked)
+                     const double checked)
 {
+  const double on = CLAMP(checked, 0., 1.);
   cairo_save(cr);
   cairo_translate(cr, round(x), round(y));
   // the same box as the CSS check marks, .ds-check check in chunk-studio.css
-  if(checked)
-    cairo_set_source_rgb(cr, 240. / 255., 144. / 255., 58. / 255.);
-  else
-    cairo_set_source_rgb(cr, 138. / 255., 138. / 255., 138. / 255.);
+  cairo_set_source_rgb(cr, (138. + 102. * on) / 255., (138. + 6. * on) / 255., (138. - 80. * on) / 255.);
   dt_gui_draw_rounded_rectangle(cr, size, size, 0, 0);
-  const double fill = checked ? 35. / 255. : 25. / 255.;
-  cairo_set_source_rgb(cr, fill, fill, fill);
-  if(checked)
+  if(on < 1.)
   {
+    const double inset = MAX(1., round(size / 14.));
+    cairo_set_source_rgba(cr, 25. / 255., 25. / 255., 25. / 255., 1. - on);
+    dt_gui_draw_rounded_rectangle(cr, size - 2. * inset, size - 2. * inset, inset, inset);
+  }
+  if(on > 0.)
+  {
+    cairo_set_source_rgba(cr, 35. / 255., 35. / 255., 35. / 255., on);
     cairo_set_line_width(cr, MAX(1.5, size / 7.5));
     cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
     cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
@@ -1069,11 +1072,6 @@ void dt_studio_check(cairo_t *cr, const double x, const double y, const double s
     cairo_line_to(cr, size * .417, size * .725);
     cairo_line_to(cr, size * .792, size * .308);
     cairo_stroke(cr);
-  }
-  else
-  {
-    const double inset = MAX(1., round(size / 14.));
-    dt_gui_draw_rounded_rectangle(cr, size - 2. * inset, size - 2. * inset, inset, inset);
   }
   cairo_restore(cr);
 }
@@ -1087,6 +1085,52 @@ GtkWidget *dt_studio_icon(const dt_studio_icon_t symbol, const int size)
   gtk_widget_set_valign(icon, GTK_ALIGN_CENTER);
   g_signal_connect(icon, "draw", G_CALLBACK(_paint), GINT_TO_POINTER(symbol));
   return icon;
+}
+
+void dt_studio_chevron(GtkWidget *widget, cairo_t *cr, const gboolean open)
+{
+  const int w = gtk_widget_get_allocated_width(widget), h = gtk_widget_get_allocated_height(widget);
+  const double turn = dt_studio_ease(widget, open ? 1. : 0.);
+  const gboolean rtl = gtk_widget_get_direction(widget) == GTK_TEXT_DIR_RTL;
+  if(turn >= 1.)
+  {
+    dt_studio_mark_icon(cr, DS_DOWN, 0, 0, w, h, 0);
+    return;
+  }
+  // a quarter turn of the closed glyph is the open one
+  cairo_save(cr);
+  cairo_translate(cr, .5 * w, .5 * h);
+  cairo_rotate(cr, (rtl ? -M_PI_2 : M_PI_2) * turn);
+  cairo_translate(cr, -.5 * w, -.5 * h);
+  dt_studio_mark_icon(cr, rtl ? DS_LEFT : DS_RIGHT, 0, 0, w, h, 0);
+  cairo_restore(cr);
+}
+
+static gboolean _chevron_draw(GtkWidget *widget, cairo_t *cr, gpointer data)
+{
+  dt_studio_painted(widget, "ds-canvas");
+  GdkRGBA color;
+  gtk_style_context_get_color(gtk_widget_get_style_context(widget), gtk_widget_get_state_flags(widget), &color);
+  gdk_cairo_set_source_rgba(cr, &color);
+  dt_studio_chevron(widget, cr, g_object_get_data(G_OBJECT(widget), "studio-open") != NULL);
+  return FALSE;
+}
+
+GtkWidget *dt_studio_chevron_new(const int size)
+{
+  GtkWidget *chevron = gtk_drawing_area_new();
+  dt_gui_add_class(chevron, "ds-symbol");
+  gtk_widget_set_size_request(chevron, DT_PIXEL_APPLY_DPI(size), DT_PIXEL_APPLY_DPI(size));
+  gtk_widget_set_halign(chevron, GTK_ALIGN_CENTER);
+  gtk_widget_set_valign(chevron, GTK_ALIGN_CENTER);
+  g_signal_connect(chevron, "draw", G_CALLBACK(_chevron_draw), NULL);
+  return chevron;
+}
+
+void dt_studio_chevron_set(GtkWidget *chevron, const gboolean open)
+{
+  g_object_set_data(G_OBJECT(chevron), "studio-open", GINT_TO_POINTER(open));
+  gtk_widget_queue_draw(chevron);
 }
 
 GtkWidget *dt_studio_label(const char *text, const char *style, const float align)

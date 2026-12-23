@@ -155,6 +155,24 @@
 #develop-toolbar button.ds-tool-command:hover label { color: @fg_color; }
 #develop-toolbar button.ds-tool-command:disabled { opacity: 0.45; }
 
+/* short fades between control states. GTK drops them when animations are off */
+#develop-toolbar button.ds-tool-command,
+#develop-toolbar button.ds-tool-command label,
+#modules-tabs .toggle,
+#quick-section,
+#view-label,
+#view-dropdown,
+#develop-library button,
+#develop-library #develop-receipt label,
+#develop-cursors button,
+#header-toolbar .dt_module_btn,
+#footer-toolbar .dt_module_btn,
+#footer-toolbar .dt_rating_star,
+#thumb-back {
+  transition: background-color 120ms ease-out, color 120ms ease-out, border-color 120ms ease-out,
+              box-shadow 120ms ease-out, opacity 120ms ease-out;
+}
+
 #splashscreen {
   background-color: #1a1c1f;
   border: 1px solid #3b3f43;

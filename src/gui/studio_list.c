@@ -19,6 +19,7 @@ static gboolean _check_draw(GtkWidget *area, cairo_t *cr, GtkToggleButton *butto
   const int size = DT_PIXEL_APPLY_DPI(14);
   const double x = 0., y = (gtk_widget_get_allocated_height(area) - size) / 2;
   const gboolean dim = !gtk_widget_is_sensitive(GTK_WIDGET(button));
+  const double on = dt_studio_ease(area, gtk_toggle_button_get_active(button) ? 1. : 0.);
   if(dim) cairo_push_group(cr);
   if(gtk_toggle_button_get_inconsistent(button))
   {
@@ -35,17 +36,15 @@ static gboolean _check_draw(GtkWidget *area, cairo_t *cr, GtkToggleButton *butto
   else if(GTK_IS_RADIO_BUTTON(button))
   {
     // the round mark of the cell renderers: an accent ring around a dark dot
-    const gboolean active = gtk_toggle_button_get_active(button);
-    if(active) cairo_set_source_rgb(cr, 240. / 255., 144. / 255., 58. / 255.);
-    else cairo_set_source_rgb(cr, 70. / 255., 70. / 255., 70. / 255.);
+    cairo_set_source_rgb(cr, (70. + 170. * on) / 255., (70. + 74. * on) / 255., (70. - 12. * on) / 255.);
     cairo_arc(cr, x + size * .5, round(y) + size * .5, size * .5, 0., 2. * M_PI);
     cairo_fill(cr);
     cairo_set_source_rgb(cr, 28. / 255., 28. / 255., 28. / 255.);
-    cairo_arc(cr, x + size * .5, round(y) + size * .5, size * (active ? .2 : .42), 0., 2. * M_PI);
+    cairo_arc(cr, x + size * .5, round(y) + size * .5, size * (.42 - .22 * on), 0., 2. * M_PI);
     cairo_fill(cr);
   }
   else
-    dt_studio_check(cr, x, y, size, gtk_toggle_button_get_active(button));
+    dt_studio_check(cr, x, y, size, on);
   if(gtk_widget_has_visible_focus(GTK_WIDGET(button)))
   {
     cairo_set_source_rgb(cr, 240. / 255., 144. / 255., 58. / 255.);

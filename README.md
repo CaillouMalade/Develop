@@ -1,6 +1,18 @@
 # Develop
 
-Develop is a desktop RAW editor built on darktable. See the
+Develop is a free, open-source desktop RAW editor based on
+[darktable](https://www.darktable.org/), created by the
+[darktable developers and contributors](AUTHORS). Develop is an independent
+modification distributed under the [GNU GPL version 3 or later](LICENSE).
+Third-party components retain their own licenses.
+
+Develop changes the Studio workspace, editing controls, animations, import
+and export workflows, packaging and optional verified updates. See the
+[upstream revision and modifications](dev-doc/develop/Source.md),
+[third-party credits and build references](dev-doc/develop/Credits.md) and
+[release limitations](dev-doc/develop/Release.md).
+
+See the
 [workspace and keyboard guide](dev-doc/develop/Workspace.md),
 [downstream source and build notes](dev-doc/develop/Source.md),
 [license](LICENSE) and [upstream contributors](AUTHORS).
@@ -11,7 +23,7 @@ The following documentation describes the upstream project.
 
 darktable is an open source photography workflow application and non-destructive raw developer - a virtual lighttable and darkroom for photographers. It manages your digital negatives in a database, lets you view them through a zoomable lighttable and enables you to develop raw images, enhance them and export them to local or remote storage.
 
-darktable is **not** a free Adobe® Lightroom® replacement.
+darktable is **not** a free AdobeÂ® LightroomÂ® replacement.
 
 [https://www.darktable.org/](https://www.darktable.org/ "darktable homepage")
 
@@ -82,7 +94,7 @@ So we recommend, if you have a choice of platform, to use darktable on Linux.*
 
 (workable minimum / **recommended minimum**):
 * RAM: 4 GB / **8 GB**
-* CPU: Intel Pentium 4 (Core 2 for Windows) / **Intel Core i5 4×2.4 GHz**
+* CPU: Intel Pentium 4 (Core 2 for Windows) / **Intel Core i5 4Ã—2.4 GHz**
 * GPU: none / **Nvidia with 1024 CUDA cores, 4 GB, OpenCL 1.2 compatible**
 * free disk space: 250 MB / **1 GB**
 
@@ -217,7 +229,7 @@ Optional dependencies (minimum version):
 * libjxl 0.7.0 *(for JPEG XL import & export)*
 * WebP 0.3.0 *(for WebP import & export)*
 * libwayland-client 1.20 *(for wide gamut and HDR display on Wayland)*
-* OpenCV 4 or 5 — only a few modules: core, imgproc, flann plus features2d and calib3d (OpenCV 4) or features and geometry (OpenCV 5) *(for HDR exposure-bracket auto-alignment)*
+* OpenCV 4 or 5 â€” only a few modules: core, imgproc, flann plus features2d and calib3d (OpenCV 4) or features and geometry (OpenCV 5) *(for HDR exposure-bracket auto-alignment)*
 
 Optional dependencies (no version requirement):
 * colord, Xatom *(for fetching the system display color profile)*

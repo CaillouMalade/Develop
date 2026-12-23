@@ -35,6 +35,9 @@
 #include "gui/presenter.h"
 #include "gui/splash.h"
 #include "gui/studio_private.h"
+#ifdef HAVE_DEVELOP_UPDATES
+#include "common/update.h"
+#endif
 #include "bauhaus/bauhaus.h"
 #include "develop/blend.h"
 #include "develop/blend_gui_internal.h"
@@ -1335,6 +1338,14 @@ static void _quit_callback(dt_action_t *action)
   }
   dt_control_quit();
 }
+
+#ifdef HAVE_DEVELOP_UPDATES
+void dt_update_quit(void)
+{
+  dt_studio_focus();
+  _quit_callback(NULL);
+}
+#endif
 
 static gboolean _gui_quit_callback(GtkWidget *widget,
                                    GdkEvent *event,

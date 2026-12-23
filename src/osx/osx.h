@@ -22,6 +22,7 @@
 
 G_BEGIN_DECLS
 
+gboolean dt_osx_natural_scrolling(void);
 float dt_osx_get_ppd();
 void dt_osx_disallow_fullscreen(GtkWidget *widget);
 // opaque titlebar on every dialog; call once after the first GtkWindow exists

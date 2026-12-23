@@ -66,6 +66,17 @@ typedef struct dt_imageio_heif_gui_t
   GtkWidget *subsample;
 } dt_imageio_heif_gui_t;
 
+static int _hevc_encoders(struct heif_context *context,
+                          const struct heif_encoder_descriptor **descriptors,
+                          const int count)
+{
+#if LIBHEIF_HAVE_VERSION(1, 15, 0)
+  return heif_get_encoder_descriptors(heif_compression_HEVC, NULL, descriptors, count);
+#else
+  return heif_context_get_encoder_descriptors(context, heif_compression_HEVC, NULL, descriptors, count);
+#endif
+}
+
 void init(dt_imageio_module_format_t *self)
 {
   // Let's check if we can get the job done. First, we check whether
@@ -108,20 +119,7 @@ void init(dt_imageio_module_format_t *self)
   // format via libheif), we can relax the strict requirement for the HEVC.
   // If only AV1 is available, we could simply change the label in the export
   // module's format field to, for example, "AVIF via libheif".
-#if LIBHEIF_HAVE_VERSION(1, 15, 0)
-  num_encoders =
-    heif_get_encoder_descriptors(heif_compression_HEVC,
-                                 NULL,
-                                 NULL,
-                                 0);
-#else
-  num_encoders =
-    heif_context_get_encoder_descriptors(NULL,
-                                         heif_compression_HEVC,
-                                         NULL,
-                                         NULL,
-                                         0);
-#endif
+  num_encoders = _hevc_encoders(NULL, NULL, 0);
   if(num_encoders == 0)
   {
     dt_print(DT_DEBUG_IMAGEIO,
@@ -180,6 +178,15 @@ void cleanup(dt_imageio_module_format_t *self)
 {
 }
 
+#if LIBHEIF_HAVE_VERSION(1, 18, 0)
+static struct heif_error _collect_heif(struct heif_context *ctx, const void *data,
+                                       size_t size, void *user_data)
+{
+  g_string_append_len(user_data, data, size);
+  return (struct heif_error){ .code = heif_error_Ok };
+}
+#endif
+
 int write_image(dt_imageio_module_data_t *data,
                 const char *filename,
                 const void *in_tmp, // ptr to input image buf
@@ -200,7 +207,7 @@ int write_image(dt_imageio_module_data_t *data,
   const int bit_depth = d->bit_depth;
   const int subsample = d->subsample;
 
-  char* subsample_string = "";
+  const char *subsample_string = "";
 
   struct heif_image* image = NULL;
   struct heif_error err;
@@ -423,20 +430,6 @@ int write_image(dt_imageio_module_data_t *data,
     return 1; // failure
   }
 
-  struct heif_encoder* encoder;
-  // we will use HEVC compression as the most commonly supported
-  err = heif_context_get_encoder_for_format(context, heif_compression_HEVC, &encoder);
-  if (err.code != heif_error_Ok)
-  {
-    dt_print(DT_DEBUG_ALWAYS,
-             "[heif export] error getting HEVC encoder: %s (%d)",
-             err.message, err.code);
-    heif_context_free(context);
-    heif_image_release(image);
-    heif_nclx_color_profile_free(nclx_profile);
-    return 1; // failure
-  }
-
   switch(subsample)
   {
     case DT_SUBSAMPLE_AUTO:
@@ -457,21 +450,54 @@ int write_image(dt_imageio_module_data_t *data,
       subsample_string = "420";
       break;
   }
-  err = heif_encoder_set_parameter_string(encoder, "chroma", subsample_string);
-
-  if (err.code != heif_error_Ok)
+  const gboolean lossless = d->compression_type == HEIF_LOSSLESS;
+  if(lossless) subsample_string = "444";
+  struct heif_encoder *encoder = NULL;
+  const int count = _hevc_encoders(context, NULL, 0);
+  g_autofree const struct heif_encoder_descriptor **descriptors =
+    g_new(const struct heif_encoder_descriptor *, count);
+  const int available = _hevc_encoders(context, descriptors, count);
+  for(int i = 0; i < available; i++)
   {
-    dt_print(DT_DEBUG_ALWAYS,
-             "[heif export] failed to set chrome subsampling %s: %s",
-             subsample_string, err.message);
-    heif_encoder_release(encoder);
+    const struct heif_encoder_descriptor *desc = descriptors[i];
+    if(lossless ? !heif_encoder_descriptor_supports_lossless_compression(desc)
+                : !heif_encoder_descriptor_supports_lossy_compression(desc)) continue;
+    struct heif_encoder *candidate = NULL;
+    err = heif_context_get_encoder(context, desc, &candidate);
+    if(err.code != heif_error_Ok) continue;
+
+    err = heif_encoder_set_parameter_string(candidate, "chroma", subsample_string);
+    // libheif's Kvazaar plugin only takes 4:2:0 and has no chroma setter
+    const gboolean fixed_420 = LIBHEIF_HAVE_VERSION(1, 18, 0)
+      && err.code == heif_error_Usage_error
+      && err.subcode == heif_suberror_Unsupported_parameter
+      && !strcmp(subsample_string, "420")
+      && !g_strcmp0(heif_encoder_descriptor_get_id_name(desc), "kvazaar");
+    if(err.code == heif_error_Ok || (fixed_420 && !encoder))
+      err = heif_encoder_set_lossless(candidate, lossless);
+    if(err.code == heif_error_Ok && !lossless)
+      err = heif_encoder_set_lossy_quality(candidate, d->quality);
+    if(err.code == heif_error_Ok)
+    {
+      if(encoder) heif_encoder_release(encoder);
+      encoder = candidate;
+      // prefer a configurable encoder over a fixed, possibly 8-bit-only fallback
+      if(fixed_420) continue;
+      break;
+    }
+    heif_encoder_release(candidate);
+  }
+  if(!encoder)
+  {
+    dt_print(DT_DEBUG_ALWAYS, "[heif export] no HEVC encoder accepts %d-bit %s%s",
+             bit_depth, subsample_string, lossless ? " lossless" : "");
     heif_context_free(context);
     heif_image_release(image);
     heif_nclx_color_profile_free(nclx_profile);
     return 1; // failure
   }
 
-  if(d->compression_type == HEIF_LOSSLESS)
+  if(lossless)
   {
     // When choosing lossless, the user's intention is obviously to preserve
     // all image information as much as the format allows.
@@ -479,16 +505,9 @@ int write_image(dt_imageio_module_data_t *data,
     // lossless mode. It is also necessary to disable color subsampling and
     // ensure RGB recording so that information is not lost during
     // the conversion to YCbCr.
-    heif_encoder_set_lossless(encoder, TRUE);
     nclx_profile->matrix_coefficients = heif_matrix_coefficients_RGB_GBR;
     nclx_profile->version = 1;
     heif_image_set_nclx_color_profile(image, nclx_profile);
-    heif_encoder_set_parameter_string(encoder, "chroma", "444");
-  }
-  else
-  {
-    heif_encoder_set_lossless(encoder, FALSE);
-    heif_encoder_set_lossy_quality(encoder, d->quality);
   }
 
   heif_encoder_set_logging_level(encoder, 0);
@@ -576,19 +595,42 @@ int write_image(dt_imageio_module_data_t *data,
 
   heif_image_handle_release(handle);
 
+#if LIBHEIF_HAVE_VERSION(1, 18, 0)
+  // the encoder handle has no decoder. Read the serialized HEVC configuration
+  // before publishing a file, since libheif may convert depth without an error
+  g_autoptr(GString) encoded = g_string_new(NULL);
+  struct heif_writer writer = { .writer_api_version = 1, .write = _collect_heif };
+  err = heif_context_write(context, &writer, encoded);
+  struct heif_context *reader = heif_context_alloc();
+  struct heif_image_handle *primary = NULL;
+  enum heif_colorspace space;
+  enum heif_chroma chroma;
+  const enum heif_chroma expected = !strcmp(subsample_string, "420") ? heif_chroma_420
+    : !strcmp(subsample_string, "422") ? heif_chroma_422 : heif_chroma_444;
+  const gboolean valid = reader && err.code == heif_error_Ok
+    && heif_context_read_from_memory_without_copy(reader, encoded->str, encoded->len, NULL).code == heif_error_Ok
+    && heif_context_get_primary_image_handle(reader, &primary).code == heif_error_Ok
+    && heif_image_handle_get_preferred_decoding_colorspace(primary, &space, &chroma).code == heif_error_Ok
+    && chroma == expected && heif_image_handle_get_luma_bits_per_pixel(primary) == bit_depth
+    && heif_image_handle_get_chroma_bits_per_pixel(primary) == bit_depth;
+  if(primary) heif_image_handle_release(primary);
+  if(reader) heif_context_free(reader);
+  const gboolean written = valid && g_file_set_contents(filename, encoded->str, encoded->len, NULL);
+  if(!written)
+  {
+    dt_print(DT_DEBUG_ALWAYS, "[heif export] cannot %s %d-bit %s output from %s",
+             valid ? "write" : "verify", bit_depth, subsample_string, heif_encoder_get_name(encoder));
+  }
+#else
   err = heif_context_write_to_file(context, filename);
   if (err.code != heif_error_Ok)
   {
     dt_print(DT_DEBUG_ALWAYS,
              "[heif export] error writing image to file: %s (%d)",
              err.message, err.code);
-    heif_encoder_release(encoder);
-    heif_context_free(context);
-    heif_image_release(image);
-    heif_encoding_options_free(options);
-    heif_nclx_color_profile_free(nclx_profile);
-    return 1; // failure
   }
+  const gboolean written = err.code == heif_error_Ok;
+#endif
 
   heif_context_free(context);
   heif_image_release(image);
@@ -596,7 +638,7 @@ int write_image(dt_imageio_module_data_t *data,
   heif_encoding_options_free(options);
   heif_nclx_color_profile_free(nclx_profile);
 
-  return 0; // success
+  return written ? 0 : 1;
 }
 
 size_t params_size(dt_imageio_module_format_t *self)

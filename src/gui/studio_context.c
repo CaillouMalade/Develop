@@ -536,7 +536,7 @@ static gboolean _denoise_check(GtkWidget *box, cairo_t *cr, dt_studio_context_t 
   const int size = DT_PIXEL_APPLY_DPI(14);
   dt_studio_check(cr, (gtk_widget_get_allocated_width(box) - size) / 2,
                   (gtk_widget_get_allocated_height(box) - size) / 2, size,
-                  gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(t->enhance)));
+                  dt_studio_ease(box, gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(t->enhance)) ? 1. : 0.));
   return TRUE;
 }
 

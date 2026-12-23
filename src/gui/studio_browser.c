@@ -23,6 +23,7 @@ typedef struct dt_studio_thumbnail_t
   int width, height, stars, colors;
   guint seen;
   uint32_t frame_id;
+  dt_studio_ease_t rank;
 } dt_studio_thumbnail_t;
 
 struct dt_studio_browser_t
@@ -493,13 +494,19 @@ static void _tile(dt_studio_browser_t *b, cairo_t *cr, PangoLayout *layout,
   const int image_w = w - DT_PIXEL_APPLY_DPI(strip ? 16 : 20);
   const int image_h = h - DT_PIXEL_APPLY_DPI(strip ? 35 : 48);
   if(image_w < 1 || image_h < 1) return;
-  const dt_studio_thumbnail_t *thumb = _thumbnail(b, id, image_w, image_h);
+  dt_studio_thumbnail_t *thumb = _thumbnail(b, id, image_w, image_h);
+  // plain, hovered, selected and shown in the viewer are steps of one scale,
+  // so a tile fades between any two of them
+  const GdkRectangle tile = { x, y, w, h };
+  const double rank = dt_studio_ease_area(b->area, &thumb->rank, &tile,
+                                          main ? 3. : included ? 2. : b->hover == i ? 1. : 0.);
+  const double first = CLAMP(rank - 2., 0., 1.);
   cairo_save(cr);
   cairo_translate(cr, x, y);
-  if(selected || b->hover == i)
+  if(rank > 0.)
   {
-    const double shade = main ? 45. / 255. : selected ? .16 : .14;
-    cairo_set_source_rgb(cr, shade, shade, shade);
+    const double shade = .14 + .02 * CLAMP(rank - 1., 0., 1.) + (45. / 255. - .16) * first;
+    cairo_set_source_rgba(cr, shade, shade, shade, MIN(rank, 1.));
     cairo_rectangle(cr, 0, 0, w, h);
     cairo_fill(cr);
   }
@@ -521,15 +528,15 @@ static void _tile(dt_studio_browser_t *b, cairo_t *cr, PangoLayout *layout,
     cairo_paint(cr);
     cairo_restore(cr);
   }
-  if(selected)
+  if(rank > 1.)
   {
     // the filmstrip frame is a quieter gray than the grid's, as in the reference
-    const double shade = main ? (film ? .63 : .88) : .51;
+    const double shade = .51 + ((film ? .63 : .88) - .51) * first;
     // keep the selection frame stable as the strip switches between aspect ratios
     const double fw = film ? image_w : iw, fh = film ? image_h : ih;
     const double fx = film ? floor((w - fw) / 2.) - inset : px, fy = film ? top : py;
-    const double stroke = MIN(DT_PIXEL_APPLY_DPI(main ? 3 : 2), .5 * MIN(fw, fh));
-    cairo_set_source_rgb(cr, shade, shade, shade);
+    const double stroke = MIN(DT_PIXEL_APPLY_DPI(2. + first), .5 * MIN(fw, fh));
+    cairo_set_source_rgba(cr, shade, shade, shade, MIN(rank - 1., 1.));
     _thumbnail_path(cr, fx + stroke * .5, fy + stroke * .5, fw - stroke, fh - stroke,
                     DT_PIXEL_APPLY_DPI(3) - stroke * .5);
     cairo_set_line_width(cr, stroke);
@@ -1275,6 +1282,7 @@ dt_studio_browser_t *dt_studio_browser_new(dt_studio_t *s)
   g_signal_connect(b->search, "stop-search", G_CALLBACK(_stop_search), b);
 
   s->side = dt_gui_vbox(b->header, b->query, dt_gui_hbox(b->area, b->scroll));
+  dt_studio_fade_on_map(s->side);
   gtk_widget_set_name(s->side, "studio-browser");
   s->rating = gtk_drawing_area_new();
   gtk_widget_set_size_request(s->rating, DT_PIXEL_APPLY_DPI(128), DT_PIXEL_APPLY_DPI(20));

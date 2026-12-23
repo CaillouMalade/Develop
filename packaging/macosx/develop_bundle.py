@@ -4,6 +4,7 @@
 import argparse
 from collections import deque
 import hashlib
+import json
 import os
 from pathlib import Path
 import plistlib
@@ -59,8 +60,20 @@ def commands(output):
     return loads, rpaths, identifier
 
 
-def inspect(path):
-    return commands(run("otool", "-arch", "arm64", "-l", path))
+def os_version(value):
+    if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){0,2}", value):
+        raise ValueError(f"invalid macOS version {value!r}")
+    parts = tuple(map(int, value.split(".")))
+    return parts + (0,) * (3 - len(parts))
+
+
+def inspect(path, minimum=None):
+    output = run("otool", "-arch", "arm64", "-l", path)
+    if minimum is not None:
+        versions = re.findall(r"^\s*minos\s+(\S+)", output, re.MULTILINE)
+        if len(versions) != 1 or os_version(versions[0]) > os_version(minimum):
+            raise ValueError(f"{path} requires {versions}, bundle declares macOS {minimum}")
+    return commands(output)
 
 
 def expand(name, parent, executable):
@@ -81,10 +94,14 @@ def relocate(app, prefix):
     executable = contents / "MacOS"
     work = deque((file, file) for file in binaries(app))
     origins = {}
+    inputs = {}
+    evidence = os.getenv("DEVELOP_EVIDENCE")
     notices = contents / "Resources/Notices"
     notices.mkdir()
     while work:
         path, original = work.popleft()
+        if evidence:
+            inputs[path.relative_to(app).as_posix()] = digest(path).hex()
         loads, rpaths, identifier = inspect(path)
         flags = []
         if identifier:
@@ -95,6 +112,8 @@ def relocate(app, prefix):
             if name.startswith(SYSTEM):
                 continue
             leaf = Path(name).name
+            if evidence and "x265" in name.lower():
+                raise ValueError(f"forbidden dependency {name}")
             if name.startswith("@rpath/"):
                 tail = name[len("@rpath/"):]
                 options = [expand(d, original.parent, executable) / tail for d in rpaths]
@@ -109,6 +128,8 @@ def relocate(app, prefix):
             if resolved.is_relative_to(app):
                 dest = resolved
             elif resolved.is_relative_to(prefix):
+                if evidence and leaf.startswith("libheif."):
+                    resolved = (Path(evidence) / "runtime" / leaf).resolve(strict=True)
                 dest = lib / leaf
                 if dest not in origins:
                     if dest.exists() and digest(dest) != digest(resolved):
@@ -118,8 +139,8 @@ def relocate(app, prefix):
                         dest.chmod(0o755)
                         work.append((dest, resolved))
                     origins[dest] = resolved
-                    relative = resolved.relative_to(prefix)
-                    if relative.parts[0] == "Cellar" and len(relative.parts) >= 3:
+                    relative = resolved.relative_to(prefix) if resolved.is_relative_to(prefix) else None
+                    if relative and relative.parts[0] == "Cellar" and len(relative.parts) >= 3:
                         formula = prefix.joinpath(*relative.parts[:3])
                         for pattern in ("LICENSE*", "COPYING*", "NOTICE*"):
                             for notice in formula.glob(pattern):
@@ -137,6 +158,8 @@ def relocate(app, prefix):
         if flags:
             path.chmod(path.stat().st_mode | 0o200)
             run("install_name_tool", *flags, path)
+    if evidence:
+        (Path(evidence) / "originals.json").write_text(json.dumps(inputs))
     print(f"Resolved {len(origins)} external libraries")
 
 
@@ -151,6 +174,8 @@ def prepare(app):
                 CFBundleVersion=os.environ["GITHUB_RUN_NUMBER"], CFBundleSignature="????",
                 LSMinimumSystemVersion=os.environ["MACOSX_DEPLOYMENT_TARGET"],
                 NSHighResolutionCapable=True, DevelopSourceRevision=os.environ["GITHUB_SHA"])
+    if "DEVELOP_UPDATE_VERSION" in os.environ:
+        info["CFBundleShortVersionString"] = os.environ["DEVELOP_UPDATE_VERSION"]
     with plist.open("wb") as file:
         plistlib.dump(info, file)
     icons = app.parent / "Develop.iconset"
@@ -163,6 +188,9 @@ def prepare(app):
                 icons / f"icon_{size}x{size}{suffix}.png", "data/pixmaps/develop.svg")
     run("iconutil", "-c", "icns", icons, "-o", contents / "Resources/Icons.icns")
     relocate(app, Path(run("brew", "--prefix")).resolve())
+    if "DEVELOP_EVIDENCE" in os.environ:
+        run("python3", "tools/release/compliance.py", "stage", app, os.environ["DEVELOP_EVIDENCE"],
+            os.environ["DEVELOP_BASE"], os.environ["GITHUB_SHA"])
     for path in binaries(app):
         run("codesign", "--force", "--sign", "-", "--timestamp=none", path)
     run("codesign", "--force", "--sign", "-", "--timestamp=none", app)
@@ -205,7 +233,7 @@ def verify(app):
     for path in binaries_found:
         run("lipo", path, "-verify_arch", "arm64")
         run("codesign", "--verify", "--strict", path)
-        loads, rpaths, identifier = inspect(path)
+        loads, rpaths, identifier = inspect(path, info["LSMinimumSystemVersion"])
         if rpaths or (identifier and not identifier.startswith("@rpath/")):
             raise ValueError(f"unexpected install name or search path in {path}")
         for name in loads:
@@ -224,6 +252,8 @@ def main():
     parser.add_argument("app", type=Path)
     parser.add_argument("--prepare", action="store_true")
     args = parser.parse_args()
+    if os.getenv("GITHUB_ACTIONS") == "true" and not os.getenv("DEVELOP_EVIDENCE"):
+        parser.error("release dependency evidence is required in GitHub Actions")
     app = args.app.resolve(strict=True)
     try:
         if args.prepare:

@@ -1107,6 +1107,8 @@ static void _review_new(dt_studio_t *s, dt_cull_panel_t *d)
   gtk_widget_set_name(s->cull, "studio-review");
   gtk_container_add(GTK_CONTAINER(s->cull), sections);
   dt_gui_box_add(s->sidebar, s->cull);
+  dt_studio_fade_on_map(s->reviewbar);
+  dt_studio_fade_on_map(s->cull);
   gtk_widget_show_all(s->reviewbar);
   gtk_widget_show_all(s->cull);
 }

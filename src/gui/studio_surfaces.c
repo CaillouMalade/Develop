@@ -111,7 +111,7 @@ static gboolean _on_screen(GtkWidget *widget)
 {
   int x = 0, y = 0;
   for(GtkWidget *p = gtk_widget_get_parent(widget); p; p = gtk_widget_get_parent(p))
-    if(GTK_IS_SCROLLED_WINDOW(p) || GTK_IS_VIEWPORT(p))
+    if(GTK_IS_SCROLLED_WINDOW(p) || GTK_IS_VIEWPORT(p) || GTK_IS_REVEALER(p))
     {
       if(!gtk_widget_translate_coordinates(widget, p, 0, 0, &x, &y)) return FALSE;
       if(x >= gtk_widget_get_allocated_width(p) || y >= gtk_widget_get_allocated_height(p)

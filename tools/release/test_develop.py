@@ -1,0 +1,192 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Offline release tests using only synthetic packages and ephemeral keys."""
+
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import subprocess
+import tarfile
+import tempfile
+import unittest
+from unittest.mock import patch
+import zipfile
+
+import compliance
+import develop
+
+
+class Release(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.assets = self.root / "assets"
+        self.assets.mkdir()
+
+    def test_version(self):
+        key = "ab" * 32
+        self.assertEqual(develop.version("v0.2.0", key), "0.2.0")
+        for tag in ("0.2.0", "v1.2", "v01.2.0", "v1.2.0-rc1", "v1.2.0+1", "v1.2.0\n", "v1/2/3",
+                    "v1000000000.0.0"):
+            with self.assertRaises(ValueError):
+                develop.version(tag, key)
+        for bad in ("", "00" * 32, "zz" * 32, "a" * 63):
+            with self.assertRaises(ValueError):
+                develop.version("v0.2.0", bad)
+
+    def test_manifest(self):
+        for platform, ext in develop.PLATFORMS.items():
+            for suffix in ("." + ext, "-source.tar.gz", "-inventory.json"):
+                (self.assets / ("Develop-0.2.0-" + platform + suffix)).write_bytes(b"example")
+        with self.assertRaises(ValueError):
+            develop.manifest(self.assets, "0.2.0")
+        installer = self.assets / "Develop-0.2.0-windows-x64-setup.exe"
+        installer.write_bytes(b"installer")
+        data = develop.manifest(self.assets, "0.2.0")
+        parsed = json.loads(data)
+        self.assertEqual(set(parsed["assets"]), set(develop.PLATFORMS))
+        self.assertEqual(parsed["assets"]["windows-x64"], dict(
+            name="Develop-0.2.0-windows-x64.zip", size=7, sha256=hashlib.sha256(b"example").hexdigest()))
+        message = self.root / "latest.json"
+        message.write_bytes(data)
+
+        def openssl(*args, pem=None):
+            return subprocess.check_output(["openssl", *args], input=pem)
+
+        def public(pem):
+            return openssl("pkey", "-pubout", "-outform", "DER", pem=pem)[-32:].hex()
+
+        pem = openssl("genpkey", "-algorithm", "ED25519")
+        key = public(pem)
+        private = self.root / "ephemeral.pem"
+        private.write_bytes(pem)
+        signature = openssl("pkeyutl", "-sign", "-rawin", "-inkey", private, "-in", message)
+        self.assertEqual(len(signature), 64)
+        develop.verify(data, signature, key)
+        with self.assertRaises(ValueError):
+            develop.verify(data, signature[:-1], key)
+        with self.assertRaises(subprocess.CalledProcessError):
+            develop.verify(data.rstrip(), signature, key)
+        with self.assertRaises(subprocess.CalledProcessError):
+            develop.verify(data, signature, public(openssl("genpkey", "-algorithm", "ED25519")))
+        (self.assets / "Develop-0.2.0-windows-x64.zip").write_bytes(b"tampered")
+        with self.assertRaises(subprocess.CalledProcessError):
+            develop.verify(develop.manifest(self.assets, "0.2.0"), signature, key)
+        installer.write_bytes(b"")
+        with self.assertRaises(ValueError):
+            develop.manifest(self.assets, "0.2.0")
+
+    def test_defaults(self):
+        xml = b"".join(b"<name>plugins/imageio/storage/gphoto/" + field +
+                       b"</name><type>string</type><default>synthetic</default>" for field in (b"id", b"secret"))
+        self.assertNotIn(b"synthetic", develop.sanitize(xml))
+        with self.assertRaises(ValueError):
+            develop.sanitize(xml + xml)
+
+    def test_transitive_imports(self):
+        import sys
+        for platform in ("macosx", "windows"):
+            sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "packaging" / platform))
+        import develop_bundle
+        import develop_portable
+
+        app = self.root / "Develop"
+        prefix = self.root / "prefix"
+        (app / "bin").mkdir(parents=True)
+        (app / "bin/Develop.exe").write_bytes(b"fixture")
+        (prefix / "bin").mkdir(parents=True)
+        (prefix / "bin/helper.dll").write_bytes(b"fixture")
+        with patch.dict(os.environ, DEVELOP_EVIDENCE=str(self.root), SYSTEMROOT=str(self.root)):
+            with patch.object(develop_portable, "imports_of", side_effect=[{"helper.dll"}, {"libx265.dll"}]):
+                with self.assertRaisesRegex(ValueError, "forbidden dependency"):
+                    develop_portable.dependencies(app, prefix, collect=True)
+
+            lib = app / "Contents/Resources/lib"
+            lib.mkdir(parents=True)
+            (lib / "app").write_bytes(bytes.fromhex("cffaedfe"))
+            (prefix / "lib").mkdir()
+            helper = prefix / "lib/helper.dylib"
+            helper.write_bytes(b"fixture")
+            loads = [([str(helper)], [], None), (["@rpath/libx265.dylib"], [], None)]
+            with patch.object(develop_bundle, "inspect", side_effect=loads), patch.object(develop_bundle, "run"):
+                with self.assertRaisesRegex(ValueError, "forbidden dependency"):
+                    develop_bundle.relocate(app, prefix)
+
+    def test_packages(self):
+        for platform in develop.PLATFORMS:
+            mac = platform.startswith("mac")
+            work = self.root / platform
+            app = work / ("Develop.app" if mac else "Develop")
+            folder = app / ("Contents/Resources/lib" if mac else "bin")
+            folder.mkdir(parents=True)
+            codec = folder / ("libheif.1.dylib" if mac else "libheif-1.dll")
+            codec.write_bytes(b"codec")
+            rc = app / "share/darktablerc"
+            rc.parent.mkdir()
+            rc.write_bytes(b"plugins/imageio/storage/gphoto/id=\nnext=value\n")
+            root = work / "evidence"
+            root.mkdir()
+            lock = dict(project=["share/darktablerc"], components={})
+            for name in (["libheif"] if mac else ["libheif", "inno-setup"]):
+                pack = root / (name + ".zip")
+                files = {}
+                with zipfile.ZipFile(pack, "x") as z:
+                    for item in ("LICENSE", "NOTICE", "build.sh", "source/code.c", "patches/1.patch"):
+                        z.writestr(item, b"example")
+                    if name == "libheif":
+                        z.write(codec, "runtime/" + codec.name)
+                        files[codec.name] = develop.sha(codec)
+                lock["components"][name] = dict(version="1", license="MIT", origin="synthetic",
+                    review="fixture", compatible=True, files=files, patches=["patches/1.patch"],
+                    sha256=develop.sha(pack))
+            record = lock["components"]["libheif"]
+            for field, value in (("compatible", False), ("license", "GPL-2.0-only"),
+                                 ("sha256", "a" * 64), ("patches", [])):
+                original = record[field]
+                record[field] = value
+                with self.assertRaises(ValueError):
+                    compliance.evidence(root, lock)
+                record[field] = original
+            for path in ("unexpected.dll", "libx265.dll"):
+                extra = folder / path
+                extra.write_bytes(b"bad")
+                with self.assertRaises(ValueError):
+                    compliance.inventory(app, lock, {})
+                extra.unlink()
+            codec.write_bytes(b"changed")
+            with self.assertRaises(ValueError):
+                compliance.inventory(app, lock, {})
+            codec.write_bytes(b"codec")
+            rc.write_bytes(b"plugins/imageio/storage/gphoto/secret=synthetic")
+            with self.assertRaises(ValueError):
+                compliance.inventory(app, lock, {})
+            rc.write_bytes(b"plugins/imageio/storage/gphoto/secret=\nnext=value")
+            (root / "lock.json").write_text(json.dumps(lock))
+            with tarfile.open(work / "Develop.tar.gz", "w:gz") as source:
+                for path in ("CMakeLists.txt", "LICENSE", "AUTHORS", "tools/release/prepare.sh",
+                             ".github/workflows/develop-macos.yml", develop.CONFIG.as_posix(),
+                             *(f"src/external/{mod}/code.c" for mod in develop.MODULES)):
+                    data = b"fixture"
+                    if path == develop.CONFIG.as_posix():
+                        data = b"".join(b"<name>plugins/imageio/storage/gphoto/" + f +
+                                        b"</name><type>string</type><default></default>" for f in (b"id", b"secret"))
+                    info = tarfile.TarInfo("Develop/" + path)
+                    info.size = len(data)
+                    source.addfile(info, io.BytesIO(data))
+            compliance.stage(app, root, self.assets / platform, "a" * 40)
+            with tarfile.open(self.assets / (platform + "-source.tar.gz")) as tar:
+                self.assertIn("libheif.zip", tar.getnames())
+                self.assertIn("Develop.tar.gz", tar.getnames())
+            self.assertTrue(list(app.rglob("Reviewed/libheif/LICENSE")))
+            pack = root / "libheif.zip"
+            with zipfile.ZipFile(pack, "w") as z:
+                z.writestr("LICENSE", b"only")
+            record["sha256"] = develop.sha(pack)
+            with self.assertRaises(ValueError):
+                compliance.evidence(root, lock)
+
+
+if __name__ == "__main__":
+    unittest.main()

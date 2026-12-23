@@ -3107,7 +3107,7 @@ static void _studio_select_draw(dt_bauhaus_widget_t *w, cairo_t *cr, double righ
   if(w->type == DT_BAUHAUS_TOGGLE)
   {
     const double em = 13. * u;
-    dt_studio_check(cr, u, mid - .5 * em, em, w->toggle.active);
+    dt_studio_check(cr, u, mid - .5 * em, em, dt_studio_ease(widget, w->toggle.active ? 1. : 0.));
     cairo_set_source_rgb(cr, ink, ink, ink);
     dt_studio_control_text(widget, cr, title, 21. * u, mid, right - 22. * u, PANGO_ALIGN_LEFT);
   }
@@ -3891,7 +3891,7 @@ static void _widget_scroll(GtkEventControllerScroll *controller,
           _slider_zoom_toast(w);
         }
         else
-          _slider_add_step(widget, - delta, dt_gdk_event_get_state(event), force);
+          _slider_add_step(widget, dt_studio_slider_delta(-delta), dt_gdk_event_get_state(event), force);
       }
       else if(w->type == DT_BAUHAUS_TOGGLE)
       {
