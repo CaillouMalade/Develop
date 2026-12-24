@@ -1,1 +1,2 @@
 /CMakeLists.txt export-subst
+/.github/workflows/develop-release.yml text eol=lf

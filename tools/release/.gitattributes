@@ -1,3 +1,4 @@
 windows.sh text eol=lf
 prepare.sh text eol=lf
 mac.sh text eol=lf
+ucrt64.sh text eol=lf
