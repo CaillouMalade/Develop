@@ -2382,6 +2382,11 @@ int dt_gui_gtk_init(dt_gui_gtk_t *gui)
   return 0;
 }
 
+#if defined(__APPLE__) && defined(HAVE_DEVELOP_UPDATES)
+#include <notify.h>
+#include "gui/update_ready.h"
+#endif
+
 void dt_gui_gtk_run(dt_gui_gtk_t *gui)
 {
   GtkWidget *widget = dt_ui_center(darktable.gui->ui);
@@ -2405,7 +2410,18 @@ void dt_gui_gtk_run(dt_gui_gtk_t *gui)
   {
     g_atomic_int_set(&darktable.gui_running, 1);
     gui->main_loop = g_main_loop_new(NULL, FALSE);
+#if defined(__APPLE__) && defined(HAVE_DEVELOP_UPDATES)
+    // Startup and the welcome dialog can drain the default context before this point.
+    GSource *ready_source = dt_update_watch_launch(gui->main_loop);
+#endif
     g_main_loop_run(gui->main_loop);
+#if defined(__APPLE__) && defined(HAVE_DEVELOP_UPDATES)
+    if(ready_source)
+    {
+      g_source_destroy(ready_source);
+      g_source_unref(ready_source);
+    }
+#endif
     g_main_loop_unref(gui->main_loop);
     gui->main_loop = NULL;
     g_atomic_int_set(&darktable.gui_running, 0);

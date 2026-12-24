@@ -12,6 +12,8 @@ source tools/release/prepare.sh macos-arm64
 python3 -B tools/release/mac15/sdk.py unpack "$DEVELOP_EVIDENCE/lock.json"
 brew install cmake ninja pkgconf gettext intltool libxslt glib
 export PATH="/opt/homebrew/opt/gettext/bin:/opt/homebrew/opt/libxslt/bin:$PATH"
+clang -arch arm64 src/tests/develop_update_ready.c $(pkg-config --cflags --libs glib-2.0) -o "$work/test-ready"
+"$work/test-ready"
 kit="$work/mac15"
 build="$work/build"
 bash tools/release/mac15/native.sh "$PWD" "$build" "$kit"
