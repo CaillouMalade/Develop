@@ -48,4 +48,4 @@ hdiutil detach "$mount"
 trap - EXIT
 python3 packaging/macosx/develop_bundle.py "$app"
 python3 src/tests/develop_smoke.py "$app/Contents/MacOS/darktable-cli" "$RUNNER_TEMP/Synthetic test"
-python3 -B tools/release/compliance.py roundtrip "$app/Contents/MacOS/darktable-cli" "$RUNNER_TEMP/Synthetic test"
+python3 -B tools/release/compliance.py roundtrip "$app/Contents/MacOS/darktable-cli" "$RUNNER_TEMP/Synthetic test" macos-arm64

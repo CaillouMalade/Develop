@@ -13,6 +13,9 @@ typedef struct dt_update_t
   gint progress;
   gchar *root, *stage;
   gboolean installed;
+#ifdef __APPLE__
+  unsigned char cdhash[20];
+#endif
 } dt_update_t;
 
 gboolean dt_update_check(dt_update_t *update, GCancellable *cancel);

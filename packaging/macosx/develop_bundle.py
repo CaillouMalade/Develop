@@ -204,6 +204,11 @@ def verify(app):
     if (info["CFBundleIdentifier"] != IDENTIFIER or info["DevelopSourceRevision"] != os.environ["GITHUB_SHA"]
             or info["CFBundleExecutable"] != "darktable"):
         raise ValueError("the bundle identity does not match this build")
+    if os.environ.get("DEVELOP_UPDATE_PUBLIC_KEY_HEX"):
+        if (not os.environ.get("DEVELOP_UPDATE_VERSION")
+                or info.get("CFBundleShortVersionString") != os.environ["DEVELOP_UPDATE_VERSION"]
+                or not os.access(contents / "MacOS/develop-update", os.X_OK)):
+            raise ValueError("update-enabled bundle requires its matching version and restart helper")
     for name in ("darktable", "darktable-cli", "darktable-cltest"):
         if not os.access(contents / "MacOS" / name, os.X_OK):
             raise RuntimeError(f"missing executable {name}")

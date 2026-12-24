@@ -4,6 +4,22 @@
 #include "gui/studio_private.h"
 #include "control/control.h"
 
+#ifdef __APPLE__
+#include <notify.h>
+
+// A launch request alone does not mean the Studio main loop reached idle.
+static gboolean _editor_ready(gpointer data)
+{
+  const char *nonce = g_getenv("DEVELOP_UPDATE_LAUNCH");
+  if(nonce && g_uuid_string_is_valid(nonce))
+  {
+    g_autofree char *name = g_strconcat("com.cailloumalade.develop.ready.", nonce, NULL);
+    notify_post(name);
+  }
+  return G_SOURCE_REMOVE;
+}
+#endif
+
 static dt_update_t update;
 static GtkWidget *button;
 static GCancellable *cancel;
@@ -39,7 +55,11 @@ static void _confirm(void)
 {
   if(!dt_control_running() || !dt_gui_show_yes_no_dialog(_("install update"), "",
       _("quit Develop and install version %s now?\n"
-        "the previous application will be kept in a backup folder"), update.version)) return;
+        "the previous application will be kept in a backup folder"
+#ifdef __APPLE__
+        "\nmacOS may ask for permission to replace or open Develop."
+#endif
+        ), update.version)) return;
   if(!button || !dt_control_running()) return;
   apply = TRUE;
   dt_update_quit();
@@ -114,6 +134,9 @@ void dt_update_toolbar(GtkWidget *box)
   dt_gui_box_add(box, button);
   gtk_widget_hide(button);
   g_signal_connect(button, "destroy", G_CALLBACK(_destroy), NULL);
+#ifdef __APPLE__
+  if(g_getenv("DEVELOP_UPDATE_LAUNCH")) g_idle_add(_editor_ready, NULL);
+#endif
   _start(FALSE);
 }
 

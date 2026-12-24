@@ -17,6 +17,7 @@
 #include <shobjidl.h>
 #include <io.h>
 #else
+#include "osx/update_security.h"
 #include <mach-o/loader.h>
 #include <sys/xattr.h>
 #include <stdlib.h>
@@ -400,7 +401,8 @@ static gboolean _prepare(dt_update_t *u, FILE *file, const char *package, GCance
   g_autofree char *quarantine = g_strdup_printf("0081;%lx;Develop;", (unsigned long)time(NULL));
   return !setxattr(next, "com.apple.quarantine", quarantine, strlen(quarantine), 0, 0)
     && _run((char *[]){ "/usr/bin/codesign", "--verify", "--deep", "--strict",
-                        "-R=identifier \"com.cailloumalade.develop\"", next, NULL });
+                        "-R=identifier \"com.cailloumalade.develop\"", next, NULL })
+    && dt_mac_update_identity(next, u->version, u->cdhash);
 }
 #endif
 
@@ -502,19 +504,13 @@ void dt_update_apply(dt_update_t *u)
     MessageBoxW(NULL, L"Windows blocked the update. Reopen Develop or install manually from GitHub Releases.",
                 L"Develop", MB_OK | MB_ICONWARNING);
 #else
-  g_autofree char *next = g_build_filename(u->stage, "Develop.app", NULL);
-  if(!renamex_np(u->root, next, RENAME_SWAP))
-  {
-    if(_run((char *[]){ "/usr/bin/open", "-n", u->root, NULL })) return;
-    if(renamex_np(u->root, next, RENAME_SWAP))
-    {
-      _run((char *[]){ "/usr/bin/osascript", "-e",
-        "display alert \"Restore the original Develop.app from the update folder shown in Finder.\"", NULL });
-      _run((char *[]){ "/usr/bin/open", u->stage, NULL });
-      return;
-    }
-  }
-  _run((char *[]){ "/usr/bin/osascript", "-e",
-    "display alert \"Update blocked. Reopen Develop or install manually from GitHub Releases.\"", NULL });
+  g_autofree char *helper = g_build_filename(u->root, "Contents/MacOS/develop-update", NULL);
+  g_autofree char *stage = g_path_get_basename(u->stage);
+  g_autofree char *pid = g_strdup_printf("%d", getpid());
+  g_autofree char *pin = g_base64_encode(u->cdhash, sizeof(u->cdhash));
+  char *argv[] = { helper, pid, stage, u->version, pin, NULL };
+  if(!g_spawn_async("/", argv, NULL, 0, NULL, NULL, NULL, NULL))
+    _run((char *[]){ "/usr/bin/osascript", "-e",
+      "display alert \"Could not start the update. The original Develop.app is unchanged.\"", NULL });
 #endif
 }

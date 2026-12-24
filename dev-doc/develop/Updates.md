@@ -76,7 +76,8 @@ thin arm64 Mach-O at `Contents/MacOS/darktable`. Use only internal relative
 symlinks in the app. Finish relocation and code signing before creating
 the image. Ad-hoc signing is supported. The updater mounts read-only,
 copies the bundle, sets quarantine, verifies the signature and uses an
-atomic swap. Install in a writable location on a filesystem supporting
+atomic swap. Include the signed Contents/MacOS/develop-update helper. Set
+CFBundleShortVersionString to the exact manifest version. Install in a writable location on a filesystem supporting
 directory exchange. Gatekeeper can still deny launch.
 
 ## Interaction and recovery
@@ -88,8 +89,29 @@ the staged update available until quit. **Yes** runs the regular quit path.
 Windows Attachment Services may block the staged executable. The Windows
 helper waits for exit before moving the original. It restores the previous
 folder if replacement fails, launch fails or the process exits with an
-error within ten seconds. On macOS a failed Open request triggers a reverse
-swap. A successful launch request cannot guarantee a healthy application.
+error within ten seconds. On macOS the helper waits for exit, checks for a running copy and
+revalidates quarantine, version, bundle ID and the code directory hash pinned
+from the verified image. Launch Services opens the app with normal system
+prompts. Denial or an observed early exit restores the previous bundle if
+the original directory identities still match and no copy is running.
+The replacement must reach Studio idle and remain running for five seconds.
+A pending prompt, unexpected instance or missing acknowledgement after
+120 seconds leaves the backup in place. Never exchange a running app or
+automatically retry a rejected launch.
+
+The updater-disabled 290abce0 preview needs one independent installation
+of the verified bootstrap. Quit Develop, retain the previous app and use a
+writable local Applications folder. Keep the profile outside the app. Follow
+macOS trust prompts. If blocked, keep the previous version. Ad hoc signatures
+do not establish a trusted publisher. For normal public distribution, sign
+nested code and the bundle with Developer ID, notarize and staple before
+computing the final signed manifest. See Apple's [distribution guidance](https://developer.apple.com/developer-id/).
+
+For a headless Mac replacement test, build src/tests/develop_update_mac.m
+with clang -fobjc-arc -framework AppKit -framework Security. Run it with
+the version as its argument inside a fresh disposable directory containing
+Develop.app and a private stage directory with the matching quarantined
+stage/Develop.app. Launch outcomes are simulated. No editor opens.
 
 Backups remain beside the installation in `.Develop-update-XXXXXX`, under
 `previous` on Windows or `Develop.app` on Mac. To recover manually, quit all

@@ -1459,6 +1459,12 @@ if((WIN32 OR APPLE) AND NOT DEVELOP_UPDATE_PUBLIC_KEY_HEX STREQUAL "" AND NOT DE
     add_executable(develop-update-gui-test EXCLUDE_FROM_ALL tests/develop_update_gui.c)
     target_link_libraries(develop-update-gui-test PRIVATE lib_darktable)
     install(TARGETS develop-update DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT DTApplication)
+  elseif(APPLE)
+    add_executable(develop-update osx/update.m)
+    target_compile_options(develop-update PRIVATE -fobjc-arc)
+    target_link_libraries(develop-update PRIVATE "-framework AppKit" "-framework Security")
+    add_dependencies(darktable develop-update)
+    install(TARGETS develop-update DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT DTApplication)
   endif()
 endif()
 

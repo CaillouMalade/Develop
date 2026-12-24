@@ -237,6 +237,10 @@ gtk-icon-theme-name = Adwaita
 # Add darktable executables
 cp "$buildDir"/bin/darktable{,-chart,-cli,-cltest,-generate-cache,-rs-identify} "$dtExecDir"/
 
+if [[ -x "$buildDir/bin/develop-update" ]]; then
+    cp "$buildDir/bin/develop-update" "$dtExecDir/"
+fi
+
 # Add darktable tools if existent
 if [[ -d "$buildDir"/libexec/darktable/tools ]]; then
     cp "$buildDir"/libexec/darktable/tools/* "$dtExecDir"/
