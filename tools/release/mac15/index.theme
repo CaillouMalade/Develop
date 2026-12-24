@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Develop application icons
+[Icon Theme]
+Name=Develop fallback
+Comment=Application icons bundled with Develop
+Hidden=true
+Directories=16x16/apps,22x22/apps,24x24/apps,32x32/apps,48x48/apps,64x64/apps,256x256/apps,scalable/apps
+
+[16x16/apps]
+Size=16
+Type=Fixed
+Context=Applications
+
+[22x22/apps]
+Size=22
+Type=Fixed
+Context=Applications
+
+[24x24/apps]
+Size=24
+Type=Fixed
+Context=Applications
+
+[32x32/apps]
+Size=32
+Type=Fixed
+Context=Applications
+
+[48x48/apps]
+Size=48
+Type=Fixed
+Context=Applications
+
+[64x64/apps]
+Size=64
+Type=Fixed
+Context=Applications
+
+[256x256/apps]
+Size=256
+Type=Fixed
+Context=Applications
+
+[scalable/apps]
+Size=48
+Type=Scalable
+MinSize=1
+MaxSize=512
+Context=Applications

@@ -46,7 +46,10 @@ SDK. Their raw debug records contain local paths. The actual libheif
 pack supplies the unrelocated runtime used in app assembly. All other
 runtime files use their relocated hashes in the proposed hosted lock.
 Require a fresh mapping review for this change. Preserve source-specific
-license decisions, including Hicolor, shared MIME and Zstd.
+license decisions for shared MIME and Zstd. Use the project-owned
+index.theme in the standard hicolor lookup directory. Exclude the
+upstream fallback index and its old notice copies from new snapshots.
+Keep the original archives and grants in the historical evidence.
 
 ## Build and verification
 
@@ -104,3 +107,23 @@ field covers the relocated file before sealing. See source/layout.json
 in the SDK for the dependency hashes before SDK preparation. The final
 signed package has its own release digest. Keep the two inventory stages
 distinct when comparing the signed files.
+
+
+## Offline review of pending inputs
+
+Store the proposed ZIPs under component names such as mac15-sdk.zip.
+With tools/release on the Python path, compliance.validate_packs(root,
+lock) checks contents without granting approval. Production always calls
+compliance.evidence, which also requires a review reference and explicit
+compatibility for every component. Never populate those fields for a test.
+The Mac-only SDK validator checks the layoutSha256 pin, the complete
+binary membership against the lock and the exact bytes of each input.
+The codec pack continues to require a flat runtime filename. The SDK
+copy of libheif must name the same original hash as that separate pack.
+
+Run python3 -B tools/release/mac15/test_evidence.py for regression tests.
+For source reconstruction, supply all three checksummed external Cargo
+archives from shared/recipe/external.json. Frozen workspace resolution
+needs difflib even though neither Mac target uses it. The MIME source
+subset excludes seven test-only inputs. See its evidence/scope.json for
+the retained build path and checksums.

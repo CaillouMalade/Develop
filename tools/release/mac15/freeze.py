@@ -20,6 +20,24 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
+FALLBACK = "Contents/Resources/share/icons/hicolor/index.theme"
+HISTORICAL = "Contents/Resources/Supplemental Notices/hicolor-icon-theme/"
+NOTES = "Contents/Resources/Attribution/NOTES.md"
+
+
+def current_notes(data):
+    lines = data.decode().splitlines(keepends=True)
+    for i, line in enumerate(lines):
+        if line.startswith("Hicolor 0.18 supplies"):
+            lines[i] = ("Develop provides its own fallback icon index. Shared MIME XML grants GPL version 2 "
+                        "or later. Zstandard offers BSD or GPL terms. See the component notices for "
+                        "the BSD selection and additional code licenses.\n")
+        elif line.startswith("* Dima Kudosh's difflib"):
+            lines[i] = ("* The difflib 0.4.0 crate is an external workspace resolution input, absent "
+                        "from the distributed archives and Mac target graphs. " + line[2:])
+    return "".join(lines).encode()
+
+
 def freeze(work, app, review, output):
     binaries = json.loads((review / "binaries.json").read_bytes())
     files = json.loads((review / "files.json").read_bytes())
@@ -68,7 +86,13 @@ def freeze(work, app, review, output):
             data = (app / name).read_bytes()
             if sha(data) != entry["sha256"]:
                 raise ValueError(name)
-            if name == "Contents/Info.plist":
+            if name.startswith(HISTORICAL):
+                continue
+            if name == FALLBACK:
+                data = Path(__file__).with_name("index.theme").read_bytes()
+            elif name == NOTES:
+                data = current_notes(data)
+            elif name == "Contents/Info.plist":
                 info = plistlib.loads(data)
                 for key in ("CFBundleVersion", "CFBundleShortVersionString", "DevelopSourceRevision"):
                     info.pop(key)
@@ -82,6 +106,7 @@ def freeze(work, app, review, output):
         add("source/layout.json", json.dumps(dict(runtime=runtime, project=project, links=links),
                                               sort_keys=True, indent=1).encode())
         add("source/freeze.py", Path(__file__).read_bytes())
+        add("source/index.theme", Path(__file__).with_name("index.theme").read_bytes())
         add("LICENSE", (app / "Contents/Resources/LICENSE").read_bytes())
         add("NOTICE", (app / "Contents/Resources/Attribution/CREDITS.txt").read_bytes()
             + b"\nSee all companion source packs, resources/Contents/Resources/Attribution, "

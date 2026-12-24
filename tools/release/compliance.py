@@ -72,15 +72,23 @@ def check_name(name):
 
 
 def evidence(root, lock):
+    validate_packs(root, lock)
+    for name, record in lock["components"].items():
+        if not record["review"].strip() or record["compatible"] is not True:
+            raise ValueError(f"unreviewed component {name}")
+
+
+def validate_packs(root, lock):
+    """Check actual archive contents. This alone never authorizes release staging."""
     components = lock["components"]
     if "libheif" not in components or not lock["project"]:
         raise ValueError("missing codec or project inventory")
     for name, record in components.items():
         check_name(name)
-        if (not all(record[k].strip() for k in ("version", "license", "origin", "review"))
-                or record["compatible"] is not True or type(record["patches"]) is not list
+        if (not all(record[k].strip() for k in ("version", "license", "origin"))
+                or type(record["patches"]) is not list
                 or "x265" in record["origin"].lower() or "GPL-2.0-only" in record["license"]):
-            raise ValueError(f"unreviewed component {name}")
+            raise ValueError(f"invalid component {name}")
         pack = root / (name + ".zip")
         if sha(pack) != record["sha256"]:
             raise ValueError(f"wrong source pack for {name}")
@@ -92,6 +100,9 @@ def evidence(root, lock):
                     or {n for n in names if n.startswith("patches/")} != set(record["patches"])
                     or bundle.testzip() is not None):
                 raise ValueError(f"incomplete source pack for {name}")
+            if name == "mac15-sdk":
+                from mac15.validate import validate
+                validate(bundle, lock)
             for item in entries:
                 path = item.filename
                 if (path.startswith("/") or "\\" in path or ".." in path.split("/") or ":" in path
@@ -100,7 +111,7 @@ def evidence(root, lock):
                 if path in ("LICENSE", "NOTICE", "build.sh", *record["patches"]):
                     if not bundle.read(item).strip():
                         raise ValueError(f"empty {path}")
-                if path.startswith("runtime/"):
+                if path.startswith("runtime/") and name != "mac15-sdk":
                     leaf = path[8:]
                     check_name(leaf)
                     if name != "libheif" or not re.fullmatch(r"(?:libheif[-.0-9]*\.(?:dll|dylib)|libkvazaar(?:10|12)\.dll)", leaf):

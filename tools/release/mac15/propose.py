@@ -14,13 +14,14 @@ def propose(source, pack, output):
     with zipfile.ZipFile(pack) as archive:
         if archive.testzip() is not None:
             raise ValueError("invalid SDK ZIP")
-        layout = json.loads(archive.read("source/layout.json"))
+        raw = archive.read("source/layout.json")
+        layout = json.loads(raw)
     records = lock["components"]
     if KIT in records:
         raise ValueError("expected original input lock")
     records[KIT] = dict(version="15.0", origin="macOS 15 dependency rebuild from companion packs at " +
                         lock["evidenceBase"], license="Component-specific terms in companion archives and included notices",
-                        files={}, patches=[], sha256=sha(pack.read_bytes()))
+                        files={}, patches=[], layoutSha256=sha(raw), sha256=sha(pack.read_bytes()))
     for name, info in layout["runtime"].items():
         key = Path(name).name if name == CODEC else name
         record, = [item for item in records.values() if key in item["files"]]

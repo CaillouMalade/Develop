@@ -6,6 +6,7 @@ test "$(brew --prefix)" = /opt/homebrew
 # Homebrew supplies build tools only. Runtime libraries and headers come from the lock.
 export PATH="/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 python3 -B tools/release/mac15/test_sdk.py
+python3 -B tools/release/mac15/test_evidence.py
 python3 -B tools/release/mac15/sdk.py check tools/release/macos-arm64.json
 source tools/release/prepare.sh macos-arm64
 python3 -B tools/release/mac15/sdk.py unpack "$DEVELOP_EVIDENCE/lock.json"
