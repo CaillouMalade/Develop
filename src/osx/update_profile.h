@@ -4,16 +4,23 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+static BOOL dt_update_rehearsal(NSDictionary *info)
+{
+  return [info[@"DevelopUpdateRehearsal"] isEqual:@YES];
+}
+
 // Reserved for disposable update rehearsals. The profile lives beside both
 // versions, outside the atomic exchange. Never replay argv or copy the environment.
 static BOOL dt_update_profile(NSString *bundle, NSWorkspaceOpenConfiguration *launch,
-                              int argc, const char **argv)
+                              int argc, const char **argv, BOOL rehearsal)
 {
   NSString *root = bundle.stringByDeletingLastPathComponent;
   const char *requested = getenv("DEVELOP_UPDATE_PROFILE");
   // Foundation may abbreviate /private/tmp to /tmp when resolving the helper.
   if([root hasPrefix:@"/tmp/develop-restart."]) root = [@"/private" stringByAppendingString:root];
-  if(!requested && ![root hasPrefix:@"/private/tmp/develop-restart."]) return YES;
+  // The signed rehearsal marker travels with the app even when Launch Services
+  // moves it and drops both the launch arguments and environment.
+  if(!rehearsal) return !requested && ![root hasPrefix:@"/private/tmp/develop-restart."];
   if(!requested || strcmp(requested, root.fileSystemRepresentation)
      || ![bundle.lastPathComponent isEqualToString:@"Develop.app"]
      || [root rangeOfString:@"^/private/tmp/develop-restart[.][A-Za-z0-9]{8}\\z"
@@ -44,7 +51,7 @@ static BOOL dt_update_profile(NSString *bundle, NSWorkspaceOpenConfiguration *la
   NSString *cache = [root stringByAppendingPathComponent:@"cache"];
   NSString *tmp = [root stringByAppendingPathComponent:@"tmp"];
   NSArray *args = @[@"--configdir", config, @"--cachedir", cache, @"--tmpdir", tmp,
-                    @"--library", [config stringByAppendingPathComponent:@"library.db"]];
+                    @"--library", [config stringByAppendingPathComponent:@"library.db"], @"--disable-opencl"];
   NSDictionary *env = @{@"DEVELOP_UPDATE_PROFILE":root, @"HOME":[root stringByAppendingPathComponent:@"home"],
                          @"XDG_CONFIG_HOME":config, @"XDG_CACHE_HOME":cache, @"TMPDIR":tmp,
                          @"XDG_DATA_HOME":[root stringByAppendingPathComponent:@"data"],

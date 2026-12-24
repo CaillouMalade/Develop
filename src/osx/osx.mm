@@ -444,7 +444,9 @@ int main(int argc, const char * argv[])
     @autoreleasepool 
     {
 #ifdef HAVE_DEVELOP_UPDATES
-        if(!dt_update_profile(NSBundle.mainBundle.bundlePath, nil, argc, argv)) return EXIT_FAILURE;
+        NSBundle *bundle = NSBundle.mainBundle;
+        if(!dt_update_profile(bundle.bundlePath, nil, argc, argv,
+                              dt_update_rehearsal(bundle.infoDictionary))) return EXIT_FAILURE;
         // GLib may already have cached paths before the editor starts.
         if(getenv("DEVELOP_UPDATE_PROFILE")
            && (g_strcmp0(g_get_home_dir(), getenv("HOME"))

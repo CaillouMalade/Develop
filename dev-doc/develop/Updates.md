@@ -114,7 +114,11 @@ Develop.app and a private stage directory with the matching quarantined
 stage/Develop.app. Launch outcomes are simulated. No editor opens.
 
 For a disposable Mac profile rehearsal, build both versions with the profile
-guard. Use a dedicated test host or user without personal files. Path options
+guard. Before signing each local test bundle, set the boolean
+`DevelopUpdateRehearsal` to true in Contents/Info.plist. Never distribute
+these marked fixtures. The marker stays with a relocated app so missing
+paths or environment prevent launch. The helper rejects an unmarked
+replacement for a rehearsal. Use a dedicated test host or user without personal files. Path options
 alone cannot isolate AppKit preferences, system folders or external references
 in an existing catalog. Start with a fresh private directory matching
 `/private/tmp/develop-restart.XXXXXXXX` (eight random alphanumeric characters)
@@ -126,9 +130,12 @@ GSETTINGS_BACKEND to memory. Supply only these arguments in order, replacing
 $P with the absolute profile directory.
 
 ```
---configdir $P/config --cachedir $P/cache --tmpdir $P/tmp --library $P/config/library.db
+--configdir $P/config --cachedir $P/cache --tmpdir $P/tmp --library $P/config/library.db --disable-opencl
 ```
 
+Keep OpenCL disabled for every rehearsal launch. Even with the OpenCL
+preference off, device detection can create kernel cache symlinks that
+the profile guard rejects. Start fresh if any links already exist.
 The second database is config/data.db. The app loads resources, modules
 and translations from the updated bundle. Keep the profile separate from
 the exchange and use the same invocation after manual recovery. Restoring

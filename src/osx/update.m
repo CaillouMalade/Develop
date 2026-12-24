@@ -29,7 +29,10 @@ static Result launchEditor(NSString *path)
   config.promptsUserIfNeeded = YES;
   config.createsNewApplicationInstance = NO;
   config.environment = @{ @"DEVELOP_UPDATE_LAUNCH": nonce };
-  if(!dt_update_profile(path, config, 0, NULL)) return Denied;
+  // Read the replacement, not the cached main bundle of the old helper.
+  NSString *plist = [path stringByAppendingPathComponent:@"Contents/Info.plist"];
+  NSDictionary *info = [NSDictionary dictionaryWithContentsOfURL:[NSURL fileURLWithPath:plist] error:NULL];
+  if(!info || !dt_update_profile(path, config, 0, NULL, dt_update_rehearsal(info))) return Denied;
   NSString *topic = [@"com.cailloumalade.develop.ready." stringByAppendingString:nonce];
   __block NSRunningApplication *editor = nil;
   __block BOOL replied = NO, ready = NO;
