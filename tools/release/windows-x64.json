@@ -919,6 +919,7 @@
       ],
       "compatible": true,
       "files": {
+        "etc/ssl/certs/ca-bundle.crt": "fcc1dad553ea6fcf9a8d631f9bb58601bc58b78c03d456a9ef781b44fd1a7660",
         "share/curl/curl-ca-bundle.crt": "fcc1dad553ea6fcf9a8d631f9bb58601bc58b78c03d456a9ef781b44fd1a7660"
       },
       "license": "MPL-2.0 (Mozilla certdata), GPL-2.0-or-later (Debian scripts)",

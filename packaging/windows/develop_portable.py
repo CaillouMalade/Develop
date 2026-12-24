@@ -15,7 +15,10 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
 EXCLUDE = {"bin/darktable-rs-identify.exe", "share/darktable/tools/purge_nonexistent_images.bat"}
+CA_SOURCE = "share/curl/curl-ca-bundle.crt"
+CA_DEFAULT = "etc/ssl/certs/ca-bundle.crt"
 REQUIRED = (
+    CA_SOURCE, CA_DEFAULT,
     "bin/Develop.exe", "bin/darktable-cli.exe", "bin/libdarktable.dll",
     "share/darktable/ai_models.json", "share/darktable/ort_gpu.json",
     "bin/onnxruntime.dll", "share/darktable/darktablerc", "share/darktable/pixmaps/develop.svg",
@@ -126,6 +129,14 @@ def notices(prefix, included):
                 yield name.removeprefix("ucrt64/share/licenses/"), path
 
 
+def _write_payload_file(bundle, name, data):
+    # UCRT64 libcurl resolves its default trust store relative to the executable.
+    # Keep the share/curl copy for callers that explicitly set CURLOPT_CAINFO.
+    if name == CA_SOURCE:
+        bundle.writestr("Develop/" + CA_DEFAULT, data)
+    bundle.writestr("Develop/" + name, data)
+
+
 def package(install, prefix, onnx, out, revision):
     if not re.fullmatch("[0-9a-f]{40}", revision):
         raise ValueError("expected the full source commit ID")
@@ -184,7 +195,7 @@ def package(install, prefix, onnx, out, revision):
                         raise ValueError(f"build paths in {name}, check the compiler prefix maps")
             if name == "bin/darktable.exe":
                 name = "bin/Develop.exe"
-            bundle.writestr("Develop/" + name, data)
+            _write_payload_file(bundle, name, data)
         for name in ("LICENSE", "AUTHORS"):
             bundle.writestr("Develop/" + name, (ROOT / name).read_bytes())
         bundle.writestr("Develop/REVISION", revision + "\n")
@@ -215,6 +226,8 @@ def package(install, prefix, onnx, out, revision):
     for name in REQUIRED:
         if not (app / name).is_file() or not (app / name).stat().st_size:
             raise ValueError(f"missing resource {name}")
+    if (app / CA_SOURCE).read_bytes() != (app / CA_DEFAULT).read_bytes():
+        raise ValueError("inconsistent TLS trust stores")
     dependencies(app, prefix)
     subprocess.run([sys.executable, "-B", ROOT / "src/tests/develop_smoke.py",
                     app / "bin/darktable-cli.exe", out / "Synthetic test"], check=True)
