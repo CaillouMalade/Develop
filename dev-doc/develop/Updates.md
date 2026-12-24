@@ -113,6 +113,29 @@ the version as its argument inside a fresh disposable directory containing
 Develop.app and a private stage directory with the matching quarantined
 stage/Develop.app. Launch outcomes are simulated. No editor opens.
 
+For a disposable Mac profile rehearsal, build both versions with the profile
+guard. Use a dedicated test host or user without personal files. Path options
+alone cannot isolate AppKit preferences, system folders or external references
+in an existing catalog. Start with a fresh private directory matching
+`/private/tmp/develop-restart.XXXXXXXX` (eight random alphanumeric characters)
+and place the writable Develop.app inside. Create owner-only directories
+`home`, `config`, `cache`, `tmp` and `data` there. Use the absolute directory
+as DEVELOP_UPDATE_PROFILE and the corresponding child paths as HOME,
+XDG_CONFIG_HOME, XDG_CACHE_HOME, TMPDIR and XDG_DATA_HOME. Set
+GSETTINGS_BACKEND to memory. Supply only these arguments in order, replacing
+$P with the absolute profile directory.
+
+```
+--configdir $P/config --cachedir $P/cache --tmpdir $P/tmp --library $P/config/library.db
+```
+
+The second database is config/data.db. The app loads resources, modules
+and translations from the updated bundle. Keep the profile separate from
+the exchange and use the same invocation after manual recovery. Restoring
+a bundle does not undo database migrations. Test the configuration without
+launching an editor by compiling src/tests/develop_update_profile.m with
+clang -fobjc-arc -framework AppKit and running the test executable.
+
 Backups remain beside the installation in `.Develop-update-XXXXXX`, under
 `previous` on Windows or `Develop.app` on Mac. To recover manually, quit all
 copies, move the failed installation aside, then return the backup to the

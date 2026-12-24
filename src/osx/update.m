@@ -4,6 +4,7 @@
 #endif
 #import <AppKit/AppKit.h>
 #import "update_security.h"
+#import "update_profile.h"
 #include <notify.h>
 #include <mach-o/dyld.h>
 #include <signal.h>
@@ -24,6 +25,11 @@ static BOOL running(void)
 static Result launchEditor(NSString *path)
 {
   NSString *nonce = NSUUID.UUID.UUIDString;
+  NSWorkspaceOpenConfiguration *config = NSWorkspaceOpenConfiguration.configuration;
+  config.promptsUserIfNeeded = YES;
+  config.createsNewApplicationInstance = NO;
+  config.environment = @{ @"DEVELOP_UPDATE_LAUNCH": nonce };
+  if(!dt_update_profile(path, config, 0, NULL)) return Denied;
   NSString *topic = [@"com.cailloumalade.develop.ready." stringByAppendingString:nonce];
   __block NSRunningApplication *editor = nil;
   __block BOOL replied = NO, ready = NO;
@@ -32,10 +38,6 @@ static Result launchEditor(NSString *path)
                              ^(int t) { (void)t; ready = YES; }) != NOTIFY_STATUS_OK)
     return Denied;
 
-  NSWorkspaceOpenConfiguration *config = NSWorkspaceOpenConfiguration.configuration;
-  config.promptsUserIfNeeded = YES;
-  config.createsNewApplicationInstance = NO;
-  config.environment = @{ @"DEVELOP_UPDATE_LAUNCH": nonce };
   [NSWorkspace.sharedWorkspace openApplicationAtURL:[NSURL fileURLWithPath:path]
                                      configuration:config
                                  completionHandler:^(NSRunningApplication *app, NSError *error) {

@@ -45,6 +45,9 @@
 #include <p11-kit/p11-kit.h>
 #endif
 #include "osx.h"
+#ifdef HAVE_DEVELOP_UPDATES
+#import "update_profile.h"
+#endif
 #include "libintl.h"
 
 extern "C" int apple_main(int argc, char *argv[]);
@@ -368,6 +371,9 @@ gboolean dt_osx_clipboard_set_files(GList *files)
 
 - (BOOL)application:(NSApplication *)theApplication openFile:(NSString *)filename 
 {
+#ifdef HAVE_DEVELOP_UPDATES
+    if(getenv("DEVELOP_UPDATE_PROFILE")) return NO;
+#endif
     openedFiles.push_back(std::string((const char*)[filename UTF8String]));
     return YES;
 }
@@ -437,6 +443,16 @@ int main(int argc, const char * argv[])
 {
     @autoreleasepool 
     {
+#ifdef HAVE_DEVELOP_UPDATES
+        if(!dt_update_profile(NSBundle.mainBundle.bundlePath, nil, argc, argv)) return EXIT_FAILURE;
+        // GLib may already have cached paths before the editor starts.
+        if(getenv("DEVELOP_UPDATE_PROFILE")
+           && (g_strcmp0(g_get_home_dir(), getenv("HOME"))
+               || g_strcmp0(g_get_user_config_dir(), getenv("XDG_CONFIG_HOME"))
+               || g_strcmp0(g_get_user_cache_dir(), getenv("XDG_CACHE_HOME"))
+               || g_strcmp0(g_get_user_data_dir(), getenv("XDG_DATA_HOME"))
+               || g_strcmp0(g_get_tmp_dir(), getenv("TMPDIR")))) return EXIT_FAILURE;
+#endif
         o_argc = argc;
         o_argv = (char**)argv;
         NSApplication *app = [NSApplication sharedApplication];
