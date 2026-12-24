@@ -101,6 +101,11 @@ void dt_splash_screen_create(const gboolean force)
   }
 
   darktable.splash.start_screen = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+#ifdef _WIN32
+  // startup keeps updating the labels until dt_splash_screen_destroy()
+  g_signal_connect(darktable.splash.start_screen, "delete-event",
+                   G_CALLBACK(gtk_widget_hide_on_delete), NULL);
+#endif
   gtk_window_set_decorated(GTK_WINDOW(darktable.splash.start_screen), FALSE);
   gtk_window_set_resizable(GTK_WINDOW(darktable.splash.start_screen), FALSE);
   gtk_window_set_position(GTK_WINDOW(darktable.splash.start_screen), GTK_WIN_POS_CENTER);
