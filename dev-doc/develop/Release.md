@@ -32,8 +32,10 @@ A simulated launch does not establish Gatekeeper acceptance.
 ## Dependency and source review
 
 Work from disposable native hosts. Inventory the unpacked Windows tree
-and the Mac bundle before signing. For Mac libraries use the input hashes
-captured before install-name changes. The candidate command prints one JSON
+and the Mac bundle before signing. For Mac libraries follow the [SDK review](../../tools/release/mac15/README.md).
+Keep both the original build hashes and the exact hosted inputs. The
+hosted job consumes relocated dependencies, except for the separately
+pinned libheif that it relocates during assembly. The candidate command prints one JSON
 record per file with matching installed package versions by content. Empty
 or ambiguous matches need manual provenance tracing.
 

@@ -12,13 +12,14 @@ the upstream license, authors, source notices and About credits.
 
 The seven gitlinks and [.gitmodules](../../.gitmodules) are inherited unchanged.
 The [release workflow](../../.github/workflows/develop-release.yml) checks out only RawSpeed, whereami,
-OpenCL headers and libxcf. System LibRaw comes from Homebrew. The workflow uses
-the upstream [Brewfile](../../.ci/Brewfile) with unused optional packages filtered out.
+OpenCL headers and libxcf. The Mac build gets headers, LibRaw and the rest of the
+runtime from a [pinned SDK](../../tools/release/mac15/README.md).
+Homebrew supplies build tools only.
 The override 5.7.0 identifies the upstream processing and model compatibility line.
 The disk image name includes the stable version. The app plist records the full revision.
 
 The build uses the standard Apple Silicon macOS 15 runner. It stages the app
-with the [Homebrew packager](../../packaging/macosx/3_make_hb_darktable_package.sh),
+with the [pinned package builder](../../tools/release/mac15/bundle.py),
 then [resolves and checks embedded libraries](../../packaging/macosx/develop_bundle.py).
 It creates a compressed HFS+ disk image, verifies it, mounts it read-only and
 copies the app into a path with spaces. It then validates arm64 slices, ad-hoc
