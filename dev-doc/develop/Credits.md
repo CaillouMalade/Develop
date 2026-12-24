@@ -56,9 +56,14 @@ and [bundle checks](../../packaging/macosx/develop_bundle.py). Record the exact
 [Homebrew formulas](https://github.com/Homebrew/homebrew-core), bottle hashes,
 patches, sources and transitive dependencies for each build.
 
-The macOS [librsvg](https://gitlab.gnome.org/GNOME/librsvg) dependency
-inventory includes four crates authored by Steven Sheldon. Their published
-Cargo manifests declare MIT. The links identify the exact crate sources.
+The macOS [librsvg](https://gitlab.gnome.org/GNOME/librsvg) build uses
+a patched locale_config 0.3.0 that queries CoreFoundation directly.
+The current normal and build dependencies are listed in
+`evidence/mac-cargo.json` in the librsvg source pack. The separate
+`source/crates.json` includes reconstruction inputs outside those trees.
+
+Historical macOS builds used the following Steven Sheldon crates. Their
+manifests declare MIT. Their source archives are absent from this set.
 
 - [block 0.1.6](https://docs.rs/crate/block/0.1.6/source/)
 - [malloc_buf 0.0.6](https://docs.rs/crate/malloc_buf/0.0.6/source/)

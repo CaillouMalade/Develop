@@ -66,6 +66,8 @@ def source(out, revision):
                 meta, name = entry.split(b"\t", 1)
                 path = folder / name.decode()
                 info = archive.gettarinfo(str(path), "Develop/" + path.as_posix())
+                info.uid = info.gid = 0
+                info.uname = info.gname = ""
                 if meta.startswith(b"100755"):
                     info.mode = 0o755
                 if info.isfile():

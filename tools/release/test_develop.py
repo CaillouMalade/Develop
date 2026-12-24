@@ -245,6 +245,8 @@ class Release(unittest.TestCase):
             with tarfile.open(self.assets / (platform + "-source.tar.gz")) as tar:
                 self.assertIn("libheif.zip", tar.getnames())
                 self.assertIn("Develop.tar.gz", tar.getnames())
+                for member in tar:
+                    self.assertEqual((member.uid, member.gid, member.uname, member.gname), (0, 0, "", ""))
             self.assertTrue(list(app.rglob("Reviewed/libheif/LICENSE")))
             pack = root / "libheif.zip"
             with zipfile.ZipFile(pack, "w") as z:

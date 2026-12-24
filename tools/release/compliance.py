@@ -185,6 +185,13 @@ def inventory(app, lock, originals):
     return files
 
 
+def _source_member(info):
+    # Local builds must not embed the builder's account in tar headers.
+    info.uid = info.gid = 0
+    info.uname = info.gname = ""
+    return info
+
+
 def stage(app, root, base, revision):
     check_source(root.parent / "Develop.tar.gz")
     lock = json.loads((root / "lock.json").read_bytes())
@@ -201,11 +208,11 @@ def stage(app, root, base, revision):
     report.write_text(json.dumps(dict(revision=revision, files=files, **lock), indent=2), encoding="utf-8")
     shutil.copyfile(report, notices / "inventory.json")
     with tarfile.open(str(base) + "-source.tar.gz", "x:gz") as archive:
-        archive.add(root.parent / "Develop.tar.gz", "Develop.tar.gz")
-        archive.add(report, "inventory.json")
+        archive.add(root.parent / "Develop.tar.gz", "Develop.tar.gz", filter=_source_member)
+        archive.add(report, "inventory.json", filter=_source_member)
         for name in lock["components"]:
             pack = root / (name + ".zip")
-            archive.add(pack, pack.name)
+            archive.add(pack, pack.name, filter=_source_member)
             with zipfile.ZipFile(pack) as bundle:
                 for item in ("LICENSE", "NOTICE"):
                     bundle.extract(item, notices / name)
