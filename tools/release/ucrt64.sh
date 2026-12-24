@@ -31,15 +31,20 @@ while read -r name version digest signature; do
     done
   fi
   printf '%s  %s\n%s  %s.sig\n' "$digest" "$file" "$signature" "$file" | sha256sum --check --status
-  if [[ "$mode" = install ]]; then
-    pacman-key --verify "$file.sig" "$file"
-  fi
   packages+=("$file")
   expected+=("$name $version")
 done < "$lock"
 test "${#packages[@]}" = 136
 if [[ "$mode" = install ]]; then
-  pacman -U --needed --noconfirm "${packages[@]}"
+  # pacman-key --verify requires lock-never, which hosted MSYS2 does not set.
+  # Require trusted signatures in libalpm itself without changing the runner keyring.
+  config="$cache/pacman.conf"
+  sed -E 's/^[[:space:]]*LocalFileSigLevel[[:space:]]*=.*/LocalFileSigLevel = Required TrustedOnly/' \
+    /etc/pacman.conf > "$config"
+  policy=$(pacman-conf --config "$config" LocalFileSigLevel)
+  [[ "$policy" == $'PackageRequired\nPackageTrustedOnly' ]]
+  pacman --config "$config" -U --downloadonly --noconfirm "${packages[@]}"
+  pacman --config "$config" -U --needed --noconfirm "${packages[@]}"
 fi
 # Extra UCRT64 packages can change CMake autodetection and the DLL closure.
 diff -u <(printf '%s\n' "${expected[@]}" | LC_ALL=C sort) \
