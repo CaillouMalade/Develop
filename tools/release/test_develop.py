@@ -26,6 +26,34 @@ class Release(unittest.TestCase):
         self.assets = self.root / "assets"
         self.assets.mkdir()
 
+    def test_windows_handoff(self):
+        revision = "a" * 40
+        base = "Develop-0.2.0-windows-x64"
+        lock = {"approved": True, "components": {"fixture": {"version": "1"}}}
+        for suffix in (".zip", "-setup.exe", "-source.tar.gz"):
+            (self.assets / (base + suffix)).write_bytes(b"fixture")
+        report = self.assets / (base + "-inventory.json")
+
+        def check():
+            develop.handoff(self.assets, "0.2.0", revision, lock)
+
+        with self.assertRaises(ValueError):
+            check()
+        for change in ({"approved": False}, {"revision": "b" * 40}, {"files": {}}, {"components": {}}):
+            data = dict(lock, revision=revision, files={"fixture": {}})
+            report.write_text(json.dumps({**data, **change}))
+            with self.assertRaises(ValueError):
+                check()
+        report.write_text(json.dumps(data))
+        with patch("sys.stdout", new_callable=io.StringIO) as summary:
+            check()
+            self.assertIn(revision, summary.getvalue())
+            for asset in self.assets.iterdir():
+                self.assertIn(develop.sha(asset) + "  " + asset.name, summary.getvalue())
+        (self.assets / "extra").write_bytes(b"fixture")
+        with self.assertRaises(ValueError):
+            check()
+
     def test_version(self):
         key = "ab" * 32
         self.assertEqual(develop.version("v0.2.0", key), "0.2.0")

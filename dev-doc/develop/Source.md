@@ -18,7 +18,7 @@ Homebrew supplies build tools only.
 The override 5.7.0 identifies the upstream processing and model compatibility line.
 The disk image name includes the stable version. The app plist records the full revision.
 
-The build uses the standard Apple Silicon macOS 15 runner. It stages the app
+The approved Apple Silicon Mac builds through T3 with a macOS 15 deployment target. It stages the app
 with the [pinned package builder](../../tools/release/mac15/bundle.py),
 then [resolves and checks embedded libraries](../../packaging/macosx/develop_bundle.py).
 It creates a compressed HFS+ disk image, verifies it, mounts it read-only and
@@ -45,7 +45,7 @@ the same test.
 The CLI must also refuse to overwrite its generated input, replace a regular
 output and copy a DNG beside an existing XMP without modifying the XMP.
 The tests compare the DNG bytes and parse the new sidecar.
-The private rehearsal stages both platforms with seven-day retention. The app
+Actions retains Windows candidates for seven days. The Mac supplies its three files separately. The app
 uses ad-hoc signing and has no notarization or Developer ID signature.
 See the [release checklist](Release.md) for source, notice and signing gates.
 

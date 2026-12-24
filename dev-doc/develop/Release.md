@@ -15,26 +15,36 @@ python3 -B tools/release/test_develop.py -v
 ```
 
 The [candidate workflow](../../.github/workflows/develop-release.yml) has
-read-only repository permissions. Leave the legacy Mac workflow idle.
-Both reviewed locks must be present before either native build starts.
-A manual rehearsal accepts a stable version such as `v0.2.0` only from
-the private default branch. Public runs require a newly created protected
-stable tag at the reviewed main tip. Validation and assembly each check
-that tip. Protect main and restrict creation, movement and deletion of
-release tags. Review runner availability and quota before triggering builds.
+read-only repository permissions. GitHub Actions runs validation and
+coordination on Linux and builds only Windows. The legacy manual Mac
+workflow displays instructions only. All Apple Silicon builds run through
+T3 on the approved Mac. Never substitute a hosted macOS runner.
 
-The two platform artifacts and unsigned manifest artifact expire after
-seven days. A partial run can leave a single platform artifact. Require
-all seven assets from one successful run. The Mac job tests atomic
-exchange, simulated launch outcomes and rollback on quarantined copies.
-A simulated launch does not establish Gatekeeper acceptance.
+Require both independently reviewed locks and public evidence before
+creating a protected stable tag at the reviewed main tip. Restrict
+creation to the release owner and prevent tag movement and deletion.
+The workflow validates version ordering and rechecks the remote tag and
+main before handing off the four Windows hashes. Private manual tests
+are limited to the default branch and cannot authorize publication.
+
+Use the tag, full SHA and version from a successful run on the approved
+Mac. Verify the same public key, locks and source revision there. Run the
+native SDK, helper, quarantine, recovery and package checks. Use the
+approved local build procedure, not a simulated Actions environment.
+The Mac supplies the DMG, inventory and source archive. Windows artifacts
+expire in seven days. Reject partial runs and mismatched revisions.
+Combine the four Windows and three Mac assets in a clean directory.
+Set RELEASE_TAG and DEVELOP_UPDATE_PUBLIC_KEY_HEX to the verified tag and
+pinned key. Run `python3 -B tools/release/develop.py manifest assets` in
+a fresh copy of that revision and retain the two unsigned files.
+A separate reviewer checks all seven inputs before offline signing.
 
 ## Dependency and source review
 
 Work from disposable native hosts. Inventory the unpacked Windows tree
 and the Mac bundle before signing. For Mac libraries follow the [SDK review](../../tools/release/mac15/README.md).
 Keep both the original build hashes and the exact hosted inputs. The
-hosted job consumes relocated dependencies, except for the separately
+Mac build consumes relocated dependencies, except for the separately
 pinned libheif that it relocates during assembly. The candidate command prints one JSON
 record per file with matching installed package versions by content. Empty
 or ambiguous matches need manual provenance tracing.

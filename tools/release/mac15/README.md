@@ -1,6 +1,6 @@
 # Apple Silicon release inputs
 
-The Mac job requires a reviewed macos-arm64.json alongside mac.sh.
+The approved Mac T3 build requires a reviewed macos-arm64.json alongside mac.sh.
 Keep the candidate lock out of Git until review. Never copy approval
 fields from another build. Windows uses a separate lock.
 
@@ -37,7 +37,7 @@ generation recipe. The companion packs carry original sources, patches,
 additional notices and the shared prefix build. The resource snapshot is
 a pinned input. It does not regenerate translations, artwork or caches.
 Review the resources against each new project revision. Refresh the
-snapshot whenever installed data changes. The workflow supplies build,
+snapshot whenever installed data changes. The local build supplies build,
 version and revision metadata from the actual checkout.
 
 The layout records SHA-256 for both original inputs and relocated files.
@@ -54,7 +54,7 @@ Keep the original archives and grants in the historical evidence.
 ## Build and verification
 
 The shared prepare script verifies Git inputs and the source and license
-packs. The Mac job then checks sizes and hashes, extracts into a new
+packs. The approved Mac T3 build then checks sizes and hashes, extracts into a new
 directory and builds using the SDK. It rejects Homebrew runtime paths,
 unknown binary edges, unresolved strong imports, incompatible library
 versions, wrong architectures and deployment floors above macOS 15.
@@ -64,7 +64,7 @@ the outer bundle last. Only an independently approved lock can reach
 release staging.
 
 Run `python3 -B tools/release/mac15/test_sdk.py` for offline checks.
-Require a successful native workflow rehearsal and compare the seven
+Require a successful native rehearsal on the approved Mac and compare the seven
 release artifacts before offline signing. Verification on a newer host
 does not establish macOS 15 runtime behavior.
 

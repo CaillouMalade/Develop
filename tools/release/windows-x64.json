@@ -1,11 +1,11 @@
 {
-  "approved": false,
+  "approved": true,
   "components": {
     "adwaita-icon-theme": {
       "binaryPackageSha256": [
         "27323f39c04761d94b882ad012dd4a78eccc0efe4e0d8d5a28786a5eec6bdc4c"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/adwaita-icon-theme/COPYING": "51f83b2b4e9ed2beebc9b8eed2ecad29314a58ed8c5184b22ad8f9df703d3ce5",
         "Notices/adwaita-icon-theme/COPYING_CCBYSA3": "207fe75c396c0ae197c57d42c727163428b6667d98cef3644e41c6f1afe1895f",
@@ -820,7 +820,7 @@
         "mingw-w64-ucrt-x86_64-adwaita-icon-theme-51.0-1"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "1239ba8f0c702a6022b6f1f618ad48ca864e16ff380aebcd34a1b6b782b596df",
       "sourceSha256": "6feb7d00ddfe390968d7903fbafa38dfc9a85528c00b85110c83d1e0a4d4dfbf",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-adwaita-icon-theme-1239ba8f0c702a6022b6f1f618ad48ca864e16ff380aebcd34a1b6b782b596df.zip",
@@ -830,7 +830,7 @@
       "binaryPackageSha256": [
         "0fcdc93058a9b937e4f4faa0d6b03aa901c2ef568f5bb68ed88bd9c05a7a33f7"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/aom/LICENSE": "4764a286d8b2faeaf42f4418e7d7a28d58fc8fd4d00a3d0a7f44b0a4099de7f2",
         "Notices/aom/PATENTS": "661fb8e504744e95587b556b94a58343448300606a41bea8c7a9b97125696e61",
@@ -842,7 +842,7 @@
         "mingw-w64-ucrt-x86_64-aom-3.15.3-1"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "904b539615a8772e62411a06f0e63110298a366c964fe3634d21b1f63d0a16a8",
       "sourceSha256": "a5f213d508c47c0bf0ccd013fd338614d69e8c7610e54d2e06e616ecb340d1c8",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-aom-904b539615a8772e62411a06f0e63110298a366c964fe3634d21b1f63d0a16a8.zip",
@@ -852,7 +852,7 @@
       "binaryPackageSha256": [
         "8f4ff29e1289e50c39a3bc68e4419634ab67f96d17d45a8870b86c4e6e69a3df"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/at-spi2-core/COPYING": "dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551",
         "bin/libatk-1.0-0.dll": "c6eabaa9b926a5cf0ff6ebba68546cff6689d2385ead86545bf0cf72704f8d56"
@@ -863,7 +863,7 @@
         "mingw-w64-ucrt-x86_64-atk-2.62.2-1"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "23925aff6a0056f08283b45e3759c21b2f19136cb547e04ce5ecc099567745ec",
       "sourceSha256": "cc3a8ac372096bc7a27562fe263cedde6813ac0e09d7757390c21eeb6c671d67",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-at-spi2-core-23925aff6a0056f08283b45e3759c21b2f19136cb547e04ce5ecc099567745ec.zip",
@@ -873,7 +873,7 @@
       "binaryPackageSha256": [
         "bbb3902c8d814bb32e8dee71859ec8742f74ed94ef3e8d2da23518caf329e168"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/brotli/LICENSE": "3d180008e36922a4e8daec11c34c7af264fed5962d07924aea928c38e8663c94",
         "bin/libbrotlicommon.dll": "6b8455686657435bdc1f254f90fe3b9bb49b89063cb91948e06482f989ed17a7",
@@ -886,7 +886,7 @@
         "mingw-w64-ucrt-x86_64-brotli-1.2.1-2"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "39b5dae07af98d90cb8688669521e6199002ad1ebb2a977aa7ebb582edce3117",
       "sourceSha256": "44b8240951571f703c4429b4742374dc4eb389f94351cc223efa8edd56deb304",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-brotli-39b5dae07af98d90cb8688669521e6199002ad1ebb2a977aa7ebb582edce3117.zip",
@@ -896,7 +896,7 @@
       "binaryPackageSha256": [
         "f03a2174034ddd2d96cecd34f617c5f8e2ef86c812b8d2bb3b8875257f2c8bfa"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/bzip2/LICENSE": "c6dbbf828498be844a89eaa3b84adbab3199e342eb5cb2ed2f0d4ba7ec0f38a3",
         "bin/libbz2-1.dll": "1790bf6473c9d48db14c1f0ee8124142327556d281299ea2a72ee361118ee01a"
@@ -907,7 +907,7 @@
         "mingw-w64-ucrt-x86_64-bzip2-1.0.8-4"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "2792ab94149e7a6c0ca2c9375a4af3d7d97c8719f9452afc6d61242a8d2e188e",
       "sourceSha256": "fd9360917314d1cbccb3cb15ed8450d1e56b8a9f733b606504aba52c52159e54",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-bzip2-2792ab94149e7a6c0ca2c9375a4af3d7d97c8719f9452afc6d61242a8d2e188e.zip",
@@ -917,7 +917,7 @@
       "binaryPackageSha256": [
         "115709532a5db44918bba5c9d02fe12773963d7a9ec86051c3b34f1e2cd3ec74"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "share/curl/curl-ca-bundle.crt": "fcc1dad553ea6fcf9a8d631f9bb58601bc58b78c03d456a9ef781b44fd1a7660"
       },
@@ -927,7 +927,7 @@
         "mingw-w64-ucrt-x86_64-ca-certificates-20261123-2"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "82abf1975c85b482f847fc30d0e5bb44ebc3814b8de74e0c99b2bb166d5ac67f",
       "sourceSha256": "51890ffabbc0c53ad42514bb53e37b5c357e493d2f974a116dfe56d68a5ee046",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-ca-certificates-82abf1975c85b482f847fc30d0e5bb44ebc3814b8de74e0c99b2bb166d5ac67f.zip",
@@ -937,7 +937,7 @@
       "binaryPackageSha256": [
         "021c0a4d1df463d08d0cac170818a7cbaccaa5b09ac6edc7948e461cb5a46e85"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/cairo/COPYING": "67228a9f7c5f9b67c58f556f1be178f62da4d9e2e6285318d8c74d567255abdf",
         "Notices/cairo/COPYING-LGPL-2.1": "9e9e8608c4cdda51a78cc3a385f4ec9a2e4c96d5ecad74ac8bca5fca3e563b7d",
@@ -952,7 +952,7 @@
         "mingw-w64-ucrt-x86_64-cairo-1.18.6-2"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "abbaa83269aa0181f5115a2d919f10f6d0922cbb900be99063c1dc01ba0446cd",
       "sourceSha256": "ff7124c2155b1169fe102a1dcba1cd7a21f69dace3adf88f1dd8f85ef7ad1e19",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-cairo-abbaa83269aa0181f5115a2d919f10f6d0922cbb900be99063c1dc01ba0446cd.zip",
@@ -962,7 +962,7 @@
       "binaryPackageSha256": [
         "34a524d2956926791a88f8fed87a0513dd2097c06325a111b241e9dc6da28193"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/crypto++/LICENSE": "78e4010b682cb94187fe0b57e50116d0ba271ef81104d1ddb35c80c3d81e3169",
         "bin/libcryptopp.dll": "ca63c3b48b96f7fda821472723e261664869655845cd451972ec5a1246330642"
@@ -973,7 +973,7 @@
         "mingw-w64-ucrt-x86_64-crypto++-8.9.0-2"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "285355750f016ce3d7de5b2f04994b543b7b9ca9247b54b13c18011eed3d8a3f",
       "sourceSha256": "e97b3f3fa306a60e37bacc5f6e69b82852c8f24dca56b88d1bed7637389246dc",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-cryptoplusplus-285355750f016ce3d7de5b2f04994b543b7b9ca9247b54b13c18011eed3d8a3f.zip",
@@ -983,7 +983,7 @@
       "binaryPackageSha256": [
         "e0d2d2a3b89cc3b61e7fd19199ba22fd0754279058fc35fb20ac5a73c515f653"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/curl/COPYING": "82f2f4427d6545ee5aaac4f0b80428da6cc8ba41c2cf5da3a03680ec327b9681",
         "bin/libcurl-4.dll": "84d346645dbef6da46857bacbafe2ebe0bf1c45f1711cf0712e40593e3692280"
@@ -994,7 +994,7 @@
         "mingw-w64-ucrt-x86_64-curl-8.24.0-1"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "f2eaaefb781cc7eae2099672ec0b74598de34d8cf961ca39b25b3c110e9dc51c",
       "sourceSha256": "d018d9caf82229399e57e1e1abf685b37ce8196619667e0502e7ab9d34ade5ed",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-curl-f2eaaefb781cc7eae2099672ec0b74598de34d8cf961ca39b25b3c110e9dc51c.zip",
@@ -1004,7 +1004,7 @@
       "binaryPackageSha256": [
         "9c52b6d0beb6f1b82107be11d7f98be5b8132b00c787949eba59d5cddc415b84"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/dav1d/COPYING": "dd92c3c2247c5651606fc23a5e2d6a1ebc5ace9a3e49cbde0e12f05ad1cb1ee5",
         "Notices/dav1d/PATENTS": "335eca574598bf4ca181b12f708d6669e5a5e78c8e1513e5b35fa1f03901484b",
@@ -1016,19 +1016,19 @@
         "mingw-w64-ucrt-x86_64-dav1d-1.5.5-1"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "8004decc5c114780494897e8e114dfa7d10cdbd05b2b553e92f5aeeb74735345",
       "sourceSha256": "6d1b95af045758d4266ed0accd97a1822b12dd98ed9df1fb5ae19f07c0fb18e5",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-dav1d-8004decc5c114780494897e8e114dfa7d10cdbd05b2b553e92f5aeeb74735345.zip",
       "version": "1.5.5-1"
     },
     "develop-embedded": {
-      "compatible": null,
+      "compatible": true,
       "files": {},
       "license": "See upstream license files",
       "origin": "https://github.com/CaillouMalade/Develop",
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "3e999dca884ceb19f7edc4bb1fa3196fc72d4573f574e5df35a09e5b8caeef9f",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-develop-embedded-3e999dca884ceb19f7edc4bb1fa3196fc72d4573f574e5df35a09e5b8caeef9f.zip",
       "version": "external-inputs-20261224"
@@ -1037,7 +1037,7 @@
       "binaryPackageSha256": [
         "ec8535f8eec3f8cca31ac68ca027cf7e603ad18b9a3a465ddd8cb0f46bf9acf4"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/drmingw/LICENSE-libdwarf.txt": "6b668e7b5bb30628a9f722a4842f45d32fcfb124d9b0260effcb3d7f8b751b0b",
         "Notices/drmingw/LICENSE-zlib.txt": "fc2c3368901700f0acdeb1d8afeaca5923296768ec6824ecdf627aac396001fd",
@@ -1051,7 +1051,7 @@
         "mingw-w64-ucrt-x86_64-drmingw-0.9.11-2"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "5be28cd5aa04ca7876251a349d076ae49627f501dd46a9fa1237cbdd90b283ad",
       "sourceSha256": "48e6df283d081b714bb657fa43449ea488eb2b56b9ec9c42aa0d756f7671fe1f",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-drmingw-5be28cd5aa04ca7876251a349d076ae49627f501dd46a9fa1237cbdd90b283ad.zip",
@@ -1061,7 +1061,7 @@
       "binaryPackageSha256": [
         "870c603fc95fb970508529f33719a74be6f1ed105cb3dd585528c71af00397d5"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/exiv2/COPYING": "a7ba75cb966aca374711e2af49e5f3aea6a4443a803440f5d93e73a5a1222f66",
         "bin/libexiv2-28.dll": "b967ed5786276b24816a41370f817a49e503131148ddc28a6c7a5c1cfc7bdb94"
@@ -1072,7 +1072,7 @@
         "mingw-w64-ucrt-x86_64-exiv2-0.28.9-2"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "5b56f5dc4df7bfa070432b7e15934581e96aad72b04dc3bcae19225c2aac7442",
       "sourceSha256": "bae8aa45caab4bf61ecd9d2265089f3f412c4885625b37d03966d7bbdb560a26",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-exiv2-5b56f5dc4df7bfa070432b7e15934581e96aad72b04dc3bcae19225c2aac7442.zip",
@@ -1082,7 +1082,7 @@
       "binaryPackageSha256": [
         "7bdbb4069fa5540252e03dd91e4914278d1f3735514da7adf45396fba071e7a7"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/expat/COPYING": "31b15de82aa19a845156169a17a5488bf597e561b2c318d159ed583139b25e87",
         "bin/libexpat-1.dll": "97819cb50d47da017db6eae9b91587ad0a8faedb261d0aaa6863bf7dceee1db5"
@@ -1093,7 +1093,7 @@
         "mingw-w64-ucrt-x86_64-expat-2.11.0-1"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "cde21a0467ec3182e50db62f87948cf67684381f3167cf1aefc27801fd26e586",
       "sourceSha256": "afc302f73fc25cde665ba49ab43f266d7943a86f57016bb7ac52e42548aca8ec",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-expat-cde21a0467ec3182e50db62f87948cf67684381f3167cf1aefc27801fd26e586.zip",
@@ -1103,7 +1103,7 @@
       "binaryPackageSha256": [
         "27e97626d0c9198f4967a8256c98f3ed4f46ec82956dc671cbc2c1de631e45de"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/fontconfig/COPYING": "51a51aa9823704fd90bccc616cdd17ebabb5b2b3e9cbde886ca02c7002288067",
         "bin/fc-cache.exe": "09bda3af4f9691f88bbd4a15ee49ceb53801f1fefdb424ad9c16f5812706e89a",
@@ -1122,7 +1122,7 @@
         "mingw-w64-ucrt-x86_64-fontconfig-2.18.4-1"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "a773cfd8f16e9da055d57d5bc940172e8924bb62d378b6152e2a9206739b7d6a",
       "sourceSha256": "7168fb268671f92ab62864302aaec737c93dbeff514509c31dbff38a717745b6",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-fontconfig-a773cfd8f16e9da055d57d5bc940172e8924bb62d378b6152e2a9206739b7d6a.zip",
@@ -1132,7 +1132,7 @@
       "binaryPackageSha256": [
         "a9a691f71d1a553099c54ca666e611abfb2b4ff08dae24f2a5af72e22a7e5feb"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/freetype/FTL.TXT": "5a5ee54c5001bbad1cdc1a57cc3dd4c42199b2da09d39c7ee41fab002d02967f",
         "Notices/freetype/GPLv2.TXT": "c4120c6752c910c299e3bd9cb3a46ff262c268303ca2069b61f92f10a5656c18",
@@ -1144,7 +1144,7 @@
         "mingw-w64-ucrt-x86_64-freetype-2.15.0-1"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "ee93179aea29db260c84297fc3ee3fb2a102d056ca9f4f31e1e3f96700352b64",
       "sourceSha256": "2f09c60b72bd249642d055aa5a34edf2577392e592415f3f4730dd37990b47ad",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-freetype-ee93179aea29db260c84297fc3ee3fb2a102d056ca9f4f31e1e3f96700352b64.zip",
@@ -1154,7 +1154,7 @@
       "binaryPackageSha256": [
         "4837d3626349c617aaa2db3d116f9b7ea208b11644f507a6a83eab36bb3ac920"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/fribidi/COPYING": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95",
         "bin/libfribidi-0.dll": "4c775e98b38991c93affaf71f088306b37fd2c0d94ff8a90c4906db4669746c9"
@@ -1165,7 +1165,7 @@
         "mingw-w64-ucrt-x86_64-fribidi-1.0.18-1"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "8a0d73edcb21bda1c552d1b4c508033073a2957524ebb16d9fdc533e7ad869cf",
       "sourceSha256": "7cd0b6290516a7d61b1508d79c18d2661170a0e3189582ded99bd9879cc159b2",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-fribidi-8a0d73edcb21bda1c552d1b4c508033073a2957524ebb16d9fdc533e7ad869cf.zip",
@@ -1177,7 +1177,7 @@
         "ca3c10421830f19247c701bec9a2ac8f3d6514685c8c9d1733fd5c89fa2da3ef",
         "4dd4b216b0e92ffa160127dd50620372609e98cb219ff1c5dcb9b3fbfe153253"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/libgcc/COPYING.RUNTIME": "9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74",
         "Notices/libgcc/COPYING3": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
@@ -1197,7 +1197,7 @@
         "mingw-w64-ucrt-x86_64-libstdc++-16.2.0-7"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "db072fa6ade899ea008c46dc29f5222cba2331b3ad63e6a2636071f48f018c5c",
       "sourceSha256": "bdd1b2cd820cd67d38b42a174180bdd589b80b97af1a8b042d6c4da9176bac93",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-gcc-db072fa6ade899ea008c46dc29f5222cba2331b3ad63e6a2636071f48f018c5c.zip",
@@ -1207,7 +1207,7 @@
       "binaryPackageSha256": [
         "aacfe4bdf635b1ad5bd50ffe9b106f9256e5aee567aec37d4fabe142a0353419"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/gdk-pixbuf2/COPYING": "dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551",
         "bin/gdk-pixbuf-query-loaders.exe": "4a26d52bdc3bb675aadc98af0d3d702b1a1b07685006a5a93a952c2b37dcade0",
@@ -1233,7 +1233,7 @@
         "mingw-w64-ucrt-x86_64-gdk-pixbuf2-2.44.8-1"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "bb01ba13c22eef3bab196442b0bb97c3f2e65aa1bdeb40a01d4752c982526faf",
       "sourceSha256": "fb6637834e846c35879df9c137f8fc8da2174377657d88c64eb4676a7342e9ab",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-gdk-pixbuf2-bb01ba13c22eef3bab196442b0bb97c3f2e65aa1bdeb40a01d4752c982526faf.zip",
@@ -1245,7 +1245,7 @@
         "ba693dda4ac375af76ce481ff3a6e7481286546cc7dc6d56c7021dae34084157",
         "e2b017e98dfed1ff026b6d5fc26b228d05d8a0ffc00077727018109f694eee5b"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/gettext-libtextstyle/COPYING": "e79e9c8a0c85d735ff98185918ec94ed7d175efc377012787aebcf3b80f0d90b",
         "Notices/gettext-runtime/COPYING": "7ef2cdfe58e0c0460657b6598b49af29d4e03c1e41cbaf0e1da1eb8ad74b95d0",
@@ -1271,7 +1271,7 @@
         "mingw-w64-ucrt-x86_64-gettext-tools-1.0-1"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "eaef31f61016b63795cf4f7a0fa1464c121ac5b25b3f6ffa14e0fae8cdd027f5",
       "sourceSha256": "cca0d0c8f60353faccc5ad40405240014e4a7ccc8b1c6ca9f4626aef3097d26e",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-gettext-eaef31f61016b63795cf4f7a0fa1464c121ac5b25b3f6ffa14e0fae8cdd027f5.zip",
@@ -1281,7 +1281,7 @@
       "binaryPackageSha256": [
         "a14bb884f790219db1210b2d259b96c354327ce2b9ac0794f179e23885237629"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/glib2/COPYING": "fa6f36630bb1e0c571d34b2bbdf188d08495c9dbf58f28cac112f303fc1f58fb",
         "bin/gdbus.exe": "ea4dfe79fa6402566fd014082dd98614e15895e3eca7ba41f6e792b7a188a633",
@@ -1403,7 +1403,7 @@
         "mingw-w64-ucrt-x86_64-glib2-2.90.2-2"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "bd2a8152c854a3a1745421ae9eb3495ebe5ff12290de653361ddcea30a5d9bf4",
       "sourceSha256": "027c3c5d2d4c60c78c06cd853a2b42f80881981ba4d2a08e1950f82e0524fe63",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-glib2-bd2a8152c854a3a1745421ae9eb3495ebe5ff12290de653361ddcea30a5d9bf4.zip",
@@ -1413,7 +1413,7 @@
       "binaryPackageSha256": [
         "c9b9a57e997e450ce420adc8878aac8a5625b918f40eba399a38b0d2cbc5aa91"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "bin/libgmp-10.dll": "657e6dabb425b8a745a4b820c8408c7bc1ef0fc0251b3271d6927c9c36e27897",
         "bin/libgmpxx-4.dll": "cbd82935b021cd5a652133350dd662f48f48c131870e4757835a38664df62f46"
@@ -1424,7 +1424,7 @@
         "mingw-w64-ucrt-x86_64-gmp-6.3.0-3"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "2af8f690a92cfc4c3323ee4382887295a0e457799b86af52a6f7805f2d44ec24",
       "sourceSha256": "b6c3b65a1d7139fd143b1bc5dd210e59cf5ec8b846692a044732bddfcfe24770",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-gmp-2af8f690a92cfc4c3323ee4382887295a0e457799b86af52a6f7805f2d44ec24.zip",
@@ -1434,7 +1434,7 @@
       "binaryPackageSha256": [
         "830c3dad6434b2a68a13178474761df8e417f53c43e0101fe110057246240460"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "bin/libgnutls-30.dll": "907512c0bca3870ad696a9c55524f7bb9aeee38046a922fd782d3ef5cd2fd243",
         "bin/libgnutlsxx-30.dll": "f5e0ed8455fb7722fddb4ebe5b0c8a94261cd95706a98a2002197db904d52a75"
@@ -1445,7 +1445,7 @@
         "mingw-w64-ucrt-x86_64-gnutls-3.8.14-1"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "b2229c85d7e8fa87cbd6b3b267c67d6e16194a1ef2c8b9310c733838073319f9",
       "sourceSha256": "2e72998f38e4a41b4e46f8c74dc3129e888a38b5f7dd7fa1d3e96fbbbe62ac94",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-gnutls-b2229c85d7e8fa87cbd6b3b267c67d6e16194a1ef2c8b9310c733838073319f9.zip",
@@ -1455,7 +1455,7 @@
       "binaryPackageSha256": [
         "34ca1f88bff10ef182a6b1c8e5622d5029f13b05748e361af13b552b422ea849"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/graphite2/COPYING": "2c272829ff23f182c8bf7ea12fedea69b0ae148663123ed5240c117cb129c9c1",
         "Notices/graphite2/LICENSE": "cab46cd45adbfea4b1d0f14b033c70062c73074fa0b56532c2f351576ddf455e",
@@ -1467,7 +1467,7 @@
         "mingw-w64-ucrt-x86_64-graphite2-1.3.15-1"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "ae34e5a7338d9e73277091d6b2128ef41f8c07d8540e0145eabe0dff54441bef",
       "sourceSha256": "eb76ce274c68ea6bad0883144c21e44a803ec94fed9dc0f6584feb0a8415a1d6",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-graphite2-ae34e5a7338d9e73277091d6b2128ef41f8c07d8540e0145eabe0dff54441bef.zip",
@@ -1478,7 +1478,7 @@
         "eedfe01d226496699b95b065b3ec2a4fb3c51979b2fd649541a560d1f949ae18",
         "1cdcac269932b5ac613ae6df0c097c8593029ef5d8651e7471ab252922dc8e97"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/gtk3/COPYING": "b7993225104d90ddd8024fd838faf300bea5e83d91203eab98e29512acebd69c",
         "bin/gtk-query-immodules-3.0.exe": "8eb88cae063227e2e237d6fa57b1ae2a97d7b6f2abcc4977a788840f2655773f",
@@ -1622,7 +1622,7 @@
       "patches": [
         "patches/finish.py"
       ],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "7e8117470c52ca6734a871bfb0709f2467f2bb1c204b93cb432c28880754473a",
       "sourceSha256": "b87574f9f86e5afd18dca456e951062f8ade1d2d6b7cd1c0489738b892a24b09",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-gtk3-7e8117470c52ca6734a871bfb0709f2467f2bb1c204b93cb432c28880754473a.zip",
@@ -1632,7 +1632,7 @@
       "binaryPackageSha256": [
         "70fc614d535313c5b5476b79f3febf8486172b8e3cb99ef42f0f8cb9aa4642a1"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/harfbuzz/COPYING": "ba8f810f2455c2f08e2d56bb49b72f37fcf68f1f4fade38977cfd7372050ad64",
         "bin/libharfbuzz-0.dll": "b0957f7ea5054bfe026b4b6fea7127c77c6d6222abee6fd2f7d51cfee6bfeb9c",
@@ -1644,7 +1644,7 @@
         "mingw-w64-ucrt-x86_64-harfbuzz-15.2.0-2"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "d1b25b17b72dbaeb6191f3d8b233748dfa240fce69b13f36b41a0ecb4289776d",
       "sourceSha256": "a5ff55d653dd78984b9db8d9bbd970909588d349985b0f18a34d2bcff1331640",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-harfbuzz-d1b25b17b72dbaeb6191f3d8b233748dfa240fce69b13f36b41a0ecb4289776d.zip",
@@ -1654,7 +1654,7 @@
       "binaryPackageSha256": [
         "d64a71bca022d9b3c8124af5873bb883170a52e6eb18c68473e3b266ac0806f6"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/libheif/COPYING": "fa81ce652315b013359d6e8e4744335f31a50c7c192907176d3632f78a3b4596",
         "Notices/libheif/COPYING-examples": "278ee9bbb13ecb080a131c68927bd589a6a56fd5449ce25e8e594c858864830d",
@@ -1666,7 +1666,7 @@
         "mingw-w64-ucrt-x86_64-libheif-1.23.7-3"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "fa97d0eccb75fe869bda2a9072fe94657620add470606308cfb2780cc056c37e",
       "sourceSha256": "fc128e0355610bfd22f16860da11c24b91bc6c2bf034863babf3780b84cca098",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-heif-loader-fa97d0eccb75fe869bda2a9072fe94657620add470606308cfb2780cc056c37e.zip",
@@ -1676,7 +1676,7 @@
       "binaryPackageSha256": [
         "1ef00d7c034935a479f951a36a7b0e17cfdc482765e860924061b98e6948340c"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/hicolor-icon-theme/COPYING": "b0a64377d4ee87b7dbcf418ce4fb33ec3b2d7081b6732890e4af06b8118c4526",
         "share/icons/hicolor/index.theme": "a02db5e1b203d981701481bbef8b6fae1c576baf34927eecbc0feae0d2cb9bc5"
@@ -1687,7 +1687,7 @@
         "mingw-w64-ucrt-x86_64-hicolor-icon-theme-0.18-1"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "7bac59f97ec6a1c7788cdd2926169ee11d44e23cc45bb2ee7683c68eadcda4bc",
       "sourceSha256": "b7987e4b5420248966a8e57e7d1523624d7483cd945550a40f2bb1a8a7572718",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-hicolor-icon-theme-7bac59f97ec6a1c7788cdd2926169ee11d44e23cc45bb2ee7683c68eadcda4bc.zip",
@@ -1697,7 +1697,7 @@
       "binaryPackageSha256": [
         "4d2ed7c528c2323e1bf05921963181412b7a33eee1cde798fdd7e613f59b2ab3"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/highway/LICENSE": "e340270d4f64384569a91d546acb5b094d69ce47f0c015db77abb74dc6f815af",
         "bin/libhwy.dll": "9ba0ac7bad82c4c88e9bb8d6ca8c6a83877adc1f71cc48590c65b8d26108a41c"
@@ -1708,7 +1708,7 @@
         "mingw-w64-ucrt-x86_64-highway-1.4.0-3"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "1354c9e574306ce075cf4b7ee8e87842b9f5b898e18083e91ee26d636f90ca66",
       "sourceSha256": "ce2cbf7c1c2af92796a35250a3e3e5669968446656dc78b278d89ac650ed14bb",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-highway-1354c9e574306ce075cf4b7ee8e87842b9f5b898e18083e91ee26d636f90ca66.zip",
@@ -1718,7 +1718,7 @@
       "binaryPackageSha256": [
         "cad5bd462c47590c20431d6d4925ea1b4708be4f9fa491bafd91dbf927ca12f4"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "bin/libicudt79.dll": "e3dc22cd536a346e6c03397cfb9c4395aa333763a5fd8c064f18403239ff3815",
         "bin/libicuin79.dll": "c91bbf0a540a8d2755a0f05b769ef19373e17acc158f02f7b547564ab490491f",
@@ -1730,7 +1730,7 @@
         "mingw-w64-ucrt-x86_64-icu-79.1-1"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "ac195ae3f08450ee4fe611151c2c542958a38d4f1110cf2c199a65dd2f84a355",
       "sourceSha256": "1ebe5cc43635b10dedfa28e3516006e2c4be03647b9efb6c33e49a429c2bd9e3",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-icu-ac195ae3f08450ee4fe611151c2c542958a38d4f1110cf2c199a65dd2f84a355.zip",
@@ -1740,7 +1740,7 @@
       "binaryPackageSha256": [
         "7a2e2175d5bd126c277e1eb0a059004f8750918e7dbbd447554c7b46dca34d60"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/imath/LICENSE.md": "c20236d3b39fd20eba8e3d1fb3b892a5483df2e7d8d61bf43f165d3fac22f601",
         "bin/libImath-3_2.dll": "9e0cab959b32bebbeaab9bf1dffb0b35ac771d9246090a7fbd2b3d0eb3dd62bd"
@@ -1751,14 +1751,14 @@
         "mingw-w64-ucrt-x86_64-imath-3.2.3-3"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "be1234fe67186dc94195567987505c4c2071dae51f4ab260370fc4b457298fc9",
       "sourceSha256": "f9bfdbdf91150dddef9280e22b8d49cf1df29b38f0f1c72d1aeada87342fe36b",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-imath-be1234fe67186dc94195567987505c4c2071dae51f4ab260370fc4b457298fc9.zip",
       "version": "3.2.3-3"
     },
     "inno-setup": {
-      "compatible": null,
+      "compatible": true,
       "compilerFiles": {
         "Compil32.exe": "cc265088e69b4f39ecc8d0ffe92d01e4a24b2fd4712bb7533735942efb3e12f3",
         "Default.isl": "42a5f6f7dbbddf26cc278f67db5d894235ce1d126a6856702e31bd02023a1316",
@@ -1811,7 +1811,7 @@
       "license": "Inno Setup License",
       "origin": "https://github.com/jrsoftware/issrc/tree/is-6_7_4",
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "bc6275a660d6e5e7dfb5224a9b4dd4a88dd4eacbcee63d9f03314fb30b3e1d01",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-inno-setup-bc6275a660d6e5e7dfb5224a9b4dd4a88dd4eacbcee63d9f03314fb30b3e1d01.zip",
       "version": "6.7.4"
@@ -1820,7 +1820,7 @@
       "binaryPackageSha256": [
         "4e510fda4d64bcadf7d79d76f02f7080e016bf37759b0a5fe5b2e65553e49785"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/iso-codes/LGPL-2.1-or-later.txt": "5749785c8bdefafcb5d798270ed0a967036fe2ca63dcedade1627565dfef81d2",
         "share/iso-codes/json/iso_639-2.json": "0e9c25b3860cec74ce9367b0434c538caac4a3128a4c91c5fc7824fdc648d479",
@@ -1931,7 +1931,7 @@
         "mingw-w64-ucrt-x86_64-iso-codes-4.20.1-1"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "34ef00ce8c21dc77d4c239f3086fe911266711f40f46218893dbc249107ad470",
       "sourceSha256": "c3da5d62c9412846da2515d4ad859ac08d5a6476a829da52704a98a1c4230396",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-iso-codes-34ef00ce8c21dc77d4c239f3086fe911266711f40f46218893dbc249107ad470.zip",
@@ -1941,7 +1941,7 @@
       "binaryPackageSha256": [
         "19cca297cc393036972d6cef1c42e63271241a3334df4e573c980f05b2a825ad"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/jbigkit/COPYING": "91df39d1816bfb17a4dda2d3d2c83b1f6f2d38d53e53e41e8f97ad5ac46a0cad",
         "bin/libjbig-0.dll": "d0702c79ed9339846de2020e5923d761f37df91bdc6b927c33601463ab13f930"
@@ -1952,7 +1952,7 @@
         "mingw-w64-ucrt-x86_64-jbigkit-2.2-1"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "f3dec2c7b8e03557b0ca1118b0da11b1f9426ff7b9cd50499da1b369949d7ff2",
       "sourceSha256": "e178cb1bc49ff50d9a8d4040b61f9a4784baf0b25618e8a3a03c09b83f42c0cb",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-jbigkit-f3dec2c7b8e03557b0ca1118b0da11b1f9426ff7b9cd50499da1b369949d7ff2.zip",
@@ -1962,7 +1962,7 @@
       "binaryPackageSha256": [
         "3b07443be79b7be8062f085d4453161fc71441700494a393807f76c0abda2fc6"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/json-glib/COPYING": "fa6f36630bb1e0c571d34b2bbdf188d08495c9dbf58f28cac112f303fc1f58fb",
         "bin/libjson-glib-1.0-0.dll": "ad4c8efdd3eb4198993770696645e14e0973ee69bfe13becb077b4fc060eb300"
@@ -1973,7 +1973,7 @@
         "mingw-w64-ucrt-x86_64-json-glib-1.10.8-2"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "67e09d90a6a7ae5172859bba9bf881b24996223972c2c9752116a35dabe6061a",
       "sourceSha256": "8a067b173556a743bbfc08a38f50a5ab4de3306742e66734cdd50088dd10641b",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-json-glib-67e09d90a6a7ae5172859bba9bf881b24996223972c2c9752116a35dabe6061a.zip",
@@ -1983,7 +1983,7 @@
       "binaryPackageSha256": [
         "1f42ae66c7dd730a7ce8b93bd2fce4896e7b7bd46bb0d2b318c6dd55d5ae12ec"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/kvazaar/LICENSE": "3c1dc3d7f8a3d08c14f4fbe9942f45764d8a21a3296e8d83446f33fd65f21c38",
         "bin/libkvazaar-7.dll": "642f969e7118ae8e8068c30182fbda3cd6100c5f291f404d9f37d6fd00982c30"
@@ -1994,7 +1994,7 @@
         "mingw-w64-ucrt-x86_64-kvazaar-2.3.2-1"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "fbd41cce22af8903711caf3593ec34407b75ff1415cfdf45d41aff5def052f10",
       "sourceSha256": "6e613a108a2284c3aa25eb6be172f5b639c3a9cd55229c6713315ae928dc755a",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-kvazaar-fbd41cce22af8903711caf3593ec34407b75ff1415cfdf45d41aff5def052f10.zip",
@@ -2004,7 +2004,7 @@
       "binaryPackageSha256": [
         "4e1d12047e72c63832f2b50c2fc87c7ec9d2e5a8bd40ce6e820ccbeedf2e7b8f"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/lcms2/LICENSE": "6dbd60437f8ef91d8de1f08ad75882547fd4931bfcc3566a0735f28db1484d31",
         "Notices/lcms2/LICENSE-fast_float": "c53a65c2fd561c87eaabf1072ef5dcab8653042bc15308465f52413585eb6271",
@@ -2016,7 +2016,7 @@
         "mingw-w64-ucrt-x86_64-lcms2-2.20-1"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "4862eea6d5b7df25fe54c4479e2a0049b7686bbd5b943f2caadd3eefb3990ddc",
       "sourceSha256": "bd64f180388f8389be37b6c1191b8f8d4d624affed963fc453c0fe2a3700d942",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-lcms2-4862eea6d5b7df25fe54c4479e2a0049b7686bbd5b943f2caadd3eefb3990ddc.zip",
@@ -2026,7 +2026,7 @@
       "binaryPackageSha256": [
         "5ba418167c3fb97e42b8c6d74cc07882a809c60b5d30614af3f4a43289b04911"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/lensfun/LICENSE-apps": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
         "Notices/lensfun/LICENSE-data": "0e15ce5245342be97a03846ed605c2ff76c926719b759262df8c698be2af2bb7",
@@ -2095,7 +2095,7 @@
         "mingw-w64-ucrt-x86_64-lensfun-0.3.4-8"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "ed6812debfec23e41f98d9aeb8bff9b7b86fa2e8e39984dce17496b3756fafe5",
       "sourceSha256": "c0aa9ab50f1568b02ab72ecb7e45b03ac36f692e6a4bbf75fa6f5177bf2d21ee",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-lensfun-ed6812debfec23e41f98d9aeb8bff9b7b86fa2e8e39984dce17496b3756fafe5.zip",
@@ -2105,7 +2105,7 @@
       "binaryPackageSha256": [
         "80336f65b73bf6eaa3e84581dc1ddfce8b6bdba2f53031c128bb764501bf9ed0"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/lerc/LICENSE": "77a8b761727c75e2167b15bfdf61b2c0bcf8792271228bebe80779106ad00671",
         "bin/libLerc.dll": "38c23821711894afa4fa25e83b5000dbac0c486a41c1fe1e22da3d314b16a1d4"
@@ -2116,7 +2116,7 @@
         "mingw-w64-ucrt-x86_64-lerc-4.3.1-1"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "4c3b418042ca8a9301f95857a43b0ac53cde9d984db624b852f4f811da594cb6",
       "sourceSha256": "b85a1351c54c9611e7ffe437ea5bd89e103f35335759b56f8eda4d72cadc1796",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-lerc-4c3b418042ca8a9301f95857a43b0ac53cde9d984db624b852f4f811da594cb6.zip",
@@ -2126,18 +2126,18 @@
       "binaryPackageSha256": [
         "36b448b5129fa5555092c9bf2b98da9cd53be810019218ec4f370ab3c578b59a"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/libarchive/LICENSE": "30e556b3959e3985d66efefec5eaac51d4995053caa1d3cffe6eb916f146f229",
         "bin/libarchive-13.dll": "862e1d2ed6c4adf86d60e0c2f08a16c2a49d015a49775f402698511258ac44d8"
       },
-      "license": "spdx:BSD-2-Clause",
+      "license": "spdx:BSD-2-Clause AND BSD-3-Clause",
       "origin": "https://repo.msys2.org/mingw/sources/mingw-w64-libarchive-3.8.11-3.src.tar.zst",
       "package": [
         "mingw-w64-ucrt-x86_64-libarchive-3.8.11-3"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "d08480b054f813bde4406d1174db9359146852ccd478fac557fff864a8712f4b",
       "sourceSha256": "81efa8087d4158e57445db0f26bce234bfeaccba645221a4dc2ba7969b31befa",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-libarchive-d08480b054f813bde4406d1174db9359146852ccd478fac557fff864a8712f4b.zip",
@@ -2147,7 +2147,7 @@
       "binaryPackageSha256": [
         "61c5a3c3c24905a4d4b726c209a19660b7e69bb7d91ffdd5ac4aa501f26aa2b3"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/libavif/LICENSE": "165abf92cc04b39e80d29cadea7a6a7e8fddf59407d4ad2616507a7ebe8216f9",
         "bin/libavif-16.dll": "73275b8df832b25a9fc8e12ff3b6a57e86f0f971d3090098a3762ec396d102cd",
@@ -2159,7 +2159,7 @@
         "mingw-w64-ucrt-x86_64-libavif-1.4.2-2"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "bb8ff98ec93c1c43cf22f80bf6e68c207e96db4153b3ca42a9768dd1fd9fae28",
       "sourceSha256": "ebe5d255562aa6f4d4eb755b12969e7811fe70011bd266bfbf6f26b01303cd6d",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-libavif-bb8ff98ec93c1c43cf22f80bf6e68c207e96db4153b3ca42a9768dd1fd9fae28.zip",
@@ -2169,7 +2169,7 @@
       "binaryPackageSha256": [
         "dfb554635119d3c46adb00c9d0c589bb38d1cb0781b10ecf31de07ce388bd0c0"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/libb2/LICENSE": "6a1ee543e5282cd9061881edf462e6fdab181f328da71fc2c9a6950a80e94d01",
         "bin/libb2-1.dll": "01bbf64090367d511f41d9fc8f34c557f61d4a227b7c9e47ce04052cbfdc3e7d"
@@ -2180,7 +2180,7 @@
         "mingw-w64-ucrt-x86_64-libb2-0.98.1-3"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "dc62b657375cac63f04a33bcac471ef5a5d6107cb1428d1670997ab371094f0e",
       "sourceSha256": "2069710882bfe0b70872b32c558af9895a37f742a11e0cb15f80dd7eedaf5717",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-libb2-dc62b657375cac63f04a33bcac471ef5a5d6107cb1428d1670997ab371094f0e.zip",
@@ -2190,7 +2190,7 @@
       "binaryPackageSha256": [
         "ea92777801ad325278193a362967540752ae37035016df2f6bcee2d89928a195"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/libdatrie/COPYING": "a9bdde5616ecdd1e980b44f360600ee8783b1f99b8cc83a2beb163a0a390e861",
         "bin/libdatrie-1.dll": "40aee3ae9a62a77454dfe8419fe21b54c54d969e0471c9e817b65d4502a9949f"
@@ -2201,7 +2201,7 @@
         "mingw-w64-ucrt-x86_64-libdatrie-0.2.14-1"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "126bcd2f661f5527ef9f0e3ee88fe7d6d7ffeb254a7567e0e58cd86926062fe7",
       "sourceSha256": "da58ca439051a8cfb1d7f15cdd82af104e1ea1eeefdb090e608d2305a747df7d",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-libdatrie-126bcd2f661f5527ef9f0e3ee88fe7d6d7ffeb254a7567e0e58cd86926062fe7.zip",
@@ -2211,7 +2211,7 @@
       "binaryPackageSha256": [
         "9efc7394d7f4afab0cafa00b85df7d36587d1568fc73a827affea5c681cd565a"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/libde265/COPYING": "02cc1585a20677992e0ba578fa692635dc193735f2691dc81de924b51c4e8020",
         "bin/libde265-0.dll": "216ef3231ed4e64fd425e3bf930526dfc4d6ff818f52c67688636f53730f8afd"
@@ -2222,7 +2222,7 @@
         "mingw-w64-ucrt-x86_64-libde265-1.1.3-2"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "d19ff2df439545606956658e2071ef50e61e47789b0cc614f81c8122c416eb6d",
       "sourceSha256": "513392cfd697a4d9ef4f923dc67ddb479e10f9bafc0e2cb66e59f1cac41241d2",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-libde265-d19ff2df439545606956658e2071ef50e61e47789b0cc614f81c8122c416eb6d.zip",
@@ -2232,7 +2232,7 @@
       "binaryPackageSha256": [
         "eb22af2c0fa5c4873073fbc5f3741cc153a494d9e39fbadf33f0d8983f69bbe4"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/libdeflate/COPYING": "4ad69099cb4374836fd27583d9991e2838cd86b6e4666ab26b2d32582c91e73a",
         "bin/libdeflate.dll": "b6b66b02993dcf887fdfaed71e04281247f6fea9664d7bbe646e79f3c784b1ac"
@@ -2243,7 +2243,7 @@
         "mingw-w64-ucrt-x86_64-libdeflate-1.27-1"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "680e735ebef2933e94ba4adb43bc21456681a832856f10bfea1a8dab54f285f8",
       "sourceSha256": "e876e2f3e00b852e4516db6cf7f83c8c314de98c55c8d90c9d449bbdf35a1912",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-libdeflate-680e735ebef2933e94ba4adb43bc21456681a832856f10bfea1a8dab54f285f8.zip",
@@ -2253,7 +2253,7 @@
       "binaryPackageSha256": [
         "c6c6994e8ec49071f06cc1fae475406bdf17603d4687ad0bcac2e11078cfd7c8"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/libepoxy/COPYING": "8d5144666f9c4df9bbd69b8900086d5979259152a1060421cdcc0fb9061a1c12",
         "bin/libepoxy-0.dll": "dc4055b53d0d6507740e9f3be18c9f2b1318faa531b9b2913eef3c5332fffedc"
@@ -2264,7 +2264,7 @@
         "mingw-w64-ucrt-x86_64-libepoxy-1.5.10-7"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "0eb676c99dcd7ee21f55fd8f12bfc9420749c8fd3203052cc43ee423d7c36b02",
       "sourceSha256": "b3d06dba3c24d3396a4b0c8b853855b5c0acd3872bb8fa8333d0ce07685197f6",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-libepoxy-0eb676c99dcd7ee21f55fd8f12bfc9420749c8fd3203052cc43ee423d7c36b02.zip",
@@ -2274,7 +2274,7 @@
       "binaryPackageSha256": [
         "b34142533d04a900377450afd19f634a520cb2bd22d44ab42bdd6de4c35191f5"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/libffi/LICENSE": "17b64dc60f3b6897a60f971e288b973f655c2edcdf08b25f3c3dd5549857881c",
         "bin/libffi-8.dll": "cc8050cde71033bfd04709ed58721da296dfbfd8986ae1f9a0d8af3aa315c661"
@@ -2285,14 +2285,14 @@
         "mingw-w64-ucrt-x86_64-libffi-3.8.3-1"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "566574bb7daa06062185a2ae653e9a7b753fc9abb741e3a0d82912289071da9d",
       "sourceSha256": "3739a70984138b1c3e87672d43320de2d7363f89f6d857c1fdf51786f7f64e42",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-libffi-566574bb7daa06062185a2ae653e9a7b753fc9abb741e3a0d82912289071da9d.zip",
       "version": "3.8.3-1"
     },
     "libheif": {
-      "compatible": null,
+      "compatible": true,
       "files": {
         "libheif.dll": "6b014a33f6258209355c46d79f8d505a01f9f5c7d87187169eb81529951f5a5c",
         "libkvazaar10.dll": "41f580c25d52e205ff7a4c65bbda70ea194c05ce206ad91c9815f412605a67bf",
@@ -2304,7 +2304,7 @@
         "patches/kvazaar.patch",
         "patches/libheif.patch"
       ],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "f5a129b9a6a4ebc7bb374d4f1d3d4eaf20b617c27108bb87d17236bbe3d76dc4",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-libheif-f5a129b9a6a4ebc7bb374d4f1d3d4eaf20b617c27108bb87d17236bbe3d76dc4.zip",
       "version": "1.23.7+kvazaar2.3.2"
@@ -2313,7 +2313,7 @@
       "binaryPackageSha256": [
         "8a45dc317a285a036bddd79e01505d67b79e44ff49fc3f6e7177a5ea98d098cf"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/libiconv/COPYING": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
         "Notices/libiconv/COPYING.LIB": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95",
@@ -2328,7 +2328,7 @@
         "mingw-w64-ucrt-x86_64-libiconv-1.19.1-1"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "de0377818044ec45efa4d2f470494f90ec76909731d71dfe02e17e7d65ce603a",
       "sourceSha256": "ed46bb1b524ad9bd9d843091bf7b18ab23e5cd21fef6de743c8c943bdc11dabe",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-libiconv-de0377818044ec45efa4d2f470494f90ec76909731d71dfe02e17e7d65ce603a.zip",
@@ -2338,7 +2338,7 @@
       "binaryPackageSha256": [
         "64d0be239a20c841919f5f3d085c77cb9c631e4ecbfcfb14ba7ca668b5026ebc"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "bin/libidn2-0.dll": "1103631c9f063083407d05d6baeacd564c774f6803ba54421ee53dfb3e25c1b9"
       },
@@ -2348,7 +2348,7 @@
         "mingw-w64-ucrt-x86_64-libidn2-2.3.8-5"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "246348454103cfa7aa89c4aaa04ba76074f2db9fbd5cc127d1612f22e69e2530",
       "sourceSha256": "0d8c964fc0a203bd982070c736e0fad9ca53db409c95e215b907f8a384d2e3ec",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-libidn2-246348454103cfa7aa89c4aaa04ba76074f2db9fbd5cc127d1612f22e69e2530.zip",
@@ -2358,7 +2358,7 @@
       "binaryPackageSha256": [
         "7ec9478b61c9b5b67580043458199c4979df61d428ca24f9a201d0a87d5fa190"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/libinih/LICENSE": "9ae3b39e83e9158e44b67733baa3bb2d84e80efdcfb14a5820210a42c7abdf7f",
         "bin/libINIReader-0.dll": "82ac5af5c42f6eba04d2260ae70a6ef57f25f898d7c77d6341dd344c96e2d61f",
@@ -2370,7 +2370,7 @@
         "mingw-w64-ucrt-x86_64-libinih-63-1"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "768f160848194cbd46b33522b5bbd1de4a77797525d4c37376a92f0ebfc19d0e",
       "sourceSha256": "7bbf7cdc2738925fe2c7b27d7aae72a02c0e156dfb5f62bd2278da6555a6f9a4",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-libinih-768f160848194cbd46b33522b5bbd1de4a77797525d4c37376a92f0ebfc19d0e.zip",
@@ -2380,7 +2380,7 @@
       "binaryPackageSha256": [
         "8eed77c1e0d6de7f8822687f7b1dfa32cda09394806ef67b23399e63de1a92a6"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/libjpeg-turbo/LICENSE.md": "ba6bceebcba0fdd35488477c2cca8c4632ce82c74dbfbc87d886ce6fc4433579",
         "Notices/libjpeg-turbo/README.ijg": "75815e3bf6484201a3c3d17a1bbf10f2e8e3237f84df10a2357ea896db2a81d6",
@@ -2395,7 +2395,7 @@
         "mingw-w64-ucrt-x86_64-libjpeg-turbo-3.2.1-1"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "c7923f01a5793370c04b466b61b55f2ef6af24f8d426ec1669506af799c8efa2",
       "sourceSha256": "51227c796b31c2095028f60fde373241bab9c5f8498393f93af1af6d132a5b16",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-libjpeg-turbo-c7923f01a5793370c04b466b61b55f2ef6af24f8d426ec1669506af799c8efa2.zip",
@@ -2405,7 +2405,7 @@
       "binaryPackageSha256": [
         "85c7c2d81b153a3219072cca8a9fd331a0829a8ecc15b891df995460d4e4ffee"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/libjxl/LICENSE": "8405932022a556380c2d8c272eff154a923feb197233f348ce5f7334fb0a5ede",
         "bin/libjxl.dll": "660b185250366602e4fec1cdff06255f531024828ee9f803d54f5fac9398ff47",
@@ -2419,7 +2419,7 @@
         "mingw-w64-ucrt-x86_64-libjxl-0.13.0-1"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "0ee0317cd2a1862c7c940541acd631759c1385c7003110572a6b6c6137d9846e",
       "sourceSha256": "5577890f3ca710db4fddad191c1a9673f82fbb57ddd3cabc0056b3a26b912bea",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-libjxl-0ee0317cd2a1862c7c940541acd631759c1385c7003110572a6b6c6137d9846e.zip",
@@ -2429,7 +2429,7 @@
       "binaryPackageSha256": [
         "6cc296f5029220e1a226c4bc50294212b20ab8fcabeb00b5a002667f4a882edc"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/libpng/LICENSE": "bdb0a645ea18c60507d0368379b1ac5474b92255fcc2d115e07486a7672ba526",
         "bin/libpng16-16.dll": "28db7a8c6fcc579ce621729d27f1952324cd3a2b4e24da121611bb586346e732"
@@ -2440,7 +2440,7 @@
         "mingw-w64-ucrt-x86_64-libpng-1.6.59-2"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "09ed2b2bc6d3c059ea356f3b3013791ec45e59e15c64f76ff2f8fb8182f2c721",
       "sourceSha256": "7f7c029d119427fe7b36be8a79228f831062bedadee1f49c9e0919fe6d7a459a",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-libpng-09ed2b2bc6d3c059ea356f3b3013791ec45e59e15c64f76ff2f8fb8182f2c721.zip",
@@ -2450,7 +2450,7 @@
       "binaryPackageSha256": [
         "3e7ff095afb0443626e3b8496d78431429675c6af683c3610268a92600ad5b22"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/libpsl/COPYING": "e7c9f0d8498d28a360a7e8293ea70fd7bd952955b636938322c13d60a03b5a45",
         "bin/libpsl-5.dll": "a0297f1b40ea42cf3601e1132592f170ef55a4c810378b7289b9e51d22ce8de6"
@@ -2461,7 +2461,7 @@
         "mingw-w64-ucrt-x86_64-libpsl-0.23.3-1"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "90469dfe4c7fd15230d7d304fd85b12e247103ef505c3d6f3a96a301c56c02fa",
       "sourceSha256": "be6c1c3e87945fbd2b2cc0df57a00410540fb2cea435968c82b67fa2ccc7b528",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-libpsl-90469dfe4c7fd15230d7d304fd85b12e247103ef505c3d6f3a96a301c56c02fa.zip",
@@ -2471,7 +2471,7 @@
       "binaryPackageSha256": [
         "4c61c19f59e10d2a625bd042074c113f7b4454bf82b7353dee74daecd7035fdb"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/libraw/LICENSE.CDDL": "0e3098d2d54a12434715f6679ea408d57da5e8d613c385c58ecc6fe5d30cc81f",
         "Notices/libraw/LICENSE.LGPL": "eea173a556abac0370461e57e12aab266894ea6be3874c2be05fd87871f75449",
@@ -2483,7 +2483,7 @@
         "mingw-w64-ucrt-x86_64-libraw-0.22.3-1"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "5b6794877b7d15cf82243676c3d5405639b5833a95d57cb9c0a8d4636a0124b8",
       "sourceSha256": "fd8ca4784bc80872997c3b7b0a10db3bcf6b4923af2a5092e273d3bb086a8823",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-libraw-5b6794877b7d15cf82243676c3d5405639b5833a95d57cb9c0a8d4636a0124b8.zip",
@@ -2493,7 +2493,7 @@
       "binaryPackageSha256": [
         "c8c9555e4d8d5b9a98eb95e16215f7f51700b3fa7ace2657462cc3e3ff188765"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/librsvg/COPYING.LIB": "dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551",
         "bin/librsvg-2-2.dll": "417787083873fb6ee8e1bee63b6bbbc240b47f8deae7346fdb8fe3a3ee387f81",
@@ -2505,7 +2505,7 @@
         "mingw-w64-ucrt-x86_64-librsvg-2.63.5-1"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "rust": {
         "includingBuild": 174,
         "lock": "41906ae03c0f6b70d87b0d8438cd48264e2d29da31a310f023face1e0af92006",
@@ -2513,16 +2513,16 @@
         "registry": 359,
         "rustVersion": "1.100.1-1"
       },
-      "sha256": "3a0617473acf89d3ab58d03f5c2b2411581a19291ed3ca2d54d59626d24f0f32",
+      "sha256": "dcd818095a52d66a36bdddfe64d636e190981b35e5cd4227b840817be0fd5007",
       "sourceSha256": "2e2365ac429e8578c50f6414b3d6596d2f8352dd9f5c105229cae73c43b90882",
-      "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-librsvg-3a0617473acf89d3ab58d03f5c2b2411581a19291ed3ca2d54d59626d24f0f32.zip",
+      "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-librsvg-dcd818095a52d66a36bdddfe64d636e190981b35e5cd4227b840817be0fd5007.zip",
       "version": "2.63.5-1"
     },
     "libssh2": {
       "binaryPackageSha256": [
         "ee2cff90a12579e42cc3fd1362097f46b32b1f61b19a9137c70d4afe0251f3a9"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/libssh2/COPYING": "f7f9633cf9ff2f1333f3d7ce46973a8716a4d2a2815ad56f30d437d5fea7bafe",
         "bin/libssh2-1.dll": "682fd57a3d16f00f26025d01672d7ec3bfc4b1694c35e90b7b1ffc321c0fa5aa"
@@ -2533,7 +2533,7 @@
         "mingw-w64-ucrt-x86_64-libssh2-1.11.1-4"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "b0d65a8bc32b43e9d6a19df68f6f88a3eb53ba04713c061e66fc77f564c842d4",
       "sourceSha256": "454e838ede47a28229f32ec41f0a95ad39c328b4a1ca4ddd9af418a2200652c7",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-libssh2-b0d65a8bc32b43e9d6a19df68f6f88a3eb53ba04713c061e66fc77f564c842d4.zip",
@@ -2543,7 +2543,7 @@
       "binaryPackageSha256": [
         "62f564b1395d4862db1599b77f6588c32de5c80936845751cf369b31eee1560b"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/libsystre/LICENSE": "3200024286eb0a33c22da3a31c470df07c7b8cfbead2b9528195d67d107264ec",
         "bin/libsystre-0.dll": "f933efd15c898dd2040e21f15801e3c7dc186f5b2cee353c9747afc9e5b54000"
@@ -2554,7 +2554,7 @@
         "mingw-w64-ucrt-x86_64-libsystre-1.0.2-3"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "39805fe301e780ba09f9b21be8a958dd6600fb3e0cfa2ffa45054ec999966d84",
       "sourceSha256": "8c70a595f20ba799c226e298cbcb1ca347b1ab1537ce56dca4509e79caa8d90c",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-libsystre-39805fe301e780ba09f9b21be8a958dd6600fb3e0cfa2ffa45054ec999966d84.zip",
@@ -2564,7 +2564,7 @@
       "binaryPackageSha256": [
         "3aebc3458de49f6c8bc22aabcc9f8eddec643d8d01bd56f683aa1074b0998f6f"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/libtasn1/COPYING": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
         "Notices/libtasn1/COPYING.LESSERv2": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95",
@@ -2576,7 +2576,7 @@
         "mingw-w64-ucrt-x86_64-libtasn1-4.21.0-2"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "6a3a5028e7ed75799a1600907b765689a9dcadf1c88a3d32106e8a33b3736458",
       "sourceSha256": "05f997ad59b7416a575be33e7cd5b1a1d0d46b4cb2872fc1eb4ce5eaf92ec324",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-libtasn1-6a3a5028e7ed75799a1600907b765689a9dcadf1c88a3d32106e8a33b3736458.zip",
@@ -2586,7 +2586,7 @@
       "binaryPackageSha256": [
         "c90ebbca3e7b4c34f4b3ffa501ba8d00cdaf6340cff7db3c46d79d5e01ef207c"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/libthai/COPYING": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95",
         "bin/libthai-0.dll": "d8d8b87e9089a811e088f6a01da57c19ed54d2b6613bb85697f1958473f63666",
@@ -2598,7 +2598,7 @@
         "mingw-w64-ucrt-x86_64-libthai-0.1.30-1"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "5a369683f7015b9558c6b657cc686144cd4136d3e27c7115f578409a2ba608ae",
       "sourceSha256": "e4f8d840fca132eb47aed311fc2c36dc59604b9ecd0aa310161b9d1e2cee4d03",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-libthai-5a369683f7015b9558c6b657cc686144cd4136d3e27c7115f578409a2ba608ae.zip",
@@ -2608,7 +2608,7 @@
       "binaryPackageSha256": [
         "258e08a91e6b1703d41730ffe6080c2a40968fe90896b45716c1b41042775076"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/libtiff/LICENSE.md": "0e27c2382d7b8147972bbb746e04059a1152c8d0fda9d03ef1399d1a433c4ade",
         "bin/libtiff-6.dll": "d047260c3d456f84a2f9cd801d3b57bee0357cade32724caf16006c64c5fe8ff",
@@ -2620,7 +2620,7 @@
         "mingw-w64-ucrt-x86_64-libtiff-4.7.2-2"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "9135cbf07af6965162e9613f9c53ca161dbda4f98c66f06c020b8e2290cc74e5",
       "sourceSha256": "a4d55d313764640aaa2ba7b4b377af855877d31fe6fa040d63dc3647cc45622d",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-libtiff-9135cbf07af6965162e9613f9c53ca161dbda4f98c66f06c020b8e2290cc74e5.zip",
@@ -2630,7 +2630,7 @@
       "binaryPackageSha256": [
         "d50f22545c50d7c0cd584474bba83f0c7a2cd8aab1aed1ad6c1f9c6452f3c4fc"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/libtre/LICENSE": "6a50ab50d856b30c965cf2dd899e577ec108c938242fd3a2e7a7a25eed996200",
         "bin/libtre-5.dll": "1014afb8649e6eba839748cc0ad5dc542249df831ee483f7a93e465e223f7bae"
@@ -2641,7 +2641,7 @@
         "mingw-w64-ucrt-x86_64-libtre-0.9.0-2"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "89df8920161646ec92602d9794079095826c2b670c7fbf06b54d79d216c3fa1e",
       "sourceSha256": "57ee4f3b992e4ebe9b43fc8b5a0a66000ee40defc1089b727799330778344301",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-libtre-89df8920161646ec92602d9794079095826c2b670c7fbf06b54d79d216c3fa1e.zip",
@@ -2651,7 +2651,7 @@
       "binaryPackageSha256": [
         "4e95c884bba699a77973645ea39a106708c68011e40d793088a72e58ebbc25f5"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/libunistring/LICENSE": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
         "Notices/libunistring/LICENSE.LIB": "a853c2ffec17057872340eee242ae4d96cbf2b520ae27d903e1b2fef1a5f9d1c",
@@ -2663,7 +2663,7 @@
         "mingw-w64-ucrt-x86_64-libunistring-1.5-1"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "9d44c26d2f1a7b1d6534c661e1f49850d7e35a4428e6205dd6c178a90d1aec65",
       "sourceSha256": "fb3b29814966cc85ae2e44a4e66f59336d38fa597f3262de960d20e3984756ea",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-libunistring-9d44c26d2f1a7b1d6534c661e1f49850d7e35a4428e6205dd6c178a90d1aec65.zip",
@@ -2673,7 +2673,7 @@
       "binaryPackageSha256": [
         "34ff8396c403d484c8777ad49ad0fc06dfb94fadf6f14bcf84d50c45bc6fd17e"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/libwebp/COPYING": "5aec868f669e384a22372a4e8a1a6cd7d44c64cd451f960ca69cc170d1e13acf",
         "bin/libsharpyuv-0.dll": "d29380c7056383f3e7a80bf9e150f0b8c425c1cf2568d1336e88979ddc2307af",
@@ -2687,7 +2687,7 @@
         "mingw-w64-ucrt-x86_64-libwebp-1.6.0-1"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "0bb0c40b0b1a59857a4a3eac7afbf8b005e51251d799f5ef8bc7cffea7ebb34b",
       "sourceSha256": "c8c63f98e018a7595d22e8a3e65b7caf83345fed666866a6e67d153b16f48141",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-libwebp-0bb0c40b0b1a59857a4a3eac7afbf8b005e51251d799f5ef8bc7cffea7ebb34b.zip",
@@ -2697,7 +2697,7 @@
       "binaryPackageSha256": [
         "e774c85139c004ce9b4085474d6b3450526c718d2e8c555a87e47adc11f376b1"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/libxml2/COPYING": "5d4873884a890122a4b9b20ad56ac6f7da1d796a5bfcf04a427970ac96217626",
         "bin/libxml2-16.dll": "2c971559c9bedb5459b35043de25886c9b36fc07536b6d84dfb84d938c46d5a4"
@@ -2708,7 +2708,7 @@
         "mingw-w64-ucrt-x86_64-libxml2-2.15.4-3"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "4773f17ccebd7ae76fd70e25d1cea49a519daadb2d3fffd41e681301ea984019",
       "sourceSha256": "a92f2956c25bf7250bb0271dad267fdc142d7c46b932664497c381f68136bba2",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-libxml2-4773f17ccebd7ae76fd70e25d1cea49a519daadb2d3fffd41e681301ea984019.zip",
@@ -2718,7 +2718,7 @@
       "binaryPackageSha256": [
         "3016e0f97bf38313bb336447739f636c8622fc0ca2236fe48e3f6cd662ef56cb"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/libyuv/LICENSE": "2b2cc1180c7e6988328ad2033b04b80117419db9c4c584918bbb3cfec7e9364f",
         "bin/libyuv.dll": "ecba917cb08e6208bb9c28156f0f5106d5cb2aa91801c5bd868c242c41625ebd"
@@ -2729,7 +2729,7 @@
         "mingw-w64-ucrt-x86_64-libyuv-1924.r2921.644251f25-2"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "99d8b94467dca5a0fa2332949773a110d0fcb8c9379578cf74a7adf677de5d74",
       "sourceSha256": "8a257b0b4e1065361de218c098f7df962245d8a5877576dcd0cddf8705f9ec68",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-libyuv-99d8b94467dca5a0fa2332949773a110d0fcb8c9379578cf74a7adf677de5d74.zip",
@@ -2739,7 +2739,7 @@
       "binaryPackageSha256": [
         "0ecc9880b20cf7a1d82bf079a1b4272d9093abfa1a40a299cef4dd9bcf364d4e"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/lz4/LICENSE": "4bc9c403f6b679cc076dee210e0e21c27b4e8f6d3fb43d85364c76657bfaaac5",
         "bin/liblz4.dll": "442ffdf3924a0b0cd1f61531879d6ae22d13aa117db3fb836c8a3f585b48e553"
@@ -2750,7 +2750,7 @@
         "mingw-w64-ucrt-x86_64-lz4-1.11.1-3"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "f1f7e0e9304b18a823f52baf8e9d13ad5333d2d2a5a8cc5825a93c3683dc3403",
       "sourceSha256": "e2cf26dbb3163198e0dc24966fc8ab1b7265ed052256675931a9f961da17d512",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-lz4-f1f7e0e9304b18a823f52baf8e9d13ad5333d2d2a5a8cc5825a93c3683dc3403.zip",
@@ -2760,7 +2760,7 @@
       "binaryPackageSha256": [
         "717c8065996bea51543518a0d3ab46837bf9a990c41886348bd2fa9484ea23f3"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/lzo2/LICENSE": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643",
         "bin/liblzo2-2.dll": "9262476001bb015edb6eacaabfd84592ac5b1080a83acbb4c8e626445b37d136"
@@ -2771,19 +2771,19 @@
         "mingw-w64-ucrt-x86_64-lzo2-2.10-3"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "7901351dd1a735033ed3d5046746ddce7e782a5048af826404d2b94fe259b892",
       "sourceSha256": "b26fd2e44589ca9af78921d429404f7d0e7738a1b67ad18e11cd1025bc466176",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-lzo2-7901351dd1a735033ed3d5046746ddce7e782a5048af826404d2b94fe259b892.zip",
       "version": "2.10-3"
     },
     "mingw-crt": {
-      "compatible": null,
+      "compatible": true,
       "files": {},
       "license": "MinGW-w64 runtime terms",
       "origin": "https://repo.msys2.org/mingw/sources/mingw-w64-crt-14.0.0.r777.g38da246f8-2.src.tar.zst",
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "ff2ae018a04ef8356a880fe4c608220423cc95c90e73b38d6cf7836e53244987",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-mingw-crt-ff2ae018a04ef8356a880fe4c608220423cc95c90e73b38d6cf7836e53244987.zip",
       "version": "14.0.0.r777.g38da246f8-2"
@@ -2792,7 +2792,7 @@
       "binaryPackageSha256": [
         "47b49f1723ef2c75ff3042b6e463910c47cdffa3342e175b6409fb9d630e64ed"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "bin/libhogweed-7.dll": "b48e33181b78d715ba310581f4c72376c959854638bf635e1703e5fc1b783498",
         "bin/libnettle-9.dll": "9b9f8bffca94d3cca7d1afb77d9deb0fa34427eaa05f1832037f46bc9e3dc134"
@@ -2803,7 +2803,7 @@
         "mingw-w64-ucrt-x86_64-nettle-4.0-1"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "55312fb3d64a54848aa69f36c1e8f355ab429a08df257388d28aa51766bc8e9e",
       "sourceSha256": "453187e86139bce3c5b94542cc709ead7f523f0fc33ce4cc2b8fe9d5a9719cdd",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-nettle-55312fb3d64a54848aa69f36c1e8f355ab429a08df257388d28aa51766bc8e9e.zip",
@@ -2813,7 +2813,7 @@
       "binaryPackageSha256": [
         "ce394855ca96785b75ec9b8bf03de29cded23770228131c1dc459f96a2ff087e"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/nghttp2/COPYING": "6b94f3abc1aabd0c72a7c7d92a77f79dda7c8a0cb3df839a97890b4116a2de2a",
         "bin/libnghttp2-14.dll": "5e5460b1f9dd489566a747f7fb72bcc7862608213e1cc401e02a9ee0f1866da1"
@@ -2824,7 +2824,7 @@
         "mingw-w64-ucrt-x86_64-nghttp2-1.71.0-1"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "4375db3616d719a9db424949bd789bd14120c429a356fc6fc9b68def267f8a20",
       "sourceSha256": "6a68db57bd52eb46c5710af2edf25fef301a8a5a8ce808347cc9d916012ed47f",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-nghttp2-4375db3616d719a9db424949bd789bd14120c429a356fc6fc9b68def267f8a20.zip",
@@ -2834,7 +2834,7 @@
       "binaryPackageSha256": [
         "d2917a08bea179c0de58023d57fe8572f905b90f5d2f8d8798789bedfbbe5634"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/nghttp3/COPYING": "58cc3fc8c6d6cb2485ab35eb5918e849b5bf1e56522974e106d7a39a88d61dcd",
         "bin/libnghttp3-9.dll": "30ed479b0ae35b56bd79c816e2b9010f2d0a9f84c96b0a210d44e188e9222f1e"
@@ -2845,7 +2845,7 @@
         "mingw-w64-ucrt-x86_64-nghttp3-1.19.0-1"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "ffa3d82fa693b20977311c41246ae38968f46f107a06b47258162d09b802847d",
       "sourceSha256": "3520379c8c2a8c9a9414cfb6f857b50c0d5e0c8917745b5554f04db52da5ab93",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-nghttp3-ffa3d82fa693b20977311c41246ae38968f46f107a06b47258162d09b802847d.zip",
@@ -2855,7 +2855,7 @@
       "binaryPackageSha256": [
         "76e9803547b986f386d61b4dd2d6efd25ab51801a23e159b1f80d41f4157f9fc"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/ngtcp2/COPYING": "542dd526d2ea23565f0571cc68df6f05ed11248a90ff0f32de19d8ba589db513",
         "bin/libngtcp2-16.dll": "099bdd982e4c6ec0fc04dd00ebaa9fb8bc090cc5521175cceb7c66ea5b5b4aea",
@@ -2867,14 +2867,14 @@
         "mingw-w64-ucrt-x86_64-ngtcp2-1.26.0-3"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "9da42c3b8ef9e82620399cd19b8d8033701bd025c78e3e2b0d396e1ad184bf29",
       "sourceSha256": "9153878c349e12826645f8500cd43c3c63a61e01d8696e5c5bf61691f3987dbd",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-ngtcp2-9da42c3b8ef9e82620399cd19b8d8033701bd025c78e3e2b0d396e1ad184bf29.zip",
       "version": "1.26.0-3"
     },
     "onnxruntime": {
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/ONNXRuntime/LICENSE": "c250d6278f0b47a6439fb7592b08b58a55eb9f535aa49a1db63211c3f982b674",
         "Notices/ONNXRuntime/ThirdPartyNotices.txt": "fb0af774b4d7cffc5b9d046f2aaeade2f37df2f80abf8033c95dfffcc77a8866",
@@ -2886,7 +2886,7 @@
       "nugetSha512": "6633b2bf8f79be17d55e84c9a76bad4729fc8abd53148bc28f407d24ff106460574b4a05c7e958ed9099a927675528505fa12dc588b64f754eb585dc9814d5e0",
       "origin": "https://github.com/microsoft/onnxruntime/tree/2d924974ef147392ced8409d36bd6d2e7fcc8a74",
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "e9f3653c5eb233705485b02daca03f354beb4d3e16252de79e45ae46e308704a",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-onnxruntime-e9f3653c5eb233705485b02daca03f354beb4d3e16252de79e45ae46e308704a.zip",
       "version": "1.24.4"
@@ -2895,7 +2895,7 @@
       "binaryPackageSha256": [
         "7bea57f12fbaa8520fd5d6b88e5166969c34076bbbeac621d8ef5e18889848b3"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/openexr/LICENSE.md": "84853c91d4c2e0310741d4773469d98bb93e61029608e0ba0882a3fffdf330bd",
         "bin/libIex-3_5.dll": "efd60e1a56ea257176d9af24cea9a2321cb083313b121aba492e25bbafad8e7d",
@@ -2909,7 +2909,7 @@
         "mingw-w64-ucrt-x86_64-openexr-3.5.5-1"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "4e8169bd0502c76f38242b06c271436604b51b3703400b2711ba87d7df280a02",
       "sourceSha256": "745c7b9ae18458d06dd416a6de018cafca2959299d2944acae0a48f1e49a5648",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-openexr-4e8169bd0502c76f38242b06c271436604b51b3703400b2711ba87d7df280a02.zip",
@@ -2919,7 +2919,7 @@
       "binaryPackageSha256": [
         "e73f2c6dc5afdb69d98da8ca89d494f606e5f5b01768071132dab8f02950cfae"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/openh264/LICENSE": "dd5c1c9668512530fa5a96e4c29ac4033d70a7eeb0eed7a42fddb6dd794ebdbb",
         "bin/libopenh264-8.dll": "f0b0390827ca093d8dba38910f196b1bf1bc5b16abba0931de86dd040f233da3"
@@ -2930,7 +2930,7 @@
         "mingw-w64-ucrt-x86_64-openh264-2.7.0-1"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "cd9543e548adf1c2c9d027b0e14fe16fbbb4eba767e8f43d9b776c1692dfa6e0",
       "sourceSha256": "874f3c359670dfef47bc6ca6f34ee164843d9b5ea92a49f94c9d1303d4e7a91f",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-openh264-cd9543e548adf1c2c9d027b0e14fe16fbbb4eba767e8f43d9b776c1692dfa6e0.zip",
@@ -2940,7 +2940,7 @@
       "binaryPackageSha256": [
         "2a4c148052b6f8e47abe5e98b29fd8942e2e3c17722ff00f172b1630897a10b9"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/openjpeg/LICENSE": "a6af136f3e15038a666b61f376612a07d9a4e48cb7c01adbf3e33b3f14ab49b6",
         "bin/libopenjp2-7.dll": "94f9507828d391cf96d700d34918114f1c1e03f91dd1243a19275e0435690925"
@@ -2951,7 +2951,7 @@
         "mingw-w64-ucrt-x86_64-openjpeg2-2.5.4-2"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "e8cf0275a0472d08d47bb6578521a1c6a6713522d09f557dc9ffdb687e30cfee",
       "sourceSha256": "88be024421b79a557ea9cc94932806f5daddcae5d917895d81ac974df7f38b24",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-openjpeg2-e8cf0275a0472d08d47bb6578521a1c6a6713522d09f557dc9ffdb687e30cfee.zip",
@@ -2961,7 +2961,7 @@
       "binaryPackageSha256": [
         "e060960d5d8b15276b42589726bcb1c9db36d566956d9645dfbe67380ad0386a"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/openjph/LICENSE": "5ddf5177863dfc9ab65fa129d587db651241f00e21ed2427b218bea997591f98",
         "bin/libopenjph-0.33.dll": "9c4252062536979640a512b1109c419d14b466735a926cc77077f84bbc3dfd74"
@@ -2972,7 +2972,7 @@
         "mingw-w64-ucrt-x86_64-openjph-0.33.0-1"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "72bad3b44b2989d9171d66140057eab3543f40f663f76987e7c486f42e3f5050",
       "sourceSha256": "73ba46fc713e4dd1e092494d76a0ee1bc473002d84c947d207909f93595b244d",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-openjph-72bad3b44b2989d9171d66140057eab3543f40f663f76987e7c486f42e3f5050.zip",
@@ -2982,7 +2982,7 @@
       "binaryPackageSha256": [
         "13573870b96706a91d1670f641aaf9828d471105a272f14ef01eba9c9d66dfaf"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/openssl/LICENSE": "7d5450cb2d142651b8afa315b5f238efc805dad827d91ba367d8516bc9d49e7a",
         "bin/libcrypto-4-x64.dll": "d34e6d1ae6fc1d6fd6e156de6458f3497edf90d44eed3f27b5a381d9714b2605",
@@ -2994,7 +2994,7 @@
         "mingw-w64-ucrt-x86_64-openssl-4.1.1-2"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "2b8f84aa0059f17564be63b21946050245e493ec35aa1683bc51eb52289a3e5b",
       "sourceSha256": "999822025ce2175d2bc2f1b8bfbfe443a41c74f39c68652c60cf106f1a3ec82a",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-openssl-2b8f84aa0059f17564be63b21946050245e493ec35aa1683bc51eb52289a3e5b.zip",
@@ -3004,7 +3004,7 @@
       "binaryPackageSha256": [
         "837ec9421987bc663bcac1bdc6bb4d3250e1449bc5cc406cdb769d2a89d6df6f"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "bin/libp11-kit-0.dll": "55b2acce88372d68d00e95bde8c6155ec7aac55b4e4a401de38100902666f5c6"
       },
@@ -3014,7 +3014,7 @@
         "mingw-w64-ucrt-x86_64-p11-kit-0.26.6-1"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "f59d9b2df6c74563d60acb94a3509a00b766d22b9ae41601e2ab377565676f80",
       "sourceSha256": "88422fd04de790924798e82133e56dc6731b29d785f4e694b7a086d50f7c6ae2",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-p11-kit-f59d9b2df6c74563d60acb94a3509a00b766d22b9ae41601e2ab377565676f80.zip",
@@ -3024,7 +3024,7 @@
       "binaryPackageSha256": [
         "28358ded1df195f4c9838f4be0de12a5762299709a97c5850b160399899316ed"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/pango/COPYING": "d245807f90032872d1438d741ed21e2490e1175dc8aa3afa5ddb6c8e529b58e5",
         "bin/libpango-1.0-0.dll": "4923540155c3dd85b32f8f635a2f30d02474e6f73ab6b761ae5ee5f8cc741ea5",
@@ -3038,7 +3038,7 @@
         "mingw-w64-ucrt-x86_64-pango-1.59.0-1"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "fbde34342150d9990b5af146fa33319e68c0d441a3ad2f4f65cc057fdb944b3c",
       "sourceSha256": "99421bcb6c201325352833da83685fb94ffcab52073646ba9fcdb060ef808e31",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-pango-fbde34342150d9990b5af146fa33319e68c0d441a3ad2f4f65cc057fdb944b3c.zip",
@@ -3048,7 +3048,7 @@
       "binaryPackageSha256": [
         "27d024ddb232d43f899f7f0e858a27606d4948b97b206d9cd1046b0bffc3e9c2"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/pcre2/LICENSE.md": "197d8a73ffee0d6b09adba2f9c677b5f5aede24edf89258a68e48248d010d811",
         "bin/libpcre2-8-0.dll": "941418215175856c45d835207d5b87615a0b6ba1c356b521b4a25eb7b92c67a4"
@@ -3059,7 +3059,7 @@
         "mingw-w64-ucrt-x86_64-pcre2-10.50-2"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "ade6384e9afff17d744eea0003debb3a9d3458d16532e0cbd241f72b1486eb6a",
       "sourceSha256": "b0f7d8e35e348dae41eca74ac31b98cf68eac55393c594ed1cd812710d57d9cc",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-pcre2-ade6384e9afff17d744eea0003debb3a9d3458d16532e0cbd241f72b1486eb6a.zip",
@@ -3069,7 +3069,7 @@
       "binaryPackageSha256": [
         "4c01b986563d2b5f7ad6fcec2d0ec9915d2f242ddac5eacddc19971964241cc5"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/pixman/COPYING": "fac9270f0987b96ff4533fca3548c633e02083cbba4a0172a3b149b2e4019793",
         "bin/libpixman-1-0.dll": "12e693d94829f013e0bd7c042b30998b20e91ece7b6f4d5f075ddbb58b373c92"
@@ -3080,7 +3080,7 @@
         "mingw-w64-ucrt-x86_64-pixman-0.46.4-3"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "04d79dfefbd1ca35f231aa41ca080c6535b027a8084e4cdecf384035d47aed45",
       "sourceSha256": "2661cb135a6448f6d594e4642a643b2dec6fa0d773ac046aa786987a719160ed",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-pixman-04d79dfefbd1ca35f231aa41ca080c6535b027a8084e4cdecf384035d47aed45.zip",
@@ -3090,7 +3090,7 @@
       "binaryPackageSha256": [
         "9e1c381653385b41d5aa9e682fe9010743fa709b38a9094f8b896f08973e3b28"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "bin/libpotrace-0.dll": "4de5c5681e7e2cf1fec8946d329e0c9c9c9a20fdafc47bc8fc579fda8840f034"
       },
@@ -3100,7 +3100,7 @@
         "mingw-w64-ucrt-x86_64-potrace-1.16-3"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "d11544dd7bed4ec89ff06bbb2c36eb68aefcc729668f0ef274de0a9d6000cb8d",
       "sourceSha256": "d19ab73dc675e4811a878b7e8a8b72dc2fd88e88d2d78fee7f510672e187c4c9",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-potrace-d11544dd7bed4ec89ff06bbb2c36eb68aefcc729668f0ef274de0a9d6000cb8d.zip",
@@ -3110,7 +3110,7 @@
       "binaryPackageSha256": [
         "3b9460d0f25c5858ddcedb8aafdd28b9fddcf3499ca677b3b5329cd00d311660"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/pugixml/LICENSE": "90974fbb120e966b452654eaae3ba6ee55f3647db3b28918a7649733ee99da97",
         "bin/libpugixml.dll": "0e21b769f88b76c1f2382dd3a83eb89221153a40d536ed6abbbc6229e25ee770"
@@ -3121,7 +3121,7 @@
         "mingw-w64-ucrt-x86_64-pugixml-1.16-1"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "40e03881d61da8d9269087953cfb79442430776795b7633bb45eb91ec1d7e635",
       "sourceSha256": "2d99dc025184bbc22d52b144cf5282a9c9b3b9c5f7b4622120b983ee9b387c18",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-pugixml-40e03881d61da8d9269087953cfb79442430776795b7633bb45eb91ec1d7e635.zip",
@@ -3131,7 +3131,7 @@
       "binaryPackageSha256": [
         "00a03a734f96f66405ad79bae2ffb1c5cf2b050ef90a4ffa508ddbfdb64c0fb1"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/rav1e/LICENSE": "2dd0a109751e939dec3f80ddcfbc1ba91553f18c574399e85c159632182a2c0a",
         "Notices/rav1e/PATENTS": "7b14a70c194b19dbd0625e7eac839a63200f67484521ce5e8d8244b127e8907a",
@@ -3143,7 +3143,7 @@
         "mingw-w64-ucrt-x86_64-rav1e-0.8.1-1"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "rust": {
         "includingBuild": 121,
         "lock": "861482385bdef579e207bb371937dd49cb9ff47d9406c40660b760fa672d0589",
@@ -3160,7 +3160,7 @@
       "binaryPackageSha256": [
         "680a43d259d4415856ea6798104d3da511038d34ff52dfafb09119882a4927f0"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/sdl2-compat/LICENSE.txt": "0164aec3168ca9606c1f6066e879b4e8c7f2e46a838391f284348ab0aa1eabf2",
         "bin/SDL2.dll": "7fa24ddb2eb8a5a456456b503e0615618074a5f644baff489590e8a9e48eec38"
@@ -3171,7 +3171,7 @@
         "mingw-w64-ucrt-x86_64-sdl2-compat-2.32.76-1"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "d2a871c80426e4d72133a2654867e623ef4aacb38a1fd2963de4958d4d86bf1e",
       "sourceSha256": "2c68e301a911852b5e4e27f3f2c7105615b5f2e0d976bfd2e19ccf7917e1fd92",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-sdl2-compat-d2a871c80426e4d72133a2654867e623ef4aacb38a1fd2963de4958d4d86bf1e.zip",
@@ -3181,7 +3181,7 @@
       "binaryPackageSha256": [
         "88f52d2cee6fd5aaa91a3389ba974e0fe089005d5f8bd36867997ca59f1cfa81"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/SDL3/LICENSE.txt": "1c040b8271b37e5076359f8fd54240e371114112924d2df81ef87c7d6a1dfdfd",
         "bin/SDL3.dll": "14999b0289da085915de5f3932cee1970d239440a9bf76b665feea75d8772258"
@@ -3192,7 +3192,7 @@
         "mingw-w64-ucrt-x86_64-sdl3-3.4.22-1"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "ac286fb3c6b0c632fd1b3c07689cf0b90bed52f77508d5ab2a15bb933b3698e8",
       "sourceSha256": "90936f2f04e3050402783d3eea81d120dde1370df2784ae0cc0e2f210403c8ba",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-sdl3-ac286fb3c6b0c632fd1b3c07689cf0b90bed52f77508d5ab2a15bb933b3698e8.zip",
@@ -3202,7 +3202,7 @@
       "binaryPackageSha256": [
         "ac1a654ae3960c515bde4d9c474422847436dd13f09710e521bffb39bae27423"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/sqlite/LICENSE": "0b76663a90e034f3d7f2af5bfada4cedec5ebc275361899eccc5c18e6f01ff1f",
         "bin/libsqlite3-0.dll": "8aaa162bf1d308558b92423a268fdd88b6abe3bd8d29ccee2fafcae56fb10087"
@@ -3213,7 +3213,7 @@
         "mingw-w64-ucrt-x86_64-sqlite-3.55.0-1"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "0e88786d04cfa00b543c30eccf71b7d1aedafc703ab502f89b5b3433ba711ed9",
       "sourceSha256": "4a88ccc00ab8c15f9c0324a46077f66b0ed004efc131ed340c617c95ba0720c8",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-sqlite-0e88786d04cfa00b543c30eccf71b7d1aedafc703ab502f89b5b3433ba711ed9.zip",
@@ -3223,7 +3223,7 @@
       "binaryPackageSha256": [
         "ee06ad6b0d5bd4539ed7404fb2adb307e8323e50cb2387d33bb394268945335d"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/svt-av1/LICENSE": "0acc2fcb27472bdc9aaf8b71f37055bbdac4f54671b7d922f241bd7fcd0dd3e6",
         "Notices/svt-av1/PATENTS.md": "20678ab10402659106dc4c147c97b2a6e94b5c0695415e15a8f195ebc3547922",
@@ -3235,7 +3235,7 @@
         "mingw-w64-ucrt-x86_64-svt-av1-4.3.1-1"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "15e9d08401b26df4b47b67c76b12ff9f7b10c17fa317b4b5184b362e392db354",
       "sourceSha256": "c9f4258741fdc80575cc59be9f9b74095d77e9bb9501300dffea1c27db9c4c6d",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-svt-av1-15e9d08401b26df4b47b67c76b12ff9f7b10c17fa317b4b5184b362e392db354.zip",
@@ -3245,7 +3245,7 @@
       "binaryPackageSha256": [
         "04481f1881d2122b8eb3c1cc5f23177a349ff22f8dc8928fc55878115235bb8c"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/webp-pixbuf-loader/LICENSE": "02f75cd39196000e8e7115f753369217167c02e5f213247eb56e726ae61f4fa0",
         "lib/gdk-pixbuf-2.0/2.10.0/loaders/libpixbufloader-webp.dll": "862344d68023a2bf83b1402c1d8011152a8445699d9c99fa002557e484b9d746"
@@ -3256,7 +3256,7 @@
         "mingw-w64-ucrt-x86_64-webp-pixbuf-loader-0.2.7-2"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "9f62f8ff9b16d9779558597f4d94f694c9d22527cecc1944fd42ffd4a3b91a46",
       "sourceSha256": "26ad61d51d20f8ccc4422e5dc7ac4776ac16878e74252b99274eb5d139766120",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-webp-pixbuf-loader-9f62f8ff9b16d9779558597f4d94f694c9d22527cecc1944fd42ffd4a3b91a46.zip",
@@ -3266,7 +3266,7 @@
       "binaryPackageSha256": [
         "b07b34de1669e16cfd6743691914f5a66ad4013500bbf0e4c7a7644046ae7b1c"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/wineditline/LICENSE": "e1a9520a9b3143ad64adb356c5d2fca6bb09a3ad3950cf1f7213946543582440",
         "bin/edit.dll": "4a52a91d0c5c3bad66c3512e23c78229615bc555c9d4ae41c8531b0effa1f953"
@@ -3277,7 +3277,7 @@
         "mingw-w64-ucrt-x86_64-wineditline-2.208-1"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "26b41c58fcbe9eb09b12a4bdab673fad42c0803b50a9200cfdc41baad9b1db96",
       "sourceSha256": "6ca247e876f0206538ce6c9baea59c78a7377f4369f6f734f6a78343b5580773",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-wineditline-26b41c58fcbe9eb09b12a4bdab673fad42c0803b50a9200cfdc41baad9b1db96.zip",
@@ -3287,7 +3287,7 @@
       "binaryPackageSha256": [
         "521ff237e112e56378d0a29457e88dabdccc1d8d1718d26cd813ab22e25ea875"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/libwinpthread/COPYING": "63263614cdd29f2f93cba85e992f041b31f9fc7b4033692f31269489a8a1b177",
         "bin/libwinpthread-1.dll": "8aea76a1541fa76faf73b2c44eeb718dacd988d05c5c6970761a5c4ef94b776c"
@@ -3298,7 +3298,7 @@
         "mingw-w64-ucrt-x86_64-libwinpthread-14.0.0.r777.g38da246f8-2"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "4d9e96002947bd05899ec37dc378639d3692b390b7b72bbbf7d731fb52694348",
       "sourceSha256": "7d9ae822487749732b49471da08490e239f3d690ff23faf6e18fe4faa5913c7a",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-winpthreads-4d9e96002947bd05899ec37dc378639d3692b390b7b72bbbf7d731fb52694348.zip",
@@ -3308,7 +3308,7 @@
       "binaryPackageSha256": [
         "7e4c5483916e2e8419c0804a570ddc1cf1e437f4ec88e245d8c4ebad8e30102d"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/xz/COPYING": "616a3ad264ce29b8f1cb97e53037b139d406899ca8d1f799651e17bfa09830b8",
         "Notices/xz/COPYING.0BSD": "0b01625d853911cd0e2e088dcfb743261034a091bb379246cb25a14cc4c74bf1",
@@ -3323,7 +3323,7 @@
         "mingw-w64-ucrt-x86_64-xz-5.8.5-1"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "d3bdf9be1161d47428d3fc72e28fbd31f19684bf2b6551f917b543370b00ef9c",
       "sourceSha256": "6282f600288c6bcc476881abe892b47f3f8a5b17bec0f78eef4e17978a4935bc",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-xz-d3bdf9be1161d47428d3fc72e28fbd31f19684bf2b6551f917b543370b00ef9c.zip",
@@ -3333,7 +3333,7 @@
       "binaryPackageSha256": [
         "6fdf77245cf360cb487e5494178092fc6108fdc6271f8c058af84cf679be9356"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/zlib/LICENSE": "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2",
         "bin/libz-1.dll": "95cff90b9096e42749ba2b3394aa33d7d8ad49e02f467b8c4e741c6406bb291d",
@@ -3345,7 +3345,7 @@
         "mingw-w64-ucrt-x86_64-zlib-1.4-3"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "b4df94fd80d69ea915044cbd427e899ef7b4a037ea87778eae39881e9fb1dbb4",
       "sourceSha256": "eb1622b2b3d51f1f9e9ad763a681338730a2a2b8c1adafdd4f3a5bd5388dca65",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-zlib-b4df94fd80d69ea915044cbd427e899ef7b4a037ea87778eae39881e9fb1dbb4.zip",
@@ -3355,7 +3355,7 @@
       "binaryPackageSha256": [
         "d3595d9ea9f2f8dc40c497c7386a4a666479833d9b46cc3a4ea8b70cf524e0e5"
       ],
-      "compatible": null,
+      "compatible": true,
       "files": {
         "Notices/zstd/LICENSE": "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8",
         "bin/libzstd.dll": "c9385b280b42360556b7f343be97615f02ab247a13131fbc5010940da1ed5f42"
@@ -3366,7 +3366,7 @@
         "mingw-w64-ucrt-x86_64-zstd-1.6.0-1"
       ],
       "patches": [],
-      "review": "",
+      "review": "Independent Windows technical redistribution review passed (delta-vex, see Credits.md)",
       "sha256": "2f655742feeb5ab2cce4e03a11a0ad9b3ba3011ab034d203771d070f16885a24",
       "sourceSha256": "cbb7c46ed61864321b58e272f7330d8c9926d19697d79398d24c91c05e8d459d",
       "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-zstd-2f655742feeb5ab2cce4e03a11a0ad9b3ba3011ab034d203771d070f16885a24.zip",

@@ -75,6 +75,31 @@ def source(out, revision):
                     archive.addfile(info)
 
 
+def handoff(folder, v, revision, lock):
+    if not re.fullmatch("[a-f0-9]{40}", revision):
+        raise ValueError("invalid revision")
+    base = f"Develop-{v}-windows-x64"
+    names = {base + suffix for suffix in (".zip", "-setup.exe", "-inventory.json", "-source.tar.gz")}
+    if {path.name for path in folder.iterdir()} != names:
+        raise ValueError("expected exactly four Windows assets")
+    hashes = {}
+    for name in sorted(names):
+        path = folder / name
+        if path.is_symlink() or not path.is_file() or not 0 < path.stat().st_size < 2**31:
+            raise ValueError("invalid Windows asset")
+        hashes[name] = sha(path)
+    report = json.loads((folder / (base + "-inventory.json")).read_bytes())
+    if (report.pop("revision") != revision or not report.pop("files")
+            or report != lock or lock.get("approved") is not True):
+        raise ValueError("wrong or unapproved Windows inventory")
+    print(f"Build v{v} at `{revision}` on the approved Apple Silicon Mac through T3.")
+    print("Keep the DMG, inventory and source archive for independent review with these Windows files.")
+    print("\n```")
+    for name, digest in hashes.items():
+        print(f"{digest}  {name}")
+    print("```")
+
+
 def manifest(folder, v):
     assets = {}
     names = {f"Develop-{v}-windows-x64-setup.exe"}
@@ -112,6 +137,9 @@ if __name__ == "__main__":
         raise ValueError("build key differs from pinned public key")
     if command == "version":
         print(v)
+    elif command == "handoff":
+        handoff(Path(args[0]), v, os.environ["GITHUB_SHA"],
+                json.loads(Path(__file__).with_name("windows-x64.json").read_bytes()))
     elif command == "newer":
         for tag in Path(args[0]).read_text().splitlines():
             if re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):

@@ -15,6 +15,18 @@ uses [OpenSSL](https://github.com/openssl/openssl) for Ed25519 verification.
 
 ## Windows x64
 
+The [Windows lock](../../tools/release/windows-x64.json) records independent
+technical redistribution clearance for 97 evidence packs. The reviewed
+delta-vex checksum manifest has SHA-256
+`7ea2f8ae977f0ba524f7705413aaf0e2ec5703f8c8f1eb9e7b4fcddc2b534027`.
+This covers the recorded inputs only. Verify each final package separately.
+
+The librsvg Rust runtime source bundle includes vex-sdk 0.27.1,
+Copyright (c) 2025 vexide. Its [MIT license](https://github.com/vexide/vex-sdk/blob/6c0b83d35b6fc31a7607efe456e387df45476314/LICENSE.md)
+is included with the notices. The crate records a dirty source tree,
+so use the archived crate for reconstruction. Retain both the two-clause
+and three-clause BSD notices for libarchive.
+
 Use the [UCRT64 build](../../tools/release/windows.sh), [portable package
 builder](../../packaging/windows/develop_portable.py) and [inventory tool](../../tools/release/windows_evidence.py).
 Match installed files and .BUILDINFO recipe hashes to the [MSYS2 source
