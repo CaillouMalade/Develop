@@ -3,6 +3,7 @@
 set -euo pipefail
 test "$MSYSTEM" = UCRT64
 source tools/release/prepare.sh windows-x64
+python3 -B tools/release/windows_inputs.py "$work"
 b="$work/build"
 maps="-ffile-prefix-map=$(cygpath -m "$PWD")=. -ffile-prefix-map=$(cygpath -w "$PWD")=."
 maps+=" -ffile-prefix-map=$work=. -ffile-prefix-map=$(cygpath -w "$work")=."

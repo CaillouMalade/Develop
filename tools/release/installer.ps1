@@ -5,7 +5,7 @@ $app = Join-Path $work 'verified/Final/Develop'
 $dest = Join-Path $work 'assets'
 $install = Join-Path $work 'Installed app/Develop'
 $version = $env:RELEASE_TAG.Substring(1)
-$compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
+$compiler = Join-Path $work 'compiler/ISCC.exe'
 $lock = Get-Content -Raw -LiteralPath "$work/evidence/lock.json" | ConvertFrom-Json
 if ((Get-FileHash -LiteralPath $compiler).Hash -ne $lock.components.'inno-setup'.compilerSha256) {
     throw 'unreviewed Inno Setup compiler'

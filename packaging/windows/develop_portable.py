@@ -3,6 +3,7 @@
 
 import argparse
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -30,6 +31,24 @@ REQUIRED = (
     "lib/darktable/views/libdarkroom.dll", "lib/darktable/views/liblighttable.dll",
     "lib/darktable/plugins/imageio/storage/libdisk.dll", "AUTHORS", "LICENSE", "REVISION",
 )
+
+
+def release_gtk(data, record):
+    # The pinned unsigned GTK build embeds personal SVG export paths.
+    if hashlib.sha256(data).hexdigest() != record["originalSha256"]:
+        raise ValueError("unexpected GTK input")
+    pe = struct.unpack_from("<I", data, 60)[0]
+    if struct.unpack_from("<II", data, pe + 24 + 112 + 32) != (0, 0):
+        raise ValueError("refusing to change a signed GTK library")
+
+    def replace(match):
+        return b'inkscape:export-filename="' + b"preview.svg".ljust(len(match[1])) + b'"'
+
+    clean, count = re.subn(rb'inkscape:export-filename="(/home/[^"\0]+)"', replace, data)
+    if (count != 6 or len(clean) != len(data) or b"/home/" in clean
+            or hashlib.sha256(clean).hexdigest() != record["files"]["bin/libgtk-3-0.dll"]):
+        raise ValueError("unexpected GTK resource metadata")
+    return clean
 
 
 def imports_of(files, prefix):
@@ -140,6 +159,9 @@ def package(install, prefix, onnx, out, revision):
                 raise ValueError(f"unexpected build input {name}")
             included.add("ucrt64/" + name.casefold())
             data = path.read_bytes()
+            if evidence and name == "bin/libgtk-3-0.dll":
+                lock = json.loads((Path(evidence) / "lock.json").read_bytes())
+                data = release_gtk(data, lock["components"]["gtk3"])
             if path.name == "loaders.cache":
                 data = re.sub(rb"(?m)^# LoaderDir = [^\n]+\n", b"", data)
                 if re.search(rb'(?m)^"[A-Za-z]:', data):
