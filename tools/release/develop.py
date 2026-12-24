@@ -107,6 +107,9 @@ if __name__ == "__main__":
     command, *args = sys.argv[1:]
     key = os.environ["DEVELOP_UPDATE_PUBLIC_KEY_HEX"]
     v = version(os.environ["RELEASE_TAG"], key)
+    if os.getenv("GITHUB_ACTIONS") == "true" and key != Path(__file__).with_name(
+            "update-public-key.hex").read_text().strip():
+        raise ValueError("build key differs from pinned public key")
     if command == "version":
         print(v)
     elif command == "newer":

@@ -11,7 +11,7 @@ work="$RUNNER_TEMP/release-build"
 if [[ "$1" == windows-x64 ]]; then
   work=$(cygpath -m "$work")
 fi
-mkdir "$work" "$work/assets"
+mkdir -p "$work" "$work/assets"
 export DEVELOP_BASE="$work/assets/Develop-$DEVELOP_UPDATE_VERSION-$1"
 export DEVELOP_EVIDENCE="$work/evidence"
 python3 -B tools/release/develop.py prepare "$work/Develop.tar.gz"

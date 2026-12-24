@@ -20,5 +20,5 @@ cmake --install "$b" --component DTApplication
 python3 -B packaging/windows/develop_portable.py "$b/portable" /ucrt64 \
   "$b/_deps/microsoft.ml.onnxruntime.directml.1.24.4.nupkg" "$work/verified" "$GITHUB_SHA"
 python3 -B tools/release/compliance.py roundtrip \
-  "$work/verified/Final/Develop/bin/darktable-cli.exe" "$work/verified/Synthetic test"
+  "$work/verified/Final/Develop/bin/darktable-cli.exe" "$work/verified/Synthetic test" windows-x64
 python3 -B src/tests/develop_update.py "$work/verified/Final/Develop/bin/develop-update.exe" "$DEVELOP_BASE.zip"

@@ -58,7 +58,7 @@ def check_source(path):
 
 
 def check_name(name):
-    if not re.fullmatch(r"[a-zA-Z0-9_+.-]+", name) or name in (".", "..") or "x265" in name.lower():
+    if not re.fullmatch(r"[a-zA-Z0-9_+.-]+", name) or name in (".", "..") or re.search("x26[45]", name, re.I):
         raise ValueError(f"invalid or forbidden component {name}")
 
 
@@ -94,10 +94,12 @@ def evidence(root, lock):
                 if path.startswith("runtime/"):
                     leaf = path[8:]
                     check_name(leaf)
-                    if name != "libheif" or not re.fullmatch(r"libheif[-.0-9]*\.(dll|dylib)", leaf):
+                    if name != "libheif" or not re.fullmatch(r"(?:libheif[-.0-9]*\.(?:dll|dylib)|libkvazaar(?:10|12)\.dll)", leaf):
                         raise ValueError(f"unexpected codec {leaf}")
                     if record["files"].get(leaf) != hashlib.sha256(bundle.read(item)).hexdigest():
                         raise ValueError("codec does not match inventory")
+            if name == "libheif" and not any(n.startswith("runtime/libheif") for n in names):
+                raise ValueError("missing libheif runtime")
             if name == "libheif" and {n[8:] for n in names if n.startswith("runtime/")} != set(record["files"]):
                 raise ValueError("incomplete codec pack")
 
@@ -138,7 +140,7 @@ def inventory(app, lock, originals):
         if not path.is_file():
             continue
         rel = path.relative_to(app).as_posix()
-        if "x265" in rel.lower():
+        if re.search("x26[45]", rel, re.I):
             raise ValueError(f"forbidden payload {rel}")
         digest = sha(path)
         original = originals.get(rel, digest)
@@ -148,7 +150,7 @@ def inventory(app, lock, originals):
         if rel in project:
             if path.suffix.lower() in (".dll", ".exe", ".so", ".dylib") and not (
                     rel.startswith(("lib/darktable/", "Contents/Resources/lib/darktable/"))
-                    or re.fullmatch(r"bin/(Develop|darktable(?:-[a-z-]+)?|libdarktable)\.(exe|dll)", rel)):
+                    or re.fullmatch(r"bin/(Develop|develop-update|darktable(?:-[a-z-]+)?|libdarktable)\.(exe|dll)", rel)):
                 raise ValueError(f"external binary classified as project code {rel}")
             project.remove(rel)
             owner = "Develop"
@@ -189,7 +191,9 @@ def stage(app, root, base, revision):
                     bundle.extract(item, notices / name)
 
 
-def roundtrip(cli, folder):
+def roundtrip(cli, folder, profile="full"):
+    if profile not in ("full", *PLATFORMS):
+        raise ValueError("unknown HEIC profile")
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src/tests"))
     from develop_smoke import isolated
     env = isolated(folder)
@@ -203,18 +207,25 @@ def roundtrip(cli, folder):
                         "--tmpdir", folder / "tmp", "--library", ":memory:", "--disable-opencl", *options],
                        check=True, timeout=240, env=env, cwd=folder)
 
-    render("render-one.png", "codec", "heif")
+    render("render-one.png", "codec", "heif", bitdepth=8, subsample=3, compression_type=1, quality=50)
     render("codec.heic", "decoded", "png")
     if (folder / "decoded.png").read_bytes()[:24] != (folder / "render-one.png").read_bytes()[:24]:
         raise ValueError("HEIC round trip failed")
 
     # Check the HEVC configuration record, since a successful export can
     # still have reduced bit depth or chroma resolution.
-    for depth in (8, 10, 12):
+    for depth in ((8,) if profile == "macos-arm64" else (8, 10, 12)):
         for subsample, lossy, chroma in ((3, 1, 1), (2, 1, 2), (1, 1, 3), (0, 0, 3)):
             name = f"heic-{depth}-{subsample}"
-            render("render-one.png", name, "heif", bitdepth=depth, subsample=subsample,
-                   compression_type=lossy, quality=50)
+            try:
+                render("render-one.png", name, "heif", bitdepth=depth, subsample=subsample,
+                       compression_type=lossy, quality=50)
+            except subprocess.CalledProcessError as error:
+                if (error.returncode != 1 or profile == "full" or chroma == 1
+                        or (folder / (name + ".heic")).exists()):
+                    raise
+                print(f"{name} unsupported, no substituted output")
+                continue
             data = (folder / (name + ".heic")).read_bytes()
             start = data.index(b"hvcC") + 4
             config = data[start:start + 23]
@@ -232,6 +243,6 @@ if __name__ == "__main__":
     elif command == "stage":
         stage(*map(Path, args[:3]), args[3])
     elif command == "roundtrip":
-        roundtrip(*map(Path, args))
+        roundtrip(*map(Path, args[:2]), *args[2:])
     else:
         raise ValueError(command)

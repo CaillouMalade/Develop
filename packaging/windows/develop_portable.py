@@ -64,7 +64,7 @@ def dependencies(app, prefix, collect=False):
         files = []
         for name in sorted(imports):
             key = name.lower()
-            if "DEVELOP_EVIDENCE" in os.environ and "x265" in key:
+            if "DEVELOP_EVIDENCE" in os.environ and re.search("x26[45]", key):
                 raise ValueError(f"forbidden dependency {name}")
             if key in seen or key.startswith(("api-ms-", "ext-ms-")):
                 continue
@@ -113,7 +113,11 @@ def package(install, prefix, onnx, out, revision):
             if not dll.lower().startswith(("api-ms-", "ext-ms-")) and not (
                     Path(os.environ["SYSTEMROOT"]) / "System32" / dll).is_file():
                 raise ValueError(f"non-system updater import {dll}")
-        for codec in (Path(evidence) / "runtime").glob("libheif*.dll"):
+        # CMake copies the stock codec's dependencies before substitution.
+        for name in list(content):
+            if re.fullmatch(r"bin/libx26[45][-0-9.]*\.dll", name, re.I):
+                content.pop(name)
+        for codec in (Path(evidence) / "runtime").glob("*.dll"):
             target = install / "bin" / codec.name
             shutil.copyfile(codec, target)
             content["bin/" + codec.name] = target

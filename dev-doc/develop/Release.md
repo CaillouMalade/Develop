@@ -3,7 +3,7 @@
 ## Readiness
 
 Publication is blocked pending reviewed dependency locks and corresponding
-source for both platforms, full HEIC export coverage and native package checks.
+source for both platforms, documented HEIC preview coverage and native package checks.
 The [updater](Updates.md) is optional. Builds with empty version and public
 key settings have no update trust configured. Private test packages using
 disposable keys must never become distribution artifacts.
@@ -105,20 +105,18 @@ and redesign the source split if the reviewed packs exceed that limit.
 
 ## Update signing
 
-Generate once on a trusted offline machine when authorized. Keep a protected
-backup and plan key rotation through a trusted app release.
+The public key is pinned in [update-public-key.hex](../../tools/release/update-public-key.hex).
+Do not generate a new key per release. The first launch uses a separate
+offline signer after independent review of both packages, the installer,
+source archives and inventories. Never commit the private key.
 
-```sh
-umask 077
-openssl genpkey -algorithm ED25519 -out update.pem
-openssl pkey -in update.pem -pubout -outform DER | tail -c 32 | od -An -tx1 | tr -d ' \n'
-```
-
-Set the public 64 hex digits as the repository variable
-`DEVELOP_UPDATE_PUBLIC_KEY_HEX`. Put the complete private PEM only in the
-`update-signing` environment secret `DEVELOP_UPDATE_PRIVATE_KEY_PEM`.
+An authorized maintainer must install the reviewed workflow template at
+.github/workflows/develop-macos.yml. Protect main and release tags, then
+require an independent reviewer and tag-only deployment rules on
+update-signing before provisioning DEVELOP_UPDATE_PRIVATE_KEY_PEM via secure
+stdin. Do not use a repository secret or an unprotected environment.
 Use a separate `stable-release` environment with no private key.
-The signer receives only latest.json, with no checkout or repository token
+The signer receives only latest.json and SHA256SUMS, with no checkout or repository token
 permissions. [OpenSSL pkeyutl](https://docs.openssl.org/3.0/man1/openssl-pkeyutl/)
 signs the exact UTF-8 bytes including the final LF. The publisher regenerates
 the manifest, verifies the detached 64-byte Ed25519 signature and checks
@@ -132,7 +130,8 @@ and only macos-arm64 DMG and windows-x64 ZIP entries with name, byte size
 and lowercase SHA-256. Construct downloads under the same repository's
 `releases/download/vX.Y.Z/` using the expected filename. No credentials are
 needed. Treat private or missing releases as unavailable. The separate
-installer and source files have checksums but are outside the signed manifest.
+installer and source files are authenticated by SHA256SUMS.sig. Verify all
+seven assets with tools/release/verify_download.py before publishing.
 
 The DMG contains Develop.app and an Applications link. Windows ZIPs have
 one Develop/ root with bin/Develop.exe. The per-user installer puts that

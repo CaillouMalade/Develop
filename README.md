@@ -12,6 +12,44 @@ and export workflows, packaging and optional verified updates. See the
 [third-party credits and build references](dev-doc/develop/Credits.md) and
 [release limitations](dev-doc/develop/Release.md).
 
+## Install and update
+
+Choose a stable build from [Releases](https://github.com/CaillouMalade/Develop/releases).
+The December previews require a manual first upgrade. Until a stable release
+exists, the updater has nothing to install.
+
+- **Windows x64** is tested on Windows 11. Use the per-user installer or
+  extract the portable ZIP into its own writable folder and run Develop.exe.
+- **Apple Silicon** targets macOS 15 and later. Copy Develop.app from the
+  DMG to a writable Applications folder. The earlier preview was tested on
+  macOS 27.4 only. Intel Macs are unsupported.
+
+Windows builds may be unsigned. Mac builds may have an ad hoc signature
+without notarization. Keep OS protections enabled. If installation is
+blocked, stop and check the source and signatures. Back up catalogs first.
+
+On an update-enabled build, select **Update available** to download the
+newer stable version. Confirm installation to quit and restart. Keep the
+previous application until the new version opens successfully. Windows
+updates use the ZIP for both installation types. If no update is offered,
+check Releases manually.
+
+HEIC preview export is limited to 4:2:0. Windows supports 8, 10 and 12 bits.
+The Mac preview requires lossy full-range 8-bit images with even dimensions.
+Use PNG or TIFF when you need an unsupported mode.
+
+## Verify a stable download
+
+Obtain the [verification script](tools/release/verify_download.py) and
+public key through a trusted channel. Download all seven release payloads
+plus latest.json, SHA256SUMS and both detached .sig files into one folder.
+Exclude GitHub's automatic source snapshots. With Python 3.11+ and OpenSSL 3,
+verify both signatures and all files using the pinned Ed25519 public key.
+
+```sh
+python3 tools/release/verify_download.py downloads 0.2.0 577bc41e41de095f3592846256f41f623b721d3147a3ac82bb2dd6a72a0bc355
+```
+
 See the
 [workspace and keyboard guide](dev-doc/develop/Workspace.md),
 [downstream source and build notes](dev-doc/develop/Source.md),

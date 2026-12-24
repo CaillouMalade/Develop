@@ -15,6 +15,7 @@ import zipfile
 
 import compliance
 import develop
+import verify_download
 
 
 class Release(unittest.TestCase):
@@ -71,6 +72,21 @@ class Release(unittest.TestCase):
             develop.verify(data.rstrip(), signature, key)
         with self.assertRaises(subprocess.CalledProcessError):
             develop.verify(data, signature, public(openssl("genpkey", "-algorithm", "ED25519")))
+        downloads = self.root / "downloads"
+        downloads.mkdir()
+        for path in self.assets.iterdir():
+            (downloads / path.name).write_bytes(path.read_bytes())
+        sums = "".join(f"{develop.sha(p)}  {p.name}\n" for p in sorted(self.assets.iterdir()))
+        (downloads / "latest.json").write_bytes(data)
+        (downloads / "latest.json.sig").write_bytes(signature)
+        checksums = downloads / "SHA256SUMS"
+        checksums.write_bytes(sums.encode())
+        (downloads / "SHA256SUMS.sig").write_bytes(
+            openssl("pkeyutl", "-sign", "-rawin", "-inkey", private, "-in", checksums))
+        verify_download.verify(downloads, "0.2.0", key)
+        (downloads / installer.name).write_bytes(b"invalid")
+        with self.assertRaises(ValueError):
+            verify_download.verify(downloads, "0.2.0", key)
         (self.assets / "Develop-0.2.0-windows-x64.zip").write_bytes(b"tampered")
         with self.assertRaises(subprocess.CalledProcessError):
             develop.verify(develop.manifest(self.assets, "0.2.0"), signature, key)
@@ -84,6 +100,14 @@ class Release(unittest.TestCase):
         self.assertNotIn(b"synthetic", develop.sanitize(xml))
         with self.assertRaises(ValueError):
             develop.sanitize(xml + xml)
+
+    def test_restricted_codec(self):
+        for name in ("libx265-224.dll", "libx264-165.dll", "LIBX265.dylib"):
+            with self.assertRaises(ValueError):
+                compliance.check_name(name)
+        compliance.check_name("libkvazaar12.dll")
+        with self.assertRaises(ValueError):
+            compliance.roundtrip(None, self.root, "unknown")
 
     def test_transitive_imports(self):
         import sys
