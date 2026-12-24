@@ -7,31 +7,27 @@ source for both platforms, documented HEIC preview coverage and native package c
 The [updater](Updates.md) is optional. Builds with empty version and public
 key settings have no update trust configured. Private test packages using
 disposable keys must never become distribution artifacts.
-No keys, real dependency approvals or source packs ship with this change.
+Only the public verification key ships with the build scripts.
 Run the offline tests with Python 3.11+ and OpenSSL 3 on PATH.
 
 ```sh
 python3 -B tools/release/test_develop.py -v
 ```
 
-The release procedure below requires the guarded two-platform workflow.
-If the [workflow](../../.github/workflows/develop-macos.yml) still contains only
-the legacy Mac job, leave it idle. Packaging in Actions requires dependency
-evidence and will stop without it. Check the integration branch for other copies
-before enabling Actions. Its repository ID and owner/name must match the
-intended repository. Manual rehearsal accepts a stable version such as
-`v0.2.0` only on the private default branch. It cannot sign or publish.
-Each platform uploads its tested package, inventory and matching source
-together for seven days. A failing platform can leave the other platform's
-verified artifact. Public manual runs are disabled.
+The [candidate workflow](../../.github/workflows/develop-release.yml) has
+read-only repository permissions. Leave the legacy Mac workflow idle.
+Both reviewed locks must be present before either native build starts.
+A manual rehearsal accepts a stable version such as `v0.2.0` only from
+the private default branch. Public runs require a newly created protected
+stable tag at the reviewed main tip. Validation and assembly each check
+that tip. Protect main and restrict creation, movement and deletion of
+release tags. Review runner availability and quota before triggering builds.
 
-Only a newly created protected public tag matching `vX.Y.Z` qualifies.
-Protect creation, movement and deletion of v* tags. Restrict both environments
-to protected release tags and require independent review of the tagged
-commit, workflow, locks and build results. A person who can change the
-workflow on an authorized tag could otherwise use its credentials.
-Review the private rehearsal before the first public tag. Check availability
-of both standard hosted runners and free quota before running.
+The two platform artifacts and unsigned manifest artifact expire after
+seven days. A partial run can leave a single platform artifact. Require
+all seven assets from one successful run. The Mac job tests atomic
+exchange, simulated launch outcomes and rollback on quarantined copies.
+A simulated launch does not establish Gatekeeper acceptance.
 
 ## Dependency and source review
 
@@ -110,18 +106,17 @@ Do not generate a new key per release. The first launch uses a separate
 offline signer after independent review of both packages, the installer,
 source archives and inventories. Never commit the private key.
 
-An authorized maintainer must install the reviewed workflow template at
-.github/workflows/develop-macos.yml. Protect main and release tags, then
-require an independent reviewer and tag-only deployment rules on
-update-signing before provisioning DEVELOP_UPDATE_PRIVATE_KEY_PEM via secure
-stdin. Do not use a repository secret or an unprotected environment.
-Use a separate `stable-release` environment with no private key.
-The signer receives only latest.json and SHA256SUMS, with no checkout or repository token
-permissions. [OpenSSL pkeyutl](https://docs.openssl.org/3.0/man1/openssl-pkeyutl/)
-signs the exact UTF-8 bytes including the final LF. The publisher regenerates
-the manifest, verifies the detached 64-byte Ed25519 signature and checks
-the draft downloads before [marking it latest](https://cli.github.com/manual/gh_release_edit).
-Investigate a failed draft manually. Do not overwrite a published version.
+Keep private keys outside Actions. The workflow never publishes.
+Independently verify the reviewed main and tag commit, workflow, locks,
+package contents, version ordering and all seven asset hashes. Regenerate
+`latest.json` and `SHA256SUMS` from the exact assets and compare both
+byte-for-byte with the unsigned handoff. Sign each file separately offline
+using Ed25519 over the exact UTF-8 bytes including the final LF. Save the
+raw 64-byte signatures as `latest.json.sig` and `SHA256SUMS.sig`.
+Verify both signatures and the seven downloads from the draft with
+`tools/release/verify_download.py`. Recheck tag identity and version
+ordering before an authorized maintainer publishes. Investigate failed
+drafts manually and never overwrite a published version.
 
 The stable endpoints are
 `https://github.com/CaillouMalade/Develop/releases/latest/download/latest.json`

@@ -11,7 +11,7 @@ the upstream license, authors, source notices and About credits.
 ## Build provenance
 
 The seven gitlinks and [.gitmodules](../../.gitmodules) are inherited unchanged.
-The [release workflow](../../.github/workflows/develop-macos.yml) checks out only RawSpeed, whereami,
+The [release workflow](../../.github/workflows/develop-release.yml) checks out only RawSpeed, whereami,
 OpenCL headers and libxcf. System LibRaw comes from Homebrew. The workflow uses
 the upstream [Brewfile](../../.ci/Brewfile) with unused optional packages filtered out.
 The override 5.7.0 identifies the upstream processing and model compatibility line.

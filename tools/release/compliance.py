@@ -43,12 +43,21 @@ def candidates(app, prefix):
                                   candidates=sorted(owners.get(digest, ())))))
 
 
+RELEASE_WORKFLOW = Path(".github/workflows/develop-release.yml")
+
+
 def check_source(path):
     with tarfile.open(path, "r:gz") as source:
         names = {name.removeprefix("Develop/") for name in source.getnames()}
         if not {"CMakeLists.txt", "LICENSE", "AUTHORS", "tools/release/prepare.sh",
-                ".github/workflows/develop-macos.yml"} <= names:
+                RELEASE_WORKFLOW.as_posix()} <= names:
             raise ValueError("incomplete project source")
+        workflow = "Develop/" + RELEASE_WORKFLOW.as_posix()
+        members = [m for m in source.getmembers() if m.name == workflow]
+        expected = Path(__file__).resolve().parents[2] / RELEASE_WORKFLOW
+        if (len(members) != 1 or not members[0].isfile()
+                or source.extractfile(members[0]).read() != expected.read_bytes()):
+            raise ValueError("wrong release workflow")
         for module in MODULES:
             if not any(name.startswith(f"src/external/{module}/") for name in names):
                 raise ValueError(f"missing {module} source")

@@ -1,0 +1,130 @@
+name: Develop release candidates
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Stable test version including v
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: develop-release
+  cancel-in-progress: false
+
+env:
+  RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+  DEVELOP_UPDATE_PUBLIC_KEY_HEX: 577bc41e41de095f3592846256f41f623b721d3147a3ac82bb2dd6a72a0bc355
+
+jobs:
+  validate:
+    if: >-
+      github.repository_id == '1499776095' && github.repository == 'CaillouMalade/Develop' &&
+      ((github.event_name == 'workflow_dispatch' && github.event.repository.private &&
+        github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch) ||
+       (github.event_name == 'push' && !github.event.repository.private && github.ref_type == 'tag' &&
+        github.ref_protected && github.event.created && !github.event.deleted))
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Require the tag to match the reviewed main tip
+        if: github.event_name == 'push'
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse refs/remotes/origin/main)" = "$GITHUB_SHA"
+      - run: python3 -B tools/release/develop.py version
+      - run: python3 -B tools/release/test_develop.py
+      - name: Require both reviewed dependency locks before starting builds
+        run: |
+          test -s tools/release/windows-x64.json
+          test -s tools/release/macos-arm64.json
+
+  mac:
+    needs: validate
+    runs-on: macos-15
+    timeout-minutes: 120
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '15.0'
+      HOMEBREW_NO_ANALYTICS: '1'
+      HOMEBREW_NO_INSTALL_UPGRADE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash tools/release/mac.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          if-no-files-found: error
+          retention-days: 7
+          name: staged-macos-arm64
+          path: ${{ runner.temp }}/release-build/assets/
+
+  windows:
+    needs: validate
+    runs-on: windows-2025
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
+        with:
+          msystem: UCRT64
+          update: true
+          install: git intltool po4a
+          pacboy: >-
+            cc:p cmake:p libxslt:p ninja:p python:p python-jsonschema:p curl:p drmingw:p
+            exiv2:p gcc-libs:p gettext:p gtk3:p icu:p imath:p iso-codes:p lcms2:p lensfun:p
+            libarchive:p libavif:p libheif:p libjpeg-turbo:p libjxl:p libpng:p libraw:p
+            librsvg:p libtiff:p libwebp:p libxml2:p omp:p openexr:p openjpeg2:p potrace:p
+            pugixml:p SDL2:p sqlite3:p zlib:p openssl:p json-glib:p
+      - shell: msys2 {0}
+        run: bash tools/release/windows.sh
+      - shell: pwsh
+        run: ./tools/release/installer.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          if-no-files-found: error
+          retention-days: 7
+          name: staged-windows-x64
+          path: ${{ runner.temp }}/release-build/assets/
+
+  assemble:
+    needs: [mac, windows]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Recheck main before handing off signing inputs
+        if: github.event_name == 'push'
+        run: test "$(git rev-parse refs/remotes/origin/main)" = "$GITHUB_SHA"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: staged-*
+          merge-multiple: true
+          path: assets
+      - run: python3 -B tools/release/develop.py manifest assets
+      - name: Record unsigned inputs for independent verification and offline signing
+        run: |
+          set -euo pipefail
+          (cd assets && sha256sum --check ../SHA256SUMS)
+          printf 'Revision %s, tag %s\n' "$GITHUB_SHA" "$RELEASE_TAG" >> "$GITHUB_STEP_SUMMARY"
+          sha256sum latest.json SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          if-no-files-found: error
+          retention-days: 7
+          name: unsigned-manifest
+          path: |
+            latest.json
+            SHA256SUMS

@@ -22,7 +22,7 @@ class Release(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name)
+        self.root = Path(tmp.name).resolve()
         self.assets = self.root / "assets"
         self.assets.mkdir()
 
@@ -190,15 +190,29 @@ class Release(unittest.TestCase):
             (root / "lock.json").write_text(json.dumps(lock))
             with tarfile.open(work / "Develop.tar.gz", "w:gz") as source:
                 for path in ("CMakeLists.txt", "LICENSE", "AUTHORS", "tools/release/prepare.sh",
-                             ".github/workflows/develop-macos.yml", develop.CONFIG.as_posix(),
+                             compliance.RELEASE_WORKFLOW.as_posix(), develop.CONFIG.as_posix(),
                              *(f"src/external/{mod}/code.c" for mod in develop.MODULES)):
                     data = b"fixture"
+                    if path == compliance.RELEASE_WORKFLOW.as_posix():
+                        data = (Path(__file__).resolve().parents[2] / path).read_bytes()
                     if path == develop.CONFIG.as_posix():
                         data = b"".join(b"<name>plugins/imageio/storage/gphoto/" + f +
                                         b"</name><type>string</type><default></default>" for f in (b"id", b"secret"))
                     info = tarfile.TarInfo("Develop/" + path)
                     info.size = len(data)
                     source.addfile(info, io.BytesIO(data))
+            for workflow in ("develop-macos.yml", "develop-release.yml"):
+                invalid = work / (workflow + ".tar.gz")
+                with tarfile.open(work / "Develop.tar.gz") as original, tarfile.open(invalid, "w:gz") as bad:
+                    for member in original:
+                        if member.name.endswith("develop-release.yml"):
+                            member.name = "Develop/.github/workflows/" + workflow
+                            member.size = 7
+                            bad.addfile(member, io.BytesIO(b"changed"))
+                        else:
+                            bad.addfile(member, original.extractfile(member))
+                with self.assertRaisesRegex(ValueError, "incomplete project source|wrong release workflow"):
+                    compliance.check_source(invalid)
             compliance.stage(app, root, self.assets / platform, "a" * 40)
             with tarfile.open(self.assets / (platform + "-source.tar.gz")) as tar:
                 self.assertIn("libheif.zip", tar.getnames())
