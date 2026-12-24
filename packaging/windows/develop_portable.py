@@ -30,7 +30,15 @@ REQUIRED = (
     "lib/darktable/plugins/libdeveloplevels.dll",
     "lib/darktable/views/libdarkroom.dll", "lib/darktable/views/liblighttable.dll",
     "lib/darktable/plugins/imageio/storage/libdisk.dll", "AUTHORS", "LICENSE", "REVISION",
+    "Notices/MODIFICATIONS.txt",
 )
+
+
+def modifications(revision):
+    notice = (ROOT / "packaging/windows/MODIFICATIONS.txt").read_bytes()
+    if notice.count(b"@REVISION@") != 1 or not re.fullmatch("[0-9a-f]{40}", revision):
+        raise ValueError("invalid Windows modification notice")
+    return notice.replace(b"@REVISION@", revision.encode("ascii"))
 
 
 def release_gtk(data, record):
@@ -178,8 +186,9 @@ def package(install, prefix, onnx, out, revision):
                 name = "bin/Develop.exe"
             bundle.writestr("Develop/" + name, data)
         for name in ("LICENSE", "AUTHORS"):
-            bundle.write(ROOT / name, "Develop/" + name)
+            bundle.writestr("Develop/" + name, (ROOT / name).read_bytes())
         bundle.writestr("Develop/REVISION", revision + "\n")
+        bundle.writestr("Develop/Notices/MODIFICATIONS.txt", modifications(revision))
         for name, path in notices(prefix, included):
             bundle.write(path, "Develop/Notices/" + name)
         with zipfile.ZipFile(onnx) as ort:

@@ -32,8 +32,10 @@ The experimental Windows codec uses [libheif 1.23.7](https://github.com/struktur
 (BSD, Tampere University, ITU/ISO/IEC and project contributors).
 The test recipe builds separate depth variants and patches dispatch and plane
 copying. Preserve that recipe with the exact sources. Only 4:2:0 passed at
-8, 10 and 12 bits. The release check also requires 4:2:2, 4:4:4 and RGB
-lossless at every depth. Do not substitute reduced chroma or bit depth.
+8, 10 and 12 bits. The Windows preview checks all 12 modes. It requires these three 4:2:0
+outputs and accepts explicit failure without output for unsupported 4:2:2,
+4:4:4 and RGB lossless modes. The full profile requires every mode to pass.
+Do not substitute reduced chroma or bit depth.
 
 ## macOS arm64
 

@@ -1,0 +1,25 @@
+Develop for Windows x64, application revision @REVISION@
+Modified 2026-12-24. Develop changes darktable's workspace, custom controls,
+animations, export, Windows startup splash, updater and packaging.
+See AUTHORS and LICENSE for the original contributors and license.
+Keep these notices and the matching source and build instructions.
+
+The initial installation is manual. The updater requires an enabled build
+and signed release metadata. Google Photos defaults are blank. This notice
+does not imply Windows code signing or distribution approval.
+
+Modified 2026-12-23. The Windows GTK 3.24.52 resource transformation
+replaces six SVG export paths in the unsigned library. See the GTK source
+pack for finish.py, input and output hashes and the original source.
+
+Modified 2026-12-23. Develop's libheif 1.23.7 changes dispatch by sample
+depth and copy padded planes with depth-aware offsets. CMake links two
+additional Kvazaar 2.3.2 variants with distinct DLL names. See libheif.patch,
+kvazaar.patch and the rebuild recipe in the libheif source pack. The
+8-bit Kvazaar DLL is stock. Windows HEIC preview supports 4:2:0 at 8, 10
+and 12 bits. Unsupported modes must fail without substituting output.
+
+Microsoft ONNX Runtime DirectML 1.24.4 is supplied under MIT terms. See
+ONNXRuntime/LICENSE and ThirdPartyNotices.txt. DirectML.dll, d3d12.dll
+and dxgi.dll are delayed Windows imports and are not bundled. Accelerator
+availability depends on Windows and the graphics driver.

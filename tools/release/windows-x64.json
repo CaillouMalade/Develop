@@ -843,9 +843,9 @@
       ],
       "patches": [],
       "review": "",
-      "sha256": "c60b37f9bedfd0bd796cb8c5bbc40c1b17b7e70c6a894fcd228641bf10648ff5",
+      "sha256": "904b539615a8772e62411a06f0e63110298a366c964fe3634d21b1f63d0a16a8",
       "sourceSha256": "a5f213d508c47c0bf0ccd013fd338614d69e8c7610e54d2e06e616ecb340d1c8",
-      "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-aom-c60b37f9bedfd0bd796cb8c5bbc40c1b17b7e70c6a894fcd228641bf10648ff5.zip",
+      "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-aom-904b539615a8772e62411a06f0e63110298a366c964fe3634d21b1f63d0a16a8.zip",
       "version": "3.15.3-1"
     },
     "at-spi2-core": {
@@ -1066,16 +1066,16 @@
         "Notices/exiv2/COPYING": "a7ba75cb966aca374711e2af49e5f3aea6a4443a803440f5d93e73a5a1222f66",
         "bin/libexiv2-28.dll": "b967ed5786276b24816a41370f817a49e503131148ddc28a6c7a5c1cfc7bdb94"
       },
-      "license": "spdx:GPL-2.0-or-later",
+      "license": "spdx:GPL-2.0-or-later AND BSD-3-Clause",
       "origin": "https://repo.msys2.org/mingw/sources/mingw-w64-exiv2-0.28.9-2.src.tar.zst",
       "package": [
         "mingw-w64-ucrt-x86_64-exiv2-0.28.9-2"
       ],
       "patches": [],
       "review": "",
-      "sha256": "bf3213674eb901cc236a3465dd1e7871b612821d95827f5bdfaed0cd848a2dda",
+      "sha256": "5b56f5dc4df7bfa070432b7e15934581e96aad72b04dc3bcae19225c2aac7442",
       "sourceSha256": "bae8aa45caab4bf61ecd9d2265089f3f412c4885625b37d03966d7bbdb560a26",
-      "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-exiv2-bf3213674eb901cc236a3465dd1e7871b612821d95827f5bdfaed0cd848a2dda.zip",
+      "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-exiv2-5b56f5dc4df7bfa070432b7e15934581e96aad72b04dc3bcae19225c2aac7442.zip",
       "version": "0.28.9-2"
     },
     "expat": {
@@ -1138,16 +1138,16 @@
         "Notices/freetype/GPLv2.TXT": "c4120c6752c910c299e3bd9cb3a46ff262c268303ca2069b61f92f10a5656c18",
         "bin/libfreetype-6.dll": "19604dde573cbb8a13053fc231eee99b91cd972e0e9a3e1465f44ad6985e83ee"
       },
-      "license": "spdx:GPL-2.0-or-later OR FTL",
+      "license": "spdx:FTL",
       "origin": "https://repo.msys2.org/mingw/sources/mingw-w64-freetype-2.15.0-1.src.tar.zst",
       "package": [
         "mingw-w64-ucrt-x86_64-freetype-2.15.0-1"
       ],
       "patches": [],
       "review": "",
-      "sha256": "9772d0efbf4db18885907e56ba54c044b7f01d57320725f49ce1dd6a7297df69",
+      "sha256": "ee93179aea29db260c84297fc3ee3fb2a102d056ca9f4f31e1e3f96700352b64",
       "sourceSha256": "2f09c60b72bd249642d055aa5a34edf2577392e592415f3f4730dd37990b47ad",
-      "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-freetype-9772d0efbf4db18885907e56ba54c044b7f01d57320725f49ce1dd6a7297df69.zip",
+      "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-freetype-ee93179aea29db260c84297fc3ee3fb2a102d056ca9f4f31e1e3f96700352b64.zip",
       "version": "2.15.0-1"
     },
     "fribidi": {
@@ -1446,9 +1446,9 @@
       ],
       "patches": [],
       "review": "",
-      "sha256": "891cebc96d10f00950af135eceae56a3c5d2bc151e52811406d42d3936240fae",
+      "sha256": "b2229c85d7e8fa87cbd6b3b267c67d6e16194a1ef2c8b9310c733838073319f9",
       "sourceSha256": "2e72998f38e4a41b4e46f8c74dc3129e888a38b5f7dd7fa1d3e96fbbbe62ac94",
-      "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-gnutls-891cebc96d10f00950af135eceae56a3c5d2bc151e52811406d42d3936240fae.zip",
+      "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-gnutls-b2229c85d7e8fa87cbd6b3b267c67d6e16194a1ef2c8b9310c733838073319f9.zip",
       "version": "3.8.14-1"
     },
     "graphite2": {
@@ -1619,11 +1619,13 @@
         "mingw-w64-ucrt-x86_64-gtk-update-icon-cache-3.24.52-1",
         "mingw-w64-ucrt-x86_64-gtk3-3.24.52-1"
       ],
-      "patches": [],
+      "patches": [
+        "patches/finish.py"
+      ],
       "review": "",
-      "sha256": "026ab0f758a5d34163c8d1f126208fcabdc410b93374e8e1bceb49cf0dcf6605",
+      "sha256": "7e8117470c52ca6734a871bfb0709f2467f2bb1c204b93cb432c28880754473a",
       "sourceSha256": "b87574f9f86e5afd18dca456e951062f8ade1d2d6b7cd1c0489738b892a24b09",
-      "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-gtk3-026ab0f758a5d34163c8d1f126208fcabdc410b93374e8e1bceb49cf0dcf6605.zip",
+      "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-gtk3-7e8117470c52ca6734a871bfb0709f2467f2bb1c204b93cb432c28880754473a.zip",
       "version": "3.24.52-1"
     },
     "harfbuzz": {
@@ -1643,9 +1645,9 @@
       ],
       "patches": [],
       "review": "",
-      "sha256": "10d5ef6707de894cde8c4c02569e6d4e10de42b3bc66134359197f067cf45250",
+      "sha256": "d1b25b17b72dbaeb6191f3d8b233748dfa240fce69b13f36b41a0ecb4289776d",
       "sourceSha256": "a5ff55d653dd78984b9db8d9bbd970909588d349985b0f18a34d2bcff1331640",
-      "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-harfbuzz-10d5ef6707de894cde8c4c02569e6d4e10de42b3bc66134359197f067cf45250.zip",
+      "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-harfbuzz-d1b25b17b72dbaeb6191f3d8b233748dfa240fce69b13f36b41a0ecb4289776d.zip",
       "version": "15.2.0-2"
     },
     "heif-loader": {
@@ -1993,9 +1995,9 @@
       ],
       "patches": [],
       "review": "",
-      "sha256": "141e9097c110ce58889a472ecb0156e3869a97f0a208b850f3ed2fbeef2e09fe",
+      "sha256": "fbd41cce22af8903711caf3593ec34407b75ff1415cfdf45d41aff5def052f10",
       "sourceSha256": "6e613a108a2284c3aa25eb6be172f5b639c3a9cd55229c6713315ae928dc755a",
-      "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-kvazaar-141e9097c110ce58889a472ecb0156e3869a97f0a208b850f3ed2fbeef2e09fe.zip",
+      "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-kvazaar-fbd41cce22af8903711caf3593ec34407b75ff1415cfdf45d41aff5def052f10.zip",
       "version": "2.3.2-1"
     },
     "lcms2": {
@@ -2094,9 +2096,9 @@
       ],
       "patches": [],
       "review": "",
-      "sha256": "d6ff5de212723c1b3bd604eeffdacb6b3ad4c7f0c5169c01fb3eeb57b56909f8",
+      "sha256": "ed6812debfec23e41f98d9aeb8bff9b7b86fa2e8e39984dce17496b3756fafe5",
       "sourceSha256": "c0aa9ab50f1568b02ab72ecb7e45b03ac36f692e6a4bbf75fa6f5177bf2d21ee",
-      "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-lensfun-d6ff5de212723c1b3bd604eeffdacb6b3ad4c7f0c5169c01fb3eeb57b56909f8.zip",
+      "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-lensfun-ed6812debfec23e41f98d9aeb8bff9b7b86fa2e8e39984dce17496b3756fafe5.zip",
       "version": "0.3.4-8"
     },
     "lerc": {
@@ -2115,9 +2117,9 @@
       ],
       "patches": [],
       "review": "",
-      "sha256": "24e9b779b2c87115d38e0c87684d7f4615a4b67ae3b6a6259311d819b83adbb0",
+      "sha256": "4c3b418042ca8a9301f95857a43b0ac53cde9d984db624b852f4f811da594cb6",
       "sourceSha256": "b85a1351c54c9611e7ffe437ea5bd89e103f35335759b56f8eda4d72cadc1796",
-      "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-lerc-24e9b779b2c87115d38e0c87684d7f4615a4b67ae3b6a6259311d819b83adbb0.zip",
+      "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-lerc-4c3b418042ca8a9301f95857a43b0ac53cde9d984db624b852f4f811da594cb6.zip",
       "version": "4.3.1-1"
     },
     "libarchive": {
@@ -2136,9 +2138,9 @@
       ],
       "patches": [],
       "review": "",
-      "sha256": "121348ed0b472bb6beea6c5959d0000329263a6ea574085ada32b67add3bbe92",
+      "sha256": "d08480b054f813bde4406d1174db9359146852ccd478fac557fff864a8712f4b",
       "sourceSha256": "81efa8087d4158e57445db0f26bce234bfeaccba645221a4dc2ba7969b31befa",
-      "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-libarchive-121348ed0b472bb6beea6c5959d0000329263a6ea574085ada32b67add3bbe92.zip",
+      "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-libarchive-d08480b054f813bde4406d1174db9359146852ccd478fac557fff864a8712f4b.zip",
       "version": "3.8.11-3"
     },
     "libavif": {
@@ -2303,8 +2305,8 @@
         "patches/libheif.patch"
       ],
       "review": "",
-      "sha256": "f1b63585ea8eeeeec185549c6d17b384ce10d468bb8f36d45a2743b82c8093a2",
-      "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-libheif-f1b63585ea8eeeeec185549c6d17b384ce10d468bb8f36d45a2743b82c8093a2.zip",
+      "sha256": "f5a129b9a6a4ebc7bb374d4f1d3d4eaf20b617c27108bb87d17236bbe3d76dc4",
+      "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-libheif-f5a129b9a6a4ebc7bb374d4f1d3d4eaf20b617c27108bb87d17236bbe3d76dc4.zip",
       "version": "1.23.7+kvazaar2.3.2"
     },
     "libiconv": {
@@ -2453,16 +2455,16 @@
         "Notices/libpsl/COPYING": "e7c9f0d8498d28a360a7e8293ea70fd7bd952955b636938322c13d60a03b5a45",
         "bin/libpsl-5.dll": "a0297f1b40ea42cf3601e1132592f170ef55a4c810378b7289b9e51d22ce8de6"
       },
-      "license": "spdx:MIT",
+      "license": "spdx:MIT AND BSD-3-Clause AND MPL-2.0",
       "origin": "https://repo.msys2.org/mingw/sources/mingw-w64-libpsl-0.23.3-1.src.tar.zst",
       "package": [
         "mingw-w64-ucrt-x86_64-libpsl-0.23.3-1"
       ],
       "patches": [],
       "review": "",
-      "sha256": "7bd079bc39a25bd4b685bad0e2577fe4fad6bf87c2b1ea054346e56b07ba1ae9",
+      "sha256": "90469dfe4c7fd15230d7d304fd85b12e247103ef505c3d6f3a96a301c56c02fa",
       "sourceSha256": "be6c1c3e87945fbd2b2cc0df57a00410540fb2cea435968c82b67fa2ccc7b528",
-      "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-libpsl-7bd079bc39a25bd4b685bad0e2577fe4fad6bf87c2b1ea054346e56b07ba1ae9.zip",
+      "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-libpsl-90469dfe4c7fd15230d7d304fd85b12e247103ef505c3d6f3a96a301c56c02fa.zip",
       "version": "0.23.3-1"
     },
     "libraw": {
@@ -2511,9 +2513,9 @@
         "registry": 359,
         "rustVersion": "1.100.1-1"
       },
-      "sha256": "f6cf3a904b69c7f5501f10ff218bd695a3c5c484a88d263ecfba27669a7d72d5",
+      "sha256": "3a0617473acf89d3ab58d03f5c2b2411581a19291ed3ca2d54d59626d24f0f32",
       "sourceSha256": "2e2365ac429e8578c50f6414b3d6596d2f8352dd9f5c105229cae73c43b90882",
-      "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-librsvg-f6cf3a904b69c7f5501f10ff218bd695a3c5c484a88d263ecfba27669a7d72d5.zip",
+      "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-librsvg-3a0617473acf89d3ab58d03f5c2b2411581a19291ed3ca2d54d59626d24f0f32.zip",
       "version": "2.63.5-1"
     },
     "libssh2": {
@@ -2749,9 +2751,9 @@
       ],
       "patches": [],
       "review": "",
-      "sha256": "9328b0e565f4146ff49264d4a7d0351bf664030f62295d5d62caa87f931dd566",
+      "sha256": "f1f7e0e9304b18a823f52baf8e9d13ad5333d2d2a5a8cc5825a93c3683dc3403",
       "sourceSha256": "e2cf26dbb3163198e0dc24966fc8ab1b7265ed052256675931a9f961da17d512",
-      "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-lz4-9328b0e565f4146ff49264d4a7d0351bf664030f62295d5d62caa87f931dd566.zip",
+      "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-lz4-f1f7e0e9304b18a823f52baf8e9d13ad5333d2d2a5a8cc5825a93c3683dc3403.zip",
       "version": "1.11.1-3"
     },
     "lzo2": {
@@ -2844,9 +2846,9 @@
       ],
       "patches": [],
       "review": "",
-      "sha256": "0f83022536ff2fb03daad21cae9f9278675d48e9ee4fad85b06e79c865280148",
+      "sha256": "ffa3d82fa693b20977311c41246ae38968f46f107a06b47258162d09b802847d",
       "sourceSha256": "3520379c8c2a8c9a9414cfb6f857b50c0d5e0c8917745b5554f04db52da5ab93",
-      "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-nghttp3-0f83022536ff2fb03daad21cae9f9278675d48e9ee4fad85b06e79c865280148.zip",
+      "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-nghttp3-ffa3d82fa693b20977311c41246ae38968f46f107a06b47258162d09b802847d.zip",
       "version": "1.19.0-1"
     },
     "ngtcp2": {
@@ -3013,9 +3015,9 @@
       ],
       "patches": [],
       "review": "",
-      "sha256": "50d88c3a0a75819dd1063f1d21a099d6026dee2a9e4114ee547cb52255e9b25b",
+      "sha256": "f59d9b2df6c74563d60acb94a3509a00b766d22b9ae41601e2ab377565676f80",
       "sourceSha256": "88422fd04de790924798e82133e56dc6731b29d785f4e694b7a086d50f7c6ae2",
-      "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-p11-kit-50d88c3a0a75819dd1063f1d21a099d6026dee2a9e4114ee547cb52255e9b25b.zip",
+      "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-p11-kit-f59d9b2df6c74563d60acb94a3509a00b766d22b9ae41601e2ab377565676f80.zip",
       "version": "0.26.6-1"
     },
     "pango": {
@@ -3058,9 +3060,9 @@
       ],
       "patches": [],
       "review": "",
-      "sha256": "bb2a8784b69939479c5924c2ac6e08c53f9d604df2327db7b98a97684d4de5bd",
+      "sha256": "ade6384e9afff17d744eea0003debb3a9d3458d16532e0cbd241f72b1486eb6a",
       "sourceSha256": "b0f7d8e35e348dae41eca74ac31b98cf68eac55393c594ed1cd812710d57d9cc",
-      "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-pcre2-bb2a8784b69939479c5924c2ac6e08c53f9d604df2327db7b98a97684d4de5bd.zip",
+      "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-pcre2-ade6384e9afff17d744eea0003debb3a9d3458d16532e0cbd241f72b1486eb6a.zip",
       "version": "10.50-2"
     },
     "pixman": {
@@ -3149,9 +3151,9 @@
         "registry": 271,
         "rustVersion": "1.87.0-2"
       },
-      "sha256": "904707c87c27415713b3b8a98caaddda608e7e27fe0928188f0b03429a70701d",
+      "sha256": "f693fd491ad18648f6511677ce443937f0bde4316ffe52a4dfd11782fd1e8173",
       "sourceSha256": "4a991f3a7d0e4ef23bc5e7eaae9ea0c83d16a18c48a3e621f1f3dfb10464b49d",
-      "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-rav1e-904707c87c27415713b3b8a98caaddda608e7e27fe0928188f0b03429a70701d.zip",
+      "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-rav1e-f693fd491ad18648f6511677ce443937f0bde4316ffe52a4dfd11782fd1e8173.zip",
       "version": "0.8.1-1"
     },
     "sdl2-compat": {
@@ -3191,9 +3193,9 @@
       ],
       "patches": [],
       "review": "",
-      "sha256": "068a4db956cbec678bf4395e665f2a941dcf246024aae5d56dcdcf3e28c22c9d",
+      "sha256": "ac286fb3c6b0c632fd1b3c07689cf0b90bed52f77508d5ab2a15bb933b3698e8",
       "sourceSha256": "90936f2f04e3050402783d3eea81d120dde1370df2784ae0cc0e2f210403c8ba",
-      "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-sdl3-068a4db956cbec678bf4395e665f2a941dcf246024aae5d56dcdcf3e28c22c9d.zip",
+      "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-sdl3-ac286fb3c6b0c632fd1b3c07689cf0b90bed52f77508d5ab2a15bb933b3698e8.zip",
       "version": "3.4.22-1"
     },
     "sqlite": {
@@ -3227,16 +3229,16 @@
         "Notices/svt-av1/PATENTS.md": "20678ab10402659106dc4c147c97b2a6e94b5c0695415e15a8f195ebc3547922",
         "bin/libSvtAv1Enc-4.dll": "47cce3ebe92893cd5ea12f478d1aff6d250119b26a7a7c13648c25714544b4a0"
       },
-      "license": "spdx:BSD-3-Clause-Clear",
+      "license": "spdx:BSD-3-Clause-Clear AND BSD-2-Clause AND BSD-3-Clause AND MIT",
       "origin": "https://repo.msys2.org/mingw/sources/mingw-w64-svt-av1-4.3.1-1.src.tar.zst",
       "package": [
         "mingw-w64-ucrt-x86_64-svt-av1-4.3.1-1"
       ],
       "patches": [],
       "review": "",
-      "sha256": "dacf7c4809eee6dd0a9bdf59fca686bbbd435937de1b8f760194e820440e4727",
+      "sha256": "15e9d08401b26df4b47b67c76b12ff9f7b10c17fa317b4b5184b362e392db354",
       "sourceSha256": "c9f4258741fdc80575cc59be9f9b74095d77e9bb9501300dffea1c27db9c4c6d",
-      "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-svt-av1-dacf7c4809eee6dd0a9bdf59fca686bbbd435937de1b8f760194e820440e4727.zip",
+      "url": "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/windows-x64-svt-av1-15e9d08401b26df4b47b67c76b12ff9f7b10c17fa317b4b5184b362e392db354.zip",
       "version": "4.3.1-1"
     },
     "webp-pixbuf-loader": {
@@ -3375,6 +3377,7 @@
   "project": [
     "AUTHORS",
     "LICENSE",
+    "Notices/MODIFICATIONS.txt",
     "REVISION",
     "bin/Develop.exe",
     "bin/darktable-chart.exe",
