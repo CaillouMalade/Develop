@@ -19,3 +19,14 @@ if(EXISTS "${DT_TEST_IMAGES}/mire1.cr2")
 else()
   message(WARNING "catalog tests disabled: integration test images missing (git submodule)")
 endif()
+
+# generates its pictures, so it runs without the integration test images
+add_cmocka_test(test_file_safety
+                SOURCES test_file_safety.c
+                LINK_LIBRARIES lib_darktable cmocka)
+target_compile_definitions(test_file_safety PRIVATE
+  DT_TEST_DATADIR="${CMAKE_BINARY_DIR}/share/darktable"
+  DT_TEST_MODULEDIR="${CMAKE_BINARY_DIR}/${CMAKE_INSTALL_LIBDIR}/darktable")
+if(WIN32)
+  _copy_required_library(test_file_safety lib_darktable)
+endif(WIN32)
