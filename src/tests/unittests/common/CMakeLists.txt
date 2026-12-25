@@ -26,6 +26,16 @@ add_cmocka_test(test_fixed_strings
                 SOURCES test_fixed_strings.c
                 LINK_LIBRARIES lib_darktable cmocka)
 
+# replacing a file in one step, with failing system calls: the file under test
+# is included, so its own symbols win over those of lib_darktable
+add_cmocka_test(test_atomic_file
+                SOURCES test_atomic_file.c
+                LINK_LIBRARIES lib_darktable cmocka)
+
+add_cmocka_test(test_conf_save
+                SOURCES test_conf_save.c
+                LINK_LIBRARIES lib_darktable cmocka)
+
 add_cmocka_test(test_history_strings
                 SOURCES test_history_strings.c
                 LINK_LIBRARIES lib_darktable cmocka)
@@ -82,6 +92,8 @@ if(WIN32)
     _copy_required_library(test_spektra_pack lib_darktable)
     _copy_required_library(test_draw_curve lib_darktable)
     _copy_required_library(test_fixed_strings lib_darktable)
+    _copy_required_library(test_atomic_file lib_darktable)
+    _copy_required_library(test_conf_save lib_darktable)
     _copy_required_library(test_history_strings lib_darktable)
     _copy_required_library(test_dtdata lib_darktable)
     _copy_required_library(test_display_to_8bit lib_darktable)

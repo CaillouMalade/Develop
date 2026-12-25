@@ -16,6 +16,7 @@
     along with darktable.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include "common/atomic_file.h"
 #include "common/calculator.h"
 #include "common/darktable.h"
 #include "common/file_location.h"
@@ -902,34 +903,42 @@ gchar* dt_conf_expand_default_dir(const char *dir)
   return normalized_path;
 }
 
-static void _conf_print(const gchar *key, const gchar *val, FILE *f)
+static void _conf_write(const char *filename, const GString *text)
 {
-  fprintf(f, "%s=%s\n", key, val);
+  GError *error = NULL;
+  if(!dt_atomic_file_write(filename, text->str, text->len, &error))
+  {
+    dt_print(DT_DEBUG_ALWAYS, "[conf] cannot save '%s', keeping the previous one: %s",
+             filename, error->message);
+    g_error_free(error);
+  }
 }
 
 static void _conf_save(dt_conf_t *cf)
 {
-  FILE *fc = g_fopen(cf->filename_common, "wb");
-  FILE *fs = g_fopen(cf->filename, "wb");
+  // each key goes to one of the two files, so both have to be known
+  if(!cf->filename_common[0] || !cf->filename[0]) return;
 
-  if(fs && fc)
+  GString *common = g_string_new(NULL);
+  GString *specific = g_string_new(NULL);
+
+  GList *keys = g_hash_table_get_keys(cf->table);
+  GList *sorted = g_list_sort(keys, (GCompareFunc)g_strcmp0);
+
+  for(GList *iter = sorted; iter; iter = g_list_next(iter))
   {
-    GList *keys = g_hash_table_get_keys(cf->table);
-    GList *sorted = g_list_sort(keys, (GCompareFunc)g_strcmp0);
+    const gchar *key = (const gchar *)iter->data;
+    const gchar *val = (const gchar *)g_hash_table_lookup(cf->table, key);
 
-    for(GList *iter = sorted; iter; iter = g_list_next(iter))
-    {
-      const gchar *key = (const gchar *)iter->data;
-      const gchar *val = (const gchar *)g_hash_table_lookup(cf->table, key);
-
-      FILE *f = dt_confgen_is_common(key) ? fc : fs;
-      _conf_print(key, val, f);
-    }
-
-    g_list_free(sorted);
-    fclose(fs);
-    fclose(fc);
+    g_string_append_printf(dt_confgen_is_common(key) ? common : specific,
+                           "%s=%s\n", key, val);
   }
+  g_list_free(sorted);
+
+  _conf_write(cf->filename_common, common);
+  _conf_write(cf->filename, specific);
+  g_string_free(common, TRUE);
+  g_string_free(specific, TRUE);
 }
 void dt_conf_cleanup(dt_conf_t *cf)
 {

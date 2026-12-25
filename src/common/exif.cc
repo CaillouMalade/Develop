@@ -16,6 +16,7 @@
    along with darktable.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include "common/atomic_file.h"
 #include "common/dtpthread.h"
 #define __STDC_FORMAT_MACROS
 
@@ -7015,21 +7016,14 @@ gboolean dt_exif_xmp_write(const dt_imgid_t imgid,
 
     if(write_sidecar)
     {
-      // Using std::ofstream isn't possible here -- on Windows it
-      // doesn't support Unicode filenames with mingw.
-      errno = 0;
-      FILE *fout = g_fopen(filename, "wb");
-      if(fout)
-      {
-        fprintf(fout, "%s", xml_header);
-        fprintf(fout, "%s", xmpPacket.c_str());
-        fclose(fout);
-      }
-      else
+      const std::string contents = xml_header + xmpPacket;
+      GError *error = NULL;
+      if(!dt_atomic_file_write(filename, contents.data(), contents.size(), &error))
       {
         dt_print(DT_DEBUG_ALWAYS,
-                 "cannot write XMP file '%s': '%s'", filename, strerror(errno));
-        dt_control_log(_("cannot write XMP file '%s': '%s'"), filename, strerror(errno));
+                 "cannot write XMP file '%s': '%s'", filename, error->message);
+        dt_control_log(_("cannot write XMP file '%s': '%s'"), filename, error->message);
+        g_error_free(error);
         return TRUE;
       }
     }
