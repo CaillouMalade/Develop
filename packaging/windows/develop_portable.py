@@ -276,7 +276,7 @@ def package(install, prefix, onnx, out, revision):
         archive = Path(base + ".zip")
     with archive.open("rb") as fp:
         checksum = hashlib.file_digest(fp, "sha256").hexdigest()
-    (out / (archive.name + ".sha256")).write_text(f"{checksum}  {archive.name}\n", encoding="ascii")
+    (out / (archive.name + ".sha256")).write_text(f"{checksum}  {archive.name}\n", encoding="ascii", newline="\n")
     print(archive.name, checksum)
 
 
