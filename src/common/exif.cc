@@ -4935,6 +4935,10 @@ gboolean dt_exif_xmp_read(dt_image_t *img,
   // Exclude pfm to avoid stupid errors on the console
   const char *c = filename + strlen(filename) - 4;
   if(c >= filename && !strcmp(c, ".pfm")) return TRUE;
+
+  // out here for the exception handler, which has to roll back
+  bool in_transaction = false;
+
   try
   {
     // Read XMP sidecar
@@ -5052,6 +5056,10 @@ gboolean dt_exif_xmp_read(dt_image_t *img,
     GHashTable *mask_entries = NULL;
     GList *mask_entries_v3 = NULL;
 
+    // masks and history are replaced together or not at all
+    dt_database_start_transaction(darktable.db);
+    in_transaction = true;
+
     // Clean all old masks for this image
     DT_DEBUG_SQLITE3_PREPARE_V2(dt_database_get(darktable.db),
                                 "DELETE FROM main.masks_history WHERE imgid = ?1", -1,
@@ -5069,8 +5077,6 @@ gboolean dt_exif_xmp_read(dt_image_t *img,
 
     // Now add all masks that are not used for cloning. Keeping them might be useful.
     // TODO: Make this configurable? or remove it altogether?
-    dt_database_start_transaction(darktable.db);
-
     if(xmp_version < 3)
     {
       g_hash_table_foreach(mask_entries, _add_non_clone_mask_entries_to_db, &img->id);
@@ -5086,8 +5092,6 @@ gboolean dt_exif_xmp_read(dt_image_t *img,
         _add_mask_entry_to_db(img->id, mask_entry);
       }
     }
-
-    dt_database_release_transaction(darktable.db);
 
     // History
     int num = 0;
@@ -5117,11 +5121,13 @@ gboolean dt_exif_xmp_read(dt_image_t *img,
                "error: XMP schema version %d in '%s' not supported",
                xmp_version,
                filename);
-      g_hash_table_destroy(mask_entries);
+      in_transaction = false;
+      dt_database_rollback_transaction(darktable.db);
+      g_list_free_full(iop_order_list, free);
+      g_list_free_full(mask_entries_v3, _free_mask_entry);
+      if(mask_entries) g_hash_table_destroy(mask_entries);
       return TRUE;
     }
-
-    dt_database_start_transaction(darktable.db);
 
     DT_DEBUG_SQLITE3_PREPARE_V2(dt_database_get(darktable.db),
                                 "DELETE FROM main.history WHERE imgid = ?1", -1,
@@ -5313,11 +5319,13 @@ gboolean dt_exif_xmp_read(dt_image_t *img,
             dt_print(DT_DEBUG_ALWAYS,
                      "[exif] cannot get iop-order for module '%s', XMP may be corrupted",
                      entry->operation);
+            in_transaction = false;
+            dt_database_rollback_transaction(darktable.db);
             g_list_free_full(iop_order_list, free);
             g_list_free_full(history_entries, _free_history_entry);
             g_list_free_full(mask_entries_v3, _free_mask_entry);
             if(mask_entries) g_hash_table_destroy(mask_entries);
-            g_free(e);
+            free(e);
             return TRUE;
           }
         }
@@ -5497,6 +5505,8 @@ gboolean dt_exif_xmp_read(dt_image_t *img,
     g_list_free_full(mask_entries_v3, _free_mask_entry);
     if(mask_entries) g_hash_table_destroy(mask_entries);
 
+    in_transaction = false;
+
     if(all_ok)
     {
       dt_database_release_transaction(darktable.db);
@@ -5553,6 +5563,7 @@ gboolean dt_exif_xmp_read(dt_image_t *img,
     // Actually nobody's interested in that if the file doesn't exist:
     // std::string s(e.what());
     // std::cerr << "[exiv2] " << filename << ": " << s << std::endl;
+    if(in_transaction) dt_database_rollback_transaction(darktable.db);
     return TRUE;
   }
   return FALSE;

@@ -1187,9 +1187,10 @@ static void sync_xmp_to_db(GtkTreeModel *model,
   dt_control_crawler_gui_t *gui = (dt_control_crawler_gui_t *)user_data;
   dt_control_crawler_result_t entry = { NO_IMGID };
   _get_crawler_entry_from_model(model, iter, &entry);
-  _db_update_timestamp(entry.id, entry.timestamp_xmp);
 
+  // only once it is read, or a failed image is never listed again
   const gboolean error = dt_history_load_and_apply(entry.id, entry.xmp_path, 0);
+  if(!error) _db_update_timestamp(entry.id, entry.timestamp_xmp);
 
   if(error)
   {
@@ -1219,7 +1220,7 @@ static void sync_db_to_xmp(GtkTreeModel *model,
 
   // write the XMP and make sure it get the last modified timestamp of the db
   const gboolean error = dt_image_write_sidecar_file(entry.id);
-  _set_modification_time(entry.xmp_path, entry.timestamp_db);
+  if(!error) _set_modification_time(entry.xmp_path, entry.timestamp_db);
 
   if(error)
   {
@@ -1251,8 +1252,8 @@ static void sync_newest_to_oldest(GtkTreeModel *model,
   if(entry.timestamp_xmp > entry.timestamp_db)
   {
     // WRITE XMP in DB
-    _db_update_timestamp(entry.id, entry.timestamp_xmp);
     error = dt_history_load_and_apply(entry.id, entry.xmp_path, 0);
+    if(!error) _db_update_timestamp(entry.id, entry.timestamp_xmp);
     if(error)
     {
       _log_synchronization
@@ -1274,7 +1275,7 @@ static void sync_newest_to_oldest(GtkTreeModel *model,
   {
     // write the XMP and make sure it get the last modified timestamp of the db
     error = dt_image_write_sidecar_file(entry.id);
-    _set_modification_time(entry.xmp_path, entry.timestamp_db);
+    if(!error) _set_modification_time(entry.xmp_path, entry.timestamp_db);
 
     dt_print(DT_DEBUG_ALWAYS, "%s synced DB (new) → XMP (old)", entry.image_path);
     if(error)
@@ -1321,8 +1322,8 @@ static void sync_oldest_to_newest(GtkTreeModel *model,
   if(entry.timestamp_xmp < entry.timestamp_db)
   {
     // WRITE XMP in DB
-    _db_update_timestamp(entry.id, entry.timestamp_xmp);
     error = dt_history_load_and_apply(entry.id, entry.xmp_path, 0);
+    if(!error) _db_update_timestamp(entry.id, entry.timestamp_xmp);
     if(error)
     {
       _log_synchronization(gui,
@@ -1343,7 +1344,7 @@ static void sync_oldest_to_newest(GtkTreeModel *model,
   {
     // WRITE DB in XMP
     error = dt_image_write_sidecar_file(entry.id);
-    _set_modification_time(entry.xmp_path, entry.timestamp_db);
+    if(!error) _set_modification_time(entry.xmp_path, entry.timestamp_db);
     if(error)
     {
       _log_synchronization(gui,
