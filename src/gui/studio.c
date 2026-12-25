@@ -1135,7 +1135,7 @@ static GtkWidget *_viewer_bar(dt_studio_t *s)
     _button(s, DS_GRID, NULL, _("show browser grid"), 17),
     _button(s, DS_BROWSER, NULL, _("show or hide the browser"), 17),
     _button(s, DS_STRIP, NULL, _("move the browser between the right side and the bottom"), 17),
-    s->adjustment, dt_studio_layer_add_button(add), s->status,
+    s->adjustment, dt_studio_layer_add_button(add), dt_studio_link_new(s), s->status,
     _button(s, DS_MOVE, NULL, _("comparison options"), 16),
     s->zoom, _button(s, DS_ZOOM_OUT, NULL, _("zoom out"), 17), s->magnify,
     _button(s, DS_ZOOM_IN, NULL, _("zoom in"), 17));
@@ -1526,6 +1526,7 @@ static void _refresh_sensitive(dt_studio_t *s)
   const char *status = s->preview_id ? _("rendering...") : comparing ? _("before / after") : "";
   if(g_strcmp0(gtk_label_get_text(GTK_LABEL(s->status)), status))
     gtk_label_set_text(GTK_LABEL(s->status), status);
+  dt_studio_link_update(s);
 }
 
 static void _metadata(dt_studio_t *s)
@@ -2093,6 +2094,7 @@ void dt_studio_cleanup(void)
     DT_CONTROL_SIGNAL_DISCONNECT(_collection, s);
     DT_CONTROL_SIGNAL_DISCONNECT(_thumbnail, s);
     DT_CONTROL_SIGNAL_DISCONNECT(_imported, s);
+    dt_studio_link_cleanup(s);
     if(s->refresh_id) g_source_remove(s->refresh_id);
     if(s->pending_id) g_source_remove(s->pending_id);
     dt_studio_reparent(s->canvas, s->home, 1);

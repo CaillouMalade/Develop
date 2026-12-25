@@ -25,7 +25,13 @@ int dt_studio_target_count(void);
 void dt_studio_cull(void);
 void dt_studio_toggle_panel(const char *panel);
 void dt_studio_toggle_grid(void);
+struct dt_develop_t;
 struct dt_iop_module_t;
+// with linked editing on, note that module is about to get a new history item.
+// Once the edit has settled, what it changed is applied to the selected images
+void dt_studio_link_touch(const struct dt_develop_t *dev, const struct dt_iop_module_t *module);
+// apply it now: call this before anything that ends the edit
+void dt_studio_link_commit(void);
 gboolean dt_studio_tool_active(const struct dt_iop_module_t *module);
 void dt_studio_toggle_tool(struct dt_iop_module_t *module);
 gboolean dt_studio_navigate(int delta, gboolean vertical, gboolean force, gboolean selected);

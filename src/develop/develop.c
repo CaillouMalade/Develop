@@ -46,6 +46,7 @@
 #include "libs/modulegroups.h"
 #include "gui/gtk.h"
 #include "gui/presets.h"
+#include "gui/studio.h"
 #include "imageio/imageio_common.h"
 
 #ifdef USE_LUA
@@ -1740,6 +1741,8 @@ static void _dev_add_history_item(dt_develop_t *dev,
 
   if(dev->gui_attached)
   {
+    // a new instance has no counterpart in other images
+    if(!new_item) dt_studio_link_touch(dev, module);
     _dev_add_history_item_ext(dev, module, enable, new_item, FALSE, FALSE, FALSE);
   }
 
@@ -4544,7 +4547,11 @@ void dt_dev_undo_start_record(dt_develop_t *dev)
 {
   /* record current history state : before change (needed for undo) */
   if(dev->gui_attached && dt_view_get_current() == DT_VIEW_DARKROOM)
+  {
+    // linked edits join the undo step they came from: it ends here
+    dt_studio_link_commit();
     DT_CONTROL_SIGNAL_RAISE(DT_SIGNAL_DEVELOP_HISTORY_WILL_CHANGE);
+  }
 
   dev->gui_previous_target = NULL;
 }

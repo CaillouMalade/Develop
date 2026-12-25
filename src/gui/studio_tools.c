@@ -5,6 +5,7 @@
 #include "common/collection.h"
 #include "common/calculator.h"
 #include "common/delivery.h"
+#include "common/edit_batch.h"
 #include "common/film.h"
 #include "common/history.h"
 #include "common/history_snapshot.h"
@@ -223,7 +224,7 @@ struct dt_studio_section_t
   dt_studio_t *s;
   const dt_studio_section_def_t *def;
   GtkWidget *box, *header, *toggle, *chevron, *pane, *body, *pin, *reset, *menu;
-  GtkWidget *optics, *extra, *expand, *presets, *automatic;
+  GtkWidget *optics, *extra, *expand, *presets, *automatic, *linked;
   GtkWidget *dial, *modes[5];
   int zone, arc;
   gboolean three_way, grading, desaturate;
@@ -784,7 +785,8 @@ static gboolean _key(GtkEventControllerKey *controller, guint key, guint code,
     return FALSE;
   const gboolean up = key == GDK_KEY_Up || key == GDK_KEY_Page_Up;
   if(key == GDK_KEY_Page_Up || key == GDK_KEY_Page_Down) state = GDK_SHIFT_MASK;
-  _new_gesture(row);
+  // a burst of keys is one edit, and one undo step, for the linked images too
+  if(!dt_studio_link_waiting() || g_get_monotonic_time() - row->last_write > 350000) _new_gesture(row);
   _nudge(row, (up ? 1. : -1.) * _step(row, state));
   return TRUE;
 }
@@ -2533,10 +2535,12 @@ static void _section_auto(GtkButton *widget, dt_studio_section_t *section)
     dt_control_log(_("the current settings already match the image measurement"));
     return;
   }
+  dt_studio_link_pause(TRUE);
   dt_studio_begin_record(section);
   for(int i = 0; i < count; i++)
     if(fabs(next[i] - rows[i].value) > .0001) _row_write(rows + i, next[i], DS_WRITE_DISPLAY);
   dt_dev_undo_end_record(dev);
+  dt_studio_link_pause(FALSE);
   dt_studio_refresh();
 }
 
@@ -3197,6 +3201,14 @@ static void _section(dt_studio_tools_t *tools, dt_studio_section_t *section,
       dt_gui_box_add(section->header, section->presets);
     }
   }
+  if(def->op && dt_edit_op_links(def->op))
+  {
+    section->linked = dt_studio_icon(DS_LINK, 10);
+    gtk_widget_set_tooltip_text(section->linked, _("changes are applied to every selected image"));
+    gtk_widget_set_no_show_all(section->linked, TRUE);
+    dt_gui_box_add(section->header, section->linked);
+    gtk_box_reorder_child(GTK_BOX(section->header), section->linked, 1);
+  }
   section->menu = gtk_menu_button_new();
   gtk_widget_set_name(section->menu, "studio-button");
   gtk_widget_set_tooltip_text(section->menu, _("more adjustments and tool options"));
@@ -3402,6 +3414,12 @@ void dt_studio_tools_commit(dt_studio_t *s)
       _row_commit(row, TRUE);
     }
   }
+  dt_studio_link_commit();
+}
+
+gboolean dt_studio_tools_busy(const dt_studio_t *s)
+{
+  return s && s->tools && s->tools->active;
 }
 
 void dt_studio_tools_layer_selected(dt_studio_t *s)
@@ -3447,6 +3465,7 @@ void dt_studio_tools_update(dt_studio_t *s, const gboolean changed)
   {
     dt_studio_section_t *section = &t->sections[i];
     _sync_editor(section);
+    if(section->linked) gtk_widget_set_visible(section->linked, s->linked && s->selected > 1);
     if(section->def->tab != s->tab && !changed) continue;
     if(section->def->op)
     {

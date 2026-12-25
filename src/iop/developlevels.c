@@ -816,7 +816,9 @@ static void _apply_auto(dt_iop_module_t *self)
 
   p->in_black[ch] = low;
   p->in_white[ch] = high;
+  dt_studio_link_pause(TRUE);
   _changed(self);
+  dt_studio_link_pause(FALSE);
 }
 
 static void _auto_clicked(GtkWidget *button,
@@ -836,7 +838,12 @@ static void _auto_clicked(GtkWidget *button,
   // the pipe collects the histogram only while the module runs: switch it
   // on and finish when the preview pipe reports a fresh histogram
   g->auto_pending = TRUE;
-  if(!self->enabled) dt_dev_add_history_item(darktable.develop, self, TRUE);
+  if(!self->enabled)
+  {
+    dt_studio_link_pause(TRUE);
+    dt_dev_add_history_item(darktable.develop, self, TRUE);
+    dt_studio_link_pause(FALSE);
+  }
 }
 
 static void _preview_pipe_finished(gpointer instance,

@@ -27,6 +27,7 @@
 #include "common/darktable.h"
 #include "common/debug.h"
 #include "common/dtdata.h"
+#include "common/edit_batch.h"
 #include "common/file_location.h"
 #include "common/focus_peaking.h"
 #include "common/history.h"
@@ -1532,6 +1533,7 @@ static void _dev_change_image(dt_develop_t *dev,
 
   // commit any pending changes in focused module
   dt_iop_request_focus(NULL);
+  dt_studio_link_commit();
 
   g_assert(dev->gui_attached);
 
@@ -1579,6 +1581,9 @@ static gboolean _dev_load_requested_image(gpointer user_data)
       return G_SOURCE_REMOVE;
     }
   }
+
+  // a linked edit still queued for this image must be part of what we load
+  dt_edit_batch_finish(imgid);
 
   // make sure we can destroy and re-setup the pixel pipes.
   // we acquire the pipe locks, which will block the processing threads
@@ -2767,6 +2772,7 @@ static void _toggle_mask_visibility_callback(dt_action_t *action)
 static void _darkroom_undo_callback(dt_action_t *action)
 {
   if(dt_studio_active() && !dt_studio_can_edit()) return;
+  dt_studio_link_commit();
   dt_undo_do_undo(darktable.undo, DT_UNDO_DEVELOP);
   dt_studio_history_replayed();
 }
@@ -2774,6 +2780,7 @@ static void _darkroom_undo_callback(dt_action_t *action)
 static void _darkroom_redo_callback(dt_action_t *action)
 {
   if(dt_studio_active() && !dt_studio_can_edit()) return;
+  dt_studio_link_commit();
   dt_undo_do_redo(darktable.undo, DT_UNDO_DEVELOP);
   dt_studio_history_replayed();
 }
@@ -4077,6 +4084,7 @@ void enter(dt_view_t *self)
 
   // take a copy of the image struct for convenience.
 
+  dt_edit_batch_finish(dev->image_storage.id);
   dt_dev_load_image(darktable.develop, dev->image_storage.id);
 
   // seed the rowid tracker with the initial image's position so that, if the

@@ -69,7 +69,8 @@ typedef struct dt_studio_t
   gboolean select_adjust, collection_dirty, selection_dirty, needs_open, was_culling, searching;
   guint refresh_id, pending_id;
   int count, selected, viewer_width, viewer_height;
-  gboolean short_view;
+  gboolean short_view, linked;
+  GtkWidget *link, *link_pill;
   GtkWidget *loading;
   dt_imgid_t preview_id, fit_image;
   double fit_stops;
@@ -266,6 +267,13 @@ void dt_studio_layers_build(dt_studio_t *s, GtkWidget *header, GtkWidget *body);
 void dt_studio_layers_update(dt_studio_t *s);
 void dt_studio_library_changed(dt_studio_t *s);
 void dt_studio_tools_commit(dt_studio_t *s);
+gboolean dt_studio_tools_busy(const dt_studio_t *s);
+GtkWidget *dt_studio_link_new(dt_studio_t *s);
+void dt_studio_link_update(dt_studio_t *s);
+void dt_studio_link_cleanup(dt_studio_t *s);
+gboolean dt_studio_link_waiting(void);
+// keep changes that were measured from one image away from the others
+void dt_studio_link_pause(gboolean pause);
 void dt_studio_tools_sensitivity(dt_studio_t *s);
 void dt_studio_tools_context(dt_studio_t *s, const char *op);
 GtkWidget *dt_studio_context_new(dt_studio_t *s, const char *op);

@@ -788,6 +788,10 @@ scrollbar.ds-scroll.horizontal slider { min-width: 22.5pt; }
 #studio #studio-add-layer-options:hover { background: #515151; }
 #studio #studio-zoom { min-width: 30pt; margin: 1.5pt 0 1.5pt 1.5pt; padding: 0 .75pt 0 2.25pt; }
 #studio #studio-viewer-bar #studio-zoom + button#studio-button { min-width: 13.5pt; }
+#studio #studio-viewer-bar button#studio-link-status { padding: 0 3pt; }
+#studio #studio-viewer-bar button#studio-link-status label { font-size: 9pt; color: #a8a8a8; }
+#studio #studio-viewer-bar button#studio-link-status.ds-on label { color: @ds_accent; }
+#studio-popover label.ds-issue { padding: 2.25pt 9pt; color: @ds_ink; }
 #studio-viewer-bar label.ds-status { font-size: 9pt; color: @ds_ink; }
 #studio develop-range, #studio-import-dialog develop-range { padding: 0; margin: 0; }
 #studio-popover #studio-choices row.ds-emphasis label { font-weight: 700; }
