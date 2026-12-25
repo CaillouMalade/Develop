@@ -13,6 +13,11 @@ opening the page that documents it.
 The [Developer's guide](https://github.com/darktable-org/darktable/wiki/Developer's-guide)
 has the coding style, and [CONTRIBUTING.md](CONTRIBUTING.md) the social side.
 
+This repository is Develop, a downstream of darktable.
+[ARCHITECTURE.md](ARCHITECTURE.md) maps the code: where to look, who owns what,
+and what the pipeline relies on. [`dev-doc/develop/`](dev-doc/develop/Source.md)
+covers what Develop adds, including its updater and releases.
+
 ## The one rule that matters most
 
 **Every commit must compile on its own.**
@@ -107,6 +112,21 @@ for driving cmake by hand. What it does not say:
 - on Windows, build in the MSYS2 UCRT64 shell, not a plain Windows prompt --
   the toolchain and every dependency come from `mingw-w64-ucrt-x86_64-*`.
   `build.sh` works there with `--build-generator Ninja` and no `--sudo`
+- `build.sh` also takes `avif`, `heif`, `icu`, `openjpeg`, `portmidi` and `sdl2`
+- `build.sh` sets `core.hooksPath` in your git config. `--skip-config` only
+  prints the commands and builds nothing; `--skip-build` stops after configuring
+- submodules start empty. With a system LibRaw and Lua off, these four are
+  enough: `git submodule update --init --depth=1 -- src/external/rawspeed
+  src/external/whereami src/external/OpenCL src/external/libxcf`
+- not every missing library is skipped: without GMIC, configuring fails until
+  you pass `-DUSE_GMIC=OFF`
+- pass `-DPROJECT_VERSION=5.7.0`, as the release scripts do. This repository
+  has no `release-*` tags to derive the engine version from
+- `USE_AI=ON` may download ONNX Runtime at configure time;
+  `-DONNXRUNTIME_OFFLINE=ON` prevents it
+- [`dev-doc/develop/Source.md`](dev-doc/develop/Source.md) has the Windows
+  package configuration. Mac packages follow
+  [`dev-doc/develop/Release.md`](dev-doc/develop/Release.md)
 - if `AGENTS.local.md` gives its own build or run commands, use those instead:
   how a checkout is built is a local matter, not a project convention
 
@@ -118,6 +138,44 @@ hide.
 ## Testing
 
 Unit tests use cmocka and need `-DBUILD_TESTING=ON` plus `libcmocka-dev`.
+This configuration leaves out the optional features. On Windows, run it in the
+UCRT64 shell:
+
+```bash
+cmake -S . -B build -G Ninja -DPROJECT_VERSION=5.7.0 \
+  -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
+  -DDONT_USE_INTERNAL_LIBRAW=ON -DUSE_OPENCL=ON -DTESTBUILD_OPENCL_PROGRAMS=OFF \
+  -DUSE_AI=OFF -DUSE_MCP=OFF -DUSE_LUA=OFF -DUSE_MAP=OFF \
+  -DUSE_CAMERA_SUPPORT=OFF -DUSE_OPENCV=OFF -DUSE_GMIC=OFF \
+  -DUSE_GRAPHICSMAGICK=OFF -DUSE_IMAGEMAGICK=OFF -DUSE_LIBSECRET=OFF \
+  -DUSE_KWALLET=OFF -DUSE_PORTMIDI=OFF
+cmake --build build
+(cd build && ctest --output-on-failure)
+```
+
+With GCC on Windows, `test_presenter_choose`, `test_flexi_presets` and
+`test_flexi_preset_masks` do not compile yet, which stops the build. Use
+`cmake --build build -- -k 0` to build everything else; `ctest` then lists
+those three as "Not Run". Any other failure is yours to explain.
+
+Turn a feature on when you touch it: `USE_AI`, `USE_MCP` and `USE_LUA` each add
+their own tests. `.ci/ci-script.sh` is upstream's variant. It also
+test-compiles the kernels, which needs Clang and LLVM.
+
+Without the integration images, cmake leaves out the catalog tests and some
+mask tests, so a green `ctest` proves less than it seems. Fetch just the images
+(about 95 MB), then configure again:
+
+```bash
+export MSYS_NO_PATHCONV=1  # or Git Bash rewrites /images/ and fetches nothing
+sparse_update='!f() { git sparse-checkout set --no-cone /images/ && git checkout -f -q "$1"; }; f'
+git -c "submodule.src/tests/integration.update=${sparse_update}" \
+  submodule update --init --depth 1 --filter=blob:none src/tests/integration
+ls src/tests/integration/images/mire1.cr2
+```
+
+No GitHub workflow here runs `ctest` or the integration suite, so run them
+yourself. Report skipped and unconfigured tests as such.
 
 Integration tests live in `src/tests/integration/` and check pixel output
 against a reference within dE < 2, with OpenCL both off and on:
@@ -131,6 +189,9 @@ They need ImageMagick's `compare` and python3 with `opencv`, `numpy` and
 module.** They are the only thing that catches a change which builds, runs, and
 quietly alters everyone's images.
 
+With the full suite checked out, `tools/integration-tests-for.sh <commit>`
+lists the tests upstream CI would pick for a commit.
+
 `darktable-cli` runs the pipeline headless and is the fastest way to exercise a
 change without the GUI:
 
@@ -139,6 +200,37 @@ darktable-cli <input> [<xmp>] <output>       # render one image
 darktable-cli ... -d perf                    # timing output
 darktable-cli ... --bench-module <module>    # run a module 50x, report timing
 ```
+
+### Disposable runs only
+
+Never point a test build at a real library, profile or photo folder.
+`darktable-cli` defaults to an in-memory library, but still uses the real
+config directory. `darktable` and `darktable-generate-cache` open the real
+library too. Isolate all of it, with `$run` a new directory outside the
+checkout and `$input` a generated or copied file:
+
+```bash
+mkdir "$run" "$run/config" "$run/cache" "$run/tmp"
+darktable-cli "$input" "$run/out.png" --apply-custom-presets false \
+  --core --library :memory: --configdir "$run/config" \
+  --cachedir "$run/cache" --tmpdir "$run/tmp" --disable-opencl \
+  --conf write_sidecar_files=never
+```
+
+Put `--library :memory:` after `--core`: before it, `darktable-cli` refuses.
+Drop `--disable-opencl` to test the GPU path.
+
+`src/tests/develop_smoke.py` does this isolation itself, generates its own
+images and refuses a run directory that already exists. It expects an installed
+app:
+
+```bash
+python -B src/tests/develop_smoke.py "$app/bin/darktable-cli" "$run"
+```
+
+`--workflow` and `--studio` add the GUI checks. They need the test executables
+beside the CLI, as [`dev-doc/develop/Source.md`](dev-doc/develop/Source.md)
+describes.
 
 ## Verify what you claim
 
@@ -260,6 +352,15 @@ Keep both in sync, or explain why not.
   possible
 - pixels are 4-channel RGBA; align on 64 bytes, use `DT_ALIGNED_PIXEL`
 - no branches, casts or function calls in inner loops
+- `process_cl()` must leave its input buffer untouched, even when it fails: the
+  CPU fallback reads it back
+- a finished render does not prove the GPU path ran, because failures fall back
+  to the CPU. Check with `-d opencl -d pipe`
+- a new `.cl` file needs its own number in `data/kernels/programs.conf`, and
+  the module's `program` constant must match it
+- if you change `gui_data` shared with the pipe, compare
+  `python3 tools/dt-lockcheck/dt-lockcheck.py` before and after. It already
+  reports findings and exits 0 with them, so look for new ones
 
 `src/iop/useless.c` is the annotated boilerplate for a new module.
 
@@ -332,6 +433,37 @@ No build compiles the `#if GTK_CHECK_VERSION(4, 0, 0)` branches yet; say so
 when you add or change one. Converting existing GTK3 code is a `gtk4-prep:`
 change of its own, not part of a feature.
 
+## Updater and releases
+
+Read [`dev-doc/develop/Updates.md`](dev-doc/develop/Updates.md) and
+[`dev-doc/develop/Release.md`](dev-doc/develop/Release.md) first.
+
+- the updater is compiled only on Windows and macOS, and only when both
+  `DEVELOP_UPDATE_VERSION` and `DEVELOP_UPDATE_PUBLIC_KEY_HEX` are set. A
+  default build leaves it out, so build with and without them when you touch it
+- test with a throwaway key. Never commit a private key, and never change
+  `tools/release/update-public-key.hex` as part of other work: installed copies
+  trust only the key they were built with
+- keep the order: verify the signature, then the manifest, then the package
+  size and hash, then unpack. Do not loosen a check to make a test pass
+- pushing a `v*` tag starts the release workflow. Tags, signing and publishing
+  belong to the release owner
+- Mac packages are built on the approved Mac, never on a hosted runner
+
+From the UCRT64 shell, with an updater-enabled build:
+
+```bash
+cmake --build build --target darktable develop-update-gui-test
+python3 src/tests/develop_update.py build/bin/develop-update.exe
+build/bin/develop-update-gui-test.exe
+```
+
+The release scripts have offline tests that need Python 3.11 and OpenSSL 3:
+
+```bash
+python3 -B tools/release/test_develop.py
+```
+
 ## Pitfalls
 
 - `dt_film_t` must be zeroed with `dt_film_init()` before `dt_film_new()`. It
@@ -364,6 +496,12 @@ change of its own, not part of a feature.
   `${CMAKE_BINARY_DIR}`
 - data files copied with `FILE(COPY ...)` are only copied at configure time, so
   editing them does not refresh the build tree
+- never write back a whole `dt_image_t` copied before slow work such as
+  decoding: it reverts any rating or flag changed meanwhile. Take the write
+  lock and update only the fields you own
+- new SQL belongs in `src/common/`, not in views, libs, Lua, `develop/` or
+  `control/`. Older code there still breaks this rule; do not copy it. See
+  [`dev-doc/Catalog_Access.md`](dev-doc/Catalog_Access.md)
 
 ## Pull requests
 
