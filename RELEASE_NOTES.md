@@ -992,6 +992,10 @@ changes (where available).
 - Fixed a crash or hang on Windows when checking a faulty custom ONNX
   Runtime library.
 
+- Fixed Develop not starting on Windows PCs without the Microsoft
+  Visual C++ Redistributable. Only the optional AI features need it
+  now, and a message says so when it is missing.
+
 - The "condensed panels' controls" preference now also condenses the
   sliders and comboboxes themselves, instead of only shrinking their
   font.
