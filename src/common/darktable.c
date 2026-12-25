@@ -48,6 +48,7 @@
 #endif
 #include "bauhaus/bauhaus.h"
 #include "common/action.h"
+#include "common/edit_batch.h"
 #include "common/file_location.h"
 #include "common/film.h"
 #include "common/grealpath.h"
@@ -2797,6 +2798,7 @@ void dt_cleanup()
     dt_gui_process_events();
 
     dt_studio_cleanup();
+    dt_edit_batch_cleanup();
     dt_ctl_switch_mode_to("");
     dt_dbus_destroy(darktable.dbus);
 

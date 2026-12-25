@@ -144,6 +144,12 @@ typedef enum dt_signal_t
     */
   DT_SIGNAL_DEVELOP_MIPMAP_UPDATED,
 
+  /** \brief This signal is raised when an edit of several images makes progress,
+      ends, or is undone (see common/edit_batch.h)
+  no param, no returned value
+    */
+  DT_SIGNAL_EDIT_BATCH_CHANGED,
+
   /** \brief This signal is raised when develop preview pipe process is finished
   no param, no returned value
     */

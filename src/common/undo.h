@@ -83,6 +83,20 @@ void dt_undo_record(dt_undo_t *self,
                                  GList **imgs),
                     void (*free_data)(gpointer data));
 
+// like dt_undo_record(), but undone and redone together with the latest item
+// if its type is in last: for a consequence of an edit with its own record
+void dt_undo_record_with_last(dt_undo_t *self,
+                              gpointer user_data,
+                              const dt_undo_type_t type,
+                              const uint32_t last,
+                              const dt_undo_data_t data,
+                              void (*undo)(gpointer user_data,
+                                           const dt_undo_type_t type,
+                                           const dt_undo_data_t item,
+                                           const dt_undo_action_t action,
+                                           GList **imgs),
+                              void (*free_data)(gpointer data));
+
 //  undo an element which correspond to filter. filter here is expected to be
 //  a set of dt_undo_type_t.
 void dt_undo_do_undo(dt_undo_t *self, const uint32_t filter);

@@ -80,6 +80,29 @@ static void _free_undo_data(void *p)
   free(item);
 }
 
+static dt_undo_item_t *_new_item(gpointer user_data,
+                                 const dt_undo_type_t type,
+                                 const dt_undo_data_t data,
+                                 const gboolean is_group,
+                                 void (*undo)(gpointer user_data,
+                                              const dt_undo_type_t type,
+                                              const dt_undo_data_t item,
+                                              const dt_undo_action_t action,
+                                              GList **imgs),
+                                 void (*free_data)(gpointer data))
+{
+  dt_undo_item_t *item = malloc(sizeof(dt_undo_item_t));
+
+  item->user_data = user_data;
+  item->type      = type;
+  item->data      = data;
+  item->undo      = undo;
+  item->free_data = free_data;
+  item->ts        = dt_get_wtime();
+  item->is_group  = is_group;
+  return item;
+}
+
 static void _undo_record(dt_undo_t *self,
                          gpointer user_data,
                          const dt_undo_type_t type,
@@ -104,15 +127,7 @@ static void _undo_record(dt_undo_t *self,
   }
   else
   {
-    dt_undo_item_t *item = malloc(sizeof(dt_undo_item_t));
-
-    item->user_data = user_data;
-    item->type      = type;
-    item->data      = data;
-    item->undo      = undo;
-    item->free_data = free_data;
-    item->ts        = dt_get_wtime();
-    item->is_group  = is_group;
+    dt_undo_item_t *item = _new_item(user_data, type, data, is_group, undo, free_data);
 
     self->undo_list = g_list_prepend(self->undo_list, (gpointer)item);
 
@@ -173,6 +188,47 @@ void dt_undo_record(dt_undo_t *self,
                     void (*free_data)(gpointer data))
 {
   _undo_record(self, user_data, type, data, FALSE, undo, free_data);
+}
+
+void dt_undo_record_with_last(dt_undo_t *self,
+                              gpointer user_data,
+                              const dt_undo_type_t type,
+                              const uint32_t last,
+                              const dt_undo_data_t data,
+                              void (*undo)(gpointer user_data,
+                                           const dt_undo_type_t type,
+                                           const dt_undo_data_t item,
+                                           const dt_undo_action_t action,
+                                           GList **imgs),
+                              void (*free_data)(gpointer data))
+{
+  if(!self) return;
+
+  LOCK;
+
+  const dt_undo_item_t *top = self->undo_list ? self->undo_list->data : NULL;
+  if(!top || !(top->type & last) || self->group != DT_UNDO_NONE || self->disable_next)
+    _undo_record(self, user_data, type, data, FALSE, undo, free_data);
+  else
+  {
+    // the latest item comes first, and a marker at each end delimits a group.
+    // Insert right behind the closing marker, adding both if there are none
+    if(!top->is_group)
+    {
+      self->undo_list = g_list_insert(self->undo_list,
+                                      _new_item(NULL, top->type, NULL, TRUE, NULL, NULL), 1);
+      self->undo_list = g_list_prepend(self->undo_list,
+                                       _new_item(NULL, top->type, NULL, TRUE, NULL, NULL));
+    }
+    self->undo_list = g_list_insert(self->undo_list,
+                                    _new_item(user_data, type, data, FALSE, undo, free_data), 1);
+
+    // recording an undo data, invalidate all the redo
+    g_list_free_full(self->redo_list, _free_undo_data);
+    self->redo_list = NULL;
+  }
+
+  UNLOCK;
 }
 
 gint _images_list_cmp(gconstpointer a, gconstpointer b)

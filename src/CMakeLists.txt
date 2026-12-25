@@ -19,6 +19,7 @@ include(CheckCXXSymbolExists)
 FILE(GLOB SOURCE_FILES
   "bauhaus/bauhaus.c"
   "common/act_on.c"
+  "common/assets.c"
   "common/atomic.c"
   "common/atomic_file.c"
   "common/bilateral.c"
@@ -49,6 +50,7 @@ FILE(GLOB SOURCE_FILES
   "common/dwt.c"
   "common/dynload.c"
   "common/eaw.c"
+  "common/edit_batch.c"
   "common/exif.cc"
   "common/file_location.c"
   "common/film.c"
