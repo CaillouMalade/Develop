@@ -91,6 +91,14 @@ void dt_bridge_set_read_only(const gboolean on);
 /** clear an image's edit history */
 gboolean dt_bridge_reset_history(int imgid, char **err);
 
+// add an adjustment layer whose mask a model finds, "subject", "background" or
+// "sky", and find it. params are fields of the layer. NULL with *err set if
+// the mask cannot be had, in which case the image is left as it was
+char *dt_bridge_add_mask_layer_json(int imgid, const char *target,
+                                    void *params_jsonobject, char **err);
+// find the masks of these images anew. One entry per image
+char *dt_bridge_refresh_masks_json(void *imgids_jsonarray, char **err);
+
 gboolean dt_bridge_apply_style(const char *name, int imgid, gboolean overwrite,
                                void *imgids_jsonarray, char **err);
 

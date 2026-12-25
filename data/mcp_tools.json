@@ -119,6 +119,32 @@
     }
   },
   {
+    "name": "add_mask_layer",
+    "description": "add an adjustment layer to one image whose mask is found by an installed AI model: the subject, everything but the subject, or the sky. the mask is found before this returns, and found anew in every image the layer is copied to. fails, leaving the image as it was, when no model for the target is installed. a state of 'nothing found' means the layer applies nowhere",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "imgid": { "type": "integer" },
+        "target": { "type": "string", "enum": ["subject", "background", "sky"] },
+        "params": { "description": "the adjustment, as fields of the developlayer module, e.g. {\"exposure\": -0.7}; module_schema lists them", "type": "object" }
+      },
+      "required": ["imgid", "target"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "refresh_masks",
+    "description": "find the AI masks of these images anew, after a change of the model or the original. masks corrected by hand are left alone. an image whose masks could not be found keeps the ones it had and carries an 'error'",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "imgids": { "type": "array", "items": { "type": "integer" } }
+      },
+      "required": ["imgids"],
+      "additionalProperties": false
+    }
+  },
+  {
     "name": "list_film_rolls",
     "description": "the library's film rolls: `name` as darktable displays it, the full `folder` path, and the image count. a film roll is darktable's unit for an imported folder. list them to discover what list_images can filter on -- `film_roll` for an exact id, or `folder` for a substring that also spans a parent directory holding several rolls",
     "inputSchema": { "type": "object", "properties": {} }

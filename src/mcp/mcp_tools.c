@@ -375,6 +375,24 @@ static JsonNode *_tool_reset_history(JsonObject *args)
   return _text_result("{\"ok\":true}", FALSE);
 }
 
+static JsonNode *_tool_add_mask_layer(JsonObject *args)
+{
+  JsonNode *params = args && json_object_has_member(args, "params")
+                       ? json_object_get_member(args, "params") : NULL;
+  char *err = NULL;
+  char *json = dt_bridge_add_mask_layer_json(_arg_int(args, "imgid", 0), _arg_string(args, "target"),
+                                             params && JSON_NODE_HOLDS_OBJECT(params)
+                                               ? json_node_get_object(params) : NULL, &err);
+  return _json_text_or_err(json, err);
+}
+
+static JsonNode *_tool_refresh_masks(JsonObject *args)
+{
+  char *err = NULL;
+  char *json = dt_bridge_refresh_masks_json(_arg_array(args, "imgids"), &err);
+  return _json_text_or_err(json, err);
+}
+
 static JsonNode *_tool_import_style(JsonObject *args)
 {
   char *err = NULL;
@@ -520,6 +538,8 @@ static const mcp_handler_t _handlers[] = {
   { "save_style",       _tool_save_style },
   { "import_style",     _tool_import_style },
   { "reset_history",    _tool_reset_history },
+  { "add_mask_layer",   _tool_add_mask_layer },
+  { "refresh_masks",    _tool_refresh_masks },
   { "list_film_rolls",  _tool_list_film_rolls },
   { "import_images",    _tool_import_images },
   { "set_rating",       _tool_set_rating },

@@ -33,10 +33,12 @@
 #include "common/introspection.h"
 #include "common/iop_order.h"
 #include "common/history.h"
+#include "common/mask_refresh.h"
 #include "common/styles.h"
 #include "common/usermanual_url.h"
 #include "develop/develop.h"
 #include "develop/imageop.h"
+#include "develop/masks.h"
 #include "imageio/imageio_common.h"
 #include "imageio/imageio_module.h"
 
@@ -2215,6 +2217,158 @@ gboolean dt_bridge_reset_history(int imgid, char **err)
   dt_history_delete_on_image((dt_imgid_t)imgid);
   dt_image_write_sidecar_file((dt_imgid_t)imgid);
   return TRUE;
+}
+
+// each adaptive mask of the edit, with its state
+static void _add_masks(JsonBuilder *b, const dt_develop_t *dev)
+{
+  json_builder_set_member_name(b, "masks");
+  json_builder_begin_array(b);
+  for(const GList *l = dev->forms; l; l = l->next)
+  {
+    const dt_masks_form_t *form = l->data;
+    const dt_masks_semantic_t *recipe = dt_masks_semantic(form);
+    if(!recipe) continue;
+    json_builder_begin_object(b);
+    json_builder_set_member_name(b, "name");
+    json_builder_add_string_value(b, form->name);
+    json_builder_set_member_name(b, "state");
+    json_builder_add_string_value(b, dt_masks_semantic_pending(form) ? "pending"
+                                     : dt_masks_semantic_nothing(form) ? "nothing found" : "ready");
+    if(recipe->model[0])
+    {
+      json_builder_set_member_name(b, "model");
+      json_builder_add_string_value(b, recipe->model);
+    }
+    json_builder_end_object(b);
+  }
+  json_builder_end_array(b);
+}
+
+static void _load_edit(dt_develop_t *dev, const dt_imgid_t imgid)
+{
+  dt_dev_init(dev, FALSE);
+  dt_dev_load_image(dev, imgid);
+  dt_dev_pop_history_items_ext(dev, dev->history_end);
+}
+
+char *dt_bridge_add_mask_layer_json(int imgid, const char *target,
+                                    void *params_jsonobject, char **err)
+{
+  if(_read_only)
+  {
+    _seterr(err, "server is --read-only: cannot add a layer");
+    return NULL;
+  }
+  const gboolean sky = !g_strcmp0(target, "sky"), background = !g_strcmp0(target, "background");
+  if(!sky && !background && g_strcmp0(target, "subject"))
+  {
+    _seterr(err, "target must be one of subject, background, sky");
+    return NULL;
+  }
+  if(!_require_image(imgid, "add_mask_layer", err)) return NULL;
+
+  dt_develop_t dev;
+  _load_edit(&dev, imgid);
+  char *json = NULL;
+  dt_iop_module_t *layer = NULL;
+  int number = 0;
+  for(GList *l = dev.iop; l; l = l->next)
+  {
+    dt_iop_module_t *m = l->data;
+    if(strcmp(m->op, "developlayer") || m->iop_order == INT_MAX) continue;
+    layer = m;
+    const int *n = m->get_p(m->params, "number");
+    number = MAX(number, *n);
+  }
+  // the first layer is the instance every image has, unused until then
+  if(layer && number) layer = dt_dev_module_duplicate(&dev, layer);
+  if(!layer)
+  {
+    _seterr(err, "cannot add an adjustment layer to image %d", imgid);
+    goto end;
+  }
+  size_t size = 0;
+  uint8_t *blob = _seed_and_apply(layer->so, layer->default_params, params_jsonobject, &size, err);
+  if(!blob || size != (size_t)layer->params_size)
+  {
+    g_free(blob);
+    goto end;
+  }
+  memcpy(layer->params, blob, size);
+  g_free(blob);
+  *(int *)layer->get_p(layer->params, "number") = ++number;
+  g_snprintf(layer->multi_name, sizeof(layer->multi_name), _("adjustment layer %d"), number);
+  layer->multi_name_hand_edited = TRUE;
+  layer->enabled = TRUE;
+  layer->blend_params->mask_mode |= DEVELOP_MASK_ENABLED | DEVELOP_MASK_FLEXI;
+  dt_masks_module_group_create(&dev, layer);
+  if(!dt_masks_semantic_add(&dev, layer, sky ? DT_MASKS_SEMANTIC_SKY : DT_MASKS_SEMANTIC_SUBJECT, background))
+  {
+    _seterr(err, "not enough memory");
+    goto end;
+  }
+  dt_dev_add_masks_history_item_ext(&dev, layer, TRUE, TRUE);
+  char *reason = NULL;
+  if(!dt_mask_refresh_resolve(&dev, &reason))
+  {
+    _seterr(err, "add_mask_layer: %s", reason);
+    g_free(reason);
+    goto end;
+  }
+  dt_dev_write_history_ext(&dev, imgid);
+  dt_image_write_sidecar_file(imgid);
+
+  JsonBuilder *b = json_builder_new();
+  json_builder_begin_object(b);
+  json_builder_set_member_name(b, "layer");
+  json_builder_add_string_value(b, layer->multi_name);
+  json_builder_set_member_name(b, "multi_priority");
+  json_builder_add_int_value(b, layer->multi_priority);
+  _add_masks(b, &dev);
+  json_builder_end_object(b);
+  json = _builder_to_string(b);
+
+end:
+  dt_dev_cleanup(&dev);
+  return json;
+}
+
+char *dt_bridge_refresh_masks_json(void *imgids_jsonarray, char **err)
+{
+  if(_read_only)
+  {
+    _seterr(err, "server is --read-only: cannot refresh masks");
+    return NULL;
+  }
+  GList *images = _imgids_from_json((JsonArray *)imgids_jsonarray, err);
+  if(!images) return NULL;
+  JsonBuilder *b = json_builder_new();
+  json_builder_begin_array(b);
+  for(GList *l = images; l; l = l->next)
+  {
+    const dt_imgid_t imgid = GPOINTER_TO_INT(l->data);
+    dt_develop_t dev;
+    _load_edit(&dev, imgid);
+    char *reason = NULL;
+    const gboolean done = dt_mask_refresh_renew(&dev, &reason);
+    if(done) dt_image_write_sidecar_file(imgid);
+    json_builder_begin_object(b);
+    json_builder_set_member_name(b, "imgid");
+    json_builder_add_int_value(b, imgid);
+    if(reason)
+    {
+      json_builder_set_member_name(b, "error");
+      json_builder_add_string_value(b, reason);
+      g_free(reason);
+    }
+    _add_masks(b, &dev);
+    json_builder_end_object(b);
+    dt_dev_cleanup(&dev);
+  }
+  json_builder_end_array(b);
+  g_list_free(images);
+  return _builder_to_string(b);
 }
 
 gboolean dt_bridge_apply_style(const char *name, int imgid, gboolean overwrite,

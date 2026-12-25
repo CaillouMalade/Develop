@@ -262,6 +262,8 @@ before it, with nothing recording that it happened. Restart with
 | `get_metadata` | `{imgid}` | camera and lens, EXIF (ISO, shutter, aperture, focal length, capture time), and the sensor's `raw` black level and white point |
 | `get_history` | `{imgid}` | the edit stack, decoded per module `[{num, operation, version, enabled, iop_order, multi_priority, fields}]` |
 | `reset_history` | `{imgid}` | `{ok:true}` — clears the image's edits back to its imported state |
+| `add_mask_layer` | `{imgid, target: subject \| background \| sky, params?}` | `{layer, multi_priority, masks:[{name, state, model?}]}` |
+| `refresh_masks` | `{imgids[]}` | `[{imgid, masks[], error?}]` |
 | `set_rating` | `{imgids[], rating?, reject?}` | `{ok:true}` |
 | `set_color_label` | `{imgids[], color, toggle?}` | `{ok:true}` |
 | `list_styles` | `{filter?, limit?}` | `{total, styles:[{name, description}]}` |
