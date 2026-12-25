@@ -1493,6 +1493,18 @@ changes (where available).
 - Fixed the export module's preset label disappearing after starting an
   export.
 
+- Removing a local copy, or its image from the library, is now always
+  refused while the original cannot be read. With sidecar files turned
+  off, this could delete the only reachable copy of a picture.
+
+- Fixed losing all preferences, or the contents of an XMP sidecar, when
+  darktable is interrupted or the disk is full while it saves them. The
+  previous file now stays until the new one is complete.
+
+- Fixed changes made during a session being lost on exit after reading
+  an old XMP sidecar with an unknown module. A sidecar whose history
+  cannot be read no longer removes the masks of the image either.
+
 ## Lua
 
 ### API Version
