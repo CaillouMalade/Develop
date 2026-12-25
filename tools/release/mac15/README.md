@@ -58,6 +58,10 @@ packs. The approved Mac T3 build then checks sizes and hashes, extracts into a n
 directory and builds using the SDK. It rejects Homebrew runtime paths,
 unknown binary edges, unresolved strong imports, incompatible library
 versions, wrong architectures and deployment floors above macOS 15.
+The published SDK also holds headers of an unused libjpeg-turbo with
+ABI 62. unpack leaves them out, since they shadowed those of the bundled
+ABI 80 library. abi.py checks the libjpeg headers that each object was
+compiled with, and the version that each project binary passes to libjpeg.
 The assembly stage preserves the source and notice checks in compliance.py.
 It adds the reviewed inventory before signing nested code, then seals
 the outer bundle last. Only an independently approved lock can reach

@@ -1,8 +1,15 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Verify thin arm64 Mach-O load commands and strong imports before and after relocation."""
 from collections import defaultdict
+import os
 from pathlib import Path
+import re
 import struct
+import subprocess
+import sys
+
+# version of the bundled libjpeg.8.dylib. It refuses callers built for another one
+JPEG = 80
 
 
 def inspect(path):
@@ -74,3 +81,48 @@ def audit(paths):
                 raise ValueError(f"incompatible dependency {name} -> {target}")
             row["edges"][link] = target
     return {name: item[0] for name, item in items.items()}
+
+
+def jpeg_headers(deps, include):
+    """Check every libjpeg header that the compiler really opened, whatever put it on its path."""
+    include = Path(include).resolve()
+    found = {Path(line.strip()) for line in deps.splitlines()
+             if Path(line.strip()).name in ("jpeglib.h", "jconfig.h", "jmorecfg.h", "jerror.h")}
+    if not {"jpeglib.h", "jconfig.h"} <= {path.name for path in found}:
+        raise ValueError("no libjpeg headers in the build dependencies")
+    if any(path.resolve().parent != include for path in found):
+        raise ValueError(f"unexpected libjpeg headers {sorted(map(str, found))}")
+    if not re.search(rf"^#define\s+JPEG_LIB_VERSION\s+{JPEG}\s*$", (include / "jconfig.h").read_text(), re.M):
+        raise ValueError(f"expected libjpeg version {JPEG}")
+
+
+def jpeg_calls(name, code):
+    """Check the version constant passed at each libjpeg initialization in otool -tV output."""
+    lines = code.splitlines()
+    calls = [i for i, line in enumerate(lines) if re.search(r"\sb[lr]*\s.*_jpeg_Create(?:Dec|C)ompress\b", line)]
+    for index in calls:
+        version = None
+        for line in reversed(lines[max(0, index - 16):index]):
+            write = re.search(r"\s(\S+)\s+[wx]1,(?:\s*#(0x[0-9a-f]+)$)?", line)
+            if write and not write[1].startswith(("st", "cmp", "cb", "tb")):
+                version = int(write[2], 16) if write[1] == "mov" and write[2] else None
+                break
+        if version != JPEG:
+            raise ValueError(f"{name} initializes libjpeg with version {version}, expected {JPEG}")
+    return len(calls)
+
+
+def jpeg_audit(paths):
+    for name, path in paths.items():
+        if any(b"_jpeg_Create" in symbol for names in inspect(path)[2].values() for symbol in names):
+            code = subprocess.check_output(["/usr/bin/otool", "-tV", path], text=True)
+            if not jpeg_calls(name, code):
+                raise ValueError(f"cannot find the libjpeg calls in {name}")
+
+
+if __name__ == "__main__":
+    build, include = sys.argv[1:]
+    include = Path(include).resolve()
+    # ninja reports paths relative to the build folder
+    os.chdir(build)
+    jpeg_headers(subprocess.check_output(["ninja", "-t", "deps"], text=True), include)

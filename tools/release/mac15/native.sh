@@ -59,4 +59,5 @@ if [[ "${4:-}" == --configure-only ]]; then exit 0; fi
 python3 -B "$source_dir/tools/release/develop.py" cache "$build_dir/CMakeCache.txt"
 export CPATH="$R/next/imaging/prefix/include:$R/target15/leaves1/prefix/include"
 cmake --build "$build_dir" --parallel 3
+python3 -B "$source_dir/tools/release/mac15/abi.py" "$build_dir" "$R/target15/abi8/prefix/include"
 cmake --install "$build_dir"

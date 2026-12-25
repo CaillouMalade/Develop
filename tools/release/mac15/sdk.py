@@ -9,7 +9,7 @@ import re
 import sys
 import zipfile
 
-from freeze import KIT, MARK, sha
+from freeze import KIT, MARK, UNUSED, sha
 
 URL = "https://github.com/CaillouMalade/Develop/releases/download/develop-evidence-20261224/"
 CODEC = "Contents/Resources/lib/libheif.1.dylib"
@@ -76,7 +76,7 @@ def unpack(pack, root, lock):
             raise ValueError("unexpected binary inventory")
         for entry in z.infolist():
             category, _, name = entry.filename.partition("/")
-            if category not in ("runtime", "sdk", "resources"):
+            if category not in ("runtime", "sdk", "resources") or category == "sdk" and UNUSED.fullmatch(name):
                 continue
             dst = safe(root / category, name)
             data = z.read(entry)

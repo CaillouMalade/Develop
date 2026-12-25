@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import re
 import sys
 import zipfile
 
@@ -14,6 +15,11 @@ PREFIXES = ("gtk15/prefix", "gtk15/protocol", "next/ort-prefix", "next/tiff",
             "next/imaging/prefix", "next/support/prefix", "next/support2/prefix", "next/magick/prefix",
             "next/media/prefix", "target15/abi8/prefix", "target15/deps1/prefix",
             "target15/leaves1/prefix", "target15/deps1/openssl-3.6.2")
+
+# leaves1 also has a libjpeg-turbo for ABI 62, which nothing links. Its headers
+# would shadow those in abi8, which match the bundled libjpeg.8.dylib
+UNUSED = re.compile(r"target15/leaves1/prefix/(?:include/(?:jconfig|jerror|jmorecfg|jpeglib|turbojpeg)\.h"
+                    r"|lib/pkgconfig/lib(?:turbo)?jpeg\.pc|lib/cmake/libjpeg-turbo/.*)")
 
 
 def sha(data):
@@ -71,7 +77,7 @@ def freeze(work, app, review, output):
                 if prefix == "next/tiff" and part == "lib/cmake":
                     continue
                 for path in sorted((work / prefix / part).rglob("*")):
-                    if not path.is_file():
+                    if not path.is_file() or UNUSED.fullmatch(path.relative_to(work).as_posix()):
                         continue
                     data = path.read_bytes()
                     if MARK in data or b"\0" in data:

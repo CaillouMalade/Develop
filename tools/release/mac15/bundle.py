@@ -8,7 +8,7 @@ import subprocess
 import sys
 
 from sdk import CODEC, metadata, safe, sha
-from abi import audit
+from abi import audit, jpeg_audit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import compliance
@@ -40,6 +40,7 @@ def assemble(root, install, evidence, app, version, revision, number, key):
     if key.encode() not in paths["Contents/Resources/lib/darktable/libdarktable.dylib"].read_bytes():
         raise ValueError("update public key missing")
     before = audit(paths)
+    jpeg_audit({name: paths[name] for name in layout["project"]})
     for name, src in paths.items():
         dest = safe(app, name)
         if dest.exists() or dest.is_symlink():

@@ -241,6 +241,48 @@ def desktop_thumbnail(executable, root, source):
     return output
 
 
+def desktop_relaunch(executable, root, source):
+    # Browsed thumbnails reach the disk cache when the editor quits. Only the
+    # next launch reads them back, with the same catalog.
+    root.mkdir()
+    env = isolated(root)
+    command = [executable, "--configdir", root / "config", "--cachedir", root / "cache",
+               "--tmpdir", root / "tmp", "--disable-opencl", "-t", "4", "--library", root / "library.db",
+               "--conf", "write_sidecar_files=never", "--conf", "show_splash_screen=false",
+               "--conf", "cache_disk_backend=true", "-d", "control", "-d", "cache", source]
+    quit_app = ("ObjC.import('AppKit'); function run(argv) { return "
+                "$.NSRunningApplication.runningApplicationWithProcessIdentifier(Number(argv[0])).terminate }")
+    for launch in ("first", "second"):
+        log = root / (launch + ".log")
+        cached = {p: p.read_bytes() for p in (root / "cache").glob("mipmaps-*.d/*/*.jpg")}
+        if launch == "second" and (not cached or not all(
+                data.startswith(b"\xff\xd8") and data.endswith(b"\xff\xd9") for data in cached.values())):
+            raise RuntimeError(f"expected complete JPEG thumbnails in the disk cache, found {list(cached)}")
+        wanted = "from disk cache" if launch == "second" else "[mipmap_cache] generate mip"
+        with log.open("xb") as output, subprocess.Popen(command, cwd=root, env=env, stdout=output,
+                                                       stderr=subprocess.STDOUT) as editor:
+            try:
+                deadline = time.monotonic() + 240
+                while wanted not in log.read_text(encoding="utf-8", errors="replace"):
+                    if editor.poll() is not None or time.monotonic() > deadline:
+                        raise RuntimeError(f"{launch} launch stopped early ({editor.returncode}), see {log}")
+                    time.sleep(0.2)
+                time.sleep(5)
+                if editor.poll() is not None:
+                    raise RuntimeError(f"{launch} launch exited with {editor.returncode}")
+                subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", "-e", quit_app, str(editor.pid)],
+                               check=True, timeout=30, stdout=subprocess.DEVNULL)
+                if editor.wait(timeout=60):
+                    raise RuntimeError(f"{launch} launch quit with {editor.returncode}")
+            finally:
+                if editor.poll() is None:
+                    editor.kill()
+        text = log.read_text(encoding="utf-8", errors="replace")
+        if "failed to decompress" in text or "Wrong JPEG library" in text:
+            raise RuntimeError(f"{launch} launch could not read a thumbnail, see {log}")
+        print(launch, "launch,", text.count("from disk cache"), "thumbnails read from the disk cache", flush=True)
+
+
 def _rgb(path):
     # Compare decoded samples only. History and export timestamps vary between files.
     png = path.read_bytes()
@@ -531,6 +573,12 @@ def smoke(cli, root, workflow=None, burst=False, studio=None):
         print("desktop initialized GTK and generated a decodable 256x192 JPEG from the DNG")
         desktop_editor(desktop, root / "Editor check", card / "one.png")
         desktop_editor(desktop, root / "Preview settings check", card / "raw.dng", preview=True)
+        if os.name != "nt":
+            photos = root / "photos"
+            photos.mkdir()
+            for name in ("one", "two", "three"):
+                run(str(card / (name + ".png")), str(photos / (name + ".jpg")), "--apply-custom-presets", "false")
+            desktop_relaunch(desktop, root / "Relaunch check", photos)
     if workflow:
         env["DEVELOP_TEST_ROOT"] = str(root)
         env["GTK_CSD"] = "0"

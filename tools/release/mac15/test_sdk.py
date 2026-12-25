@@ -4,9 +4,11 @@ import hashlib
 import io
 import zipfile
 from pathlib import Path
+import tempfile
 import unittest
 from unittest.mock import patch
 
+import abi
 import bundle
 import sdk
 
@@ -70,6 +72,57 @@ class Tests(unittest.TestCase):
             records["onnx"]["patches"] = []
             with self.assertRaisesRegex(ValueError, "missing or duplicate"):
                 sdk.check_patches(Path("."), {"components": records})
+
+    def test_jpeg_headers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            good, bad = Path(tmp) / "abi8", Path(tmp) / "leaves1"
+            for folder, version in ((good, 80), (bad, 62)):
+                folder.mkdir()
+                (folder / "jpeglib.h").touch()
+                (folder / "jconfig.h").write_text(f"#define JPEG_LIB_VERSION  {version}\n")
+
+            def deps(folder):
+                return f"a.o: #deps 2, deps mtime 1 (VALID)\n    {folder}/jpeglib.h\n    {folder}/jconfig.h\n\n"
+
+            abi.jpeg_headers(deps(good), good)
+            for text, folder in ((deps(bad), good), (deps(good) + deps(bad), good), (deps(bad), bad), ("", good)):
+                with self.assertRaises(ValueError):
+                    abi.jpeg_headers(text, folder)
+
+    def test_jpeg_unused(self):
+        root = "target15/leaves1/prefix/"
+        for name in ("include/jpeglib.h", "include/jconfig.h", "include/turbojpeg.h", "lib/pkgconfig/libjpeg.pc",
+                     "lib/cmake/libjpeg-turbo/libjpeg-turboConfig.cmake"):
+            self.assertTrue(sdk.UNUSED.fullmatch(root + name))
+            self.assertFalse(sdk.UNUSED.fullmatch(root.replace("leaves1", "abi8") + name))
+        for name in ("include/png.h", "include/openjpeg-2.5/openjpeg.h", "lib/pkgconfig/libpng.pc"):
+            self.assertFalse(sdk.UNUSED.fullmatch(root + name))
+
+    def test_jpeg_calls(self):
+        # the first call is from the 0.2.3 package, which crashed reading its first thumbnail
+        call = "0000000000305f5c\tbl\t0x3bfadc ; symbol stub for: _jpeg_CreateDecompress\n"
+        old = "0000000000305f48\tmov\tw1, #0x3e\n0000000000305f58\tmov\tw2, w8\n"
+        new = old.replace("0x3e", "0x50")
+        self.assertEqual(abi.jpeg_calls("new", new + call), 1)
+        self.assertEqual(abi.jpeg_calls("none", new), 0)
+        for text in (old + call, call, new + call + old + call, new + "0\tmov\tw1, w9\n" + call):
+            with self.assertRaises(ValueError):
+                abi.jpeg_calls("bad", text)
+
+    def test_jpeg_audit(self):
+        def inspect(path):
+            return {}, set(), {"@rpath/libjpeg.8.dylib": {path.name.encode()}}
+
+        paths = {"plugin": Path("_jpeg_CreateCompress"), "other": Path("_jpeg_destroy")}
+        code = "0\tmov\tw1, #{}\n4\tbl\t0x8 ; symbol stub for: _jpeg_CreateCompress\n"
+        with patch.object(abi, "inspect", inspect), patch.object(abi.subprocess, "check_output") as otool:
+            otool.return_value = code.format("0x50")
+            abi.jpeg_audit(paths)
+            otool.assert_called_once()
+            for text in (code.format("0x3e"), ""):
+                otool.return_value = text
+                with self.assertRaises(ValueError):
+                    abi.jpeg_audit(paths)
 
     def test_order(self):
         app = Path("Develop.app")
