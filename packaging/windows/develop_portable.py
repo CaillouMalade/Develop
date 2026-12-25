@@ -17,6 +17,18 @@ ROOT = Path(__file__).resolve().parents[2]
 EXCLUDE = {"bin/darktable-rs-identify.exe", "share/darktable/tools/purge_nonexistent_images.bat"}
 CA_SOURCE = "share/curl/curl-ca-bundle.crt"
 CA_DEFAULT = "etc/ssl/certs/ca-bundle.crt"
+# Part of every supported Windows. Do not look in System32 instead: build hosts
+# also have the Visual C++ runtime and other optional software there.
+WINDOWS_DLLS = frozenset(name + ".dll" for name in """
+    advapi32 bcrypt bcryptprimitives comctl32 comdlg32 crypt32 d3d12 dbghelp directml dnsapi dwmapi
+    dwrite dxgi gdi32 gdiplus hid imm32 iphlpapi kernel32 mscms msimg32 msvcrt ncrypt ntdll ole32
+    oleaut32 opengl32 prntvpt psapi rpcrt4 secur32 setupapi shell32 shlwapi user32 userenv usp10
+    version winmm wldap32 ws2_32 xmllite""".split()) | {"winspool.drv"}
+# The GPL does not allow shipping Microsoft's runtime with the application, see
+# https://www.gnu.org/licenses/gpl-faq.html#WindowsRuntimeAndGPL
+VC_RUNTIME = re.compile(r"(?:atl|concrt|mfcm?|msvc[pr]|vcamp|vccorlib|vcomp|vcruntime)[0-9]\w*\.dll")
+# loaded when AI is first used, so only this may need the Visual C++ runtime
+ON_DEMAND = re.compile(r"onnxruntime\w*\.dll")
 REQUIRED = (
     CA_SOURCE, CA_DEFAULT,
     "bin/Develop.exe", "bin/darktable-cli.exe", "bin/libdarktable.dll",
@@ -82,15 +94,25 @@ def imports_of(files, prefix):
 
 
 def dependencies(app, prefix, collect=False):
-    system = Path(os.environ["SYSTEMROOT"]) / "System32"
     files = [p for p in app.rglob("*") if p.suffix.lower() in (".exe", ".dll")
              and p.relative_to(app).as_posix() not in EXCLUDE]
-    count = 0
+    for path in files:
+        if VC_RUNTIME.fullmatch(path.name.lower()):
+            raise ValueError(f"cannot redistribute {path.name}")
+    on_demand = [p for p in files if ON_DEMAND.fullmatch(p.name.lower())]
+    files = [p for p in files if p not in on_demand]
+    optional = imports_of(on_demand, prefix) if on_demand else set()
+    count = len(on_demand)
     extra = {}
     seen = set()
     while files:
         count += len(files)
         imports = imports_of(files, prefix)
+        for name in imports:
+            if VC_RUNTIME.fullmatch(name.lower()) or ON_DEMAND.fullmatch(name.lower()):
+                raise ValueError(f"startup must not depend on {name}")
+        imports |= {name for name in optional if not VC_RUNTIME.fullmatch(name.lower())}
+        optional = set()
         files = []
         for name in sorted(imports):
             key = name.lower()
@@ -101,7 +123,7 @@ def dependencies(app, prefix, collect=False):
             seen.add(key)
             if Path(name).name != name:
                 raise ValueError(f"invalid import name {name}")
-            if (app / "bin" / name).is_file() or (system / name).is_file():
+            if key in WINDOWS_DLLS or (app / "bin" / name).is_file():
                 continue
             dep = prefix / "bin" / name
             if not collect or not dep.is_file() or dep.is_symlink():
@@ -110,6 +132,25 @@ def dependencies(app, prefix, collect=False):
             files.append(dep)
     print(f"Checked {count} x86-64 binaries and {len(seen)} imported libraries")
     return extra
+
+
+def smoke_without_vc_runtime(app, out):
+    """Run the smoke test as on a PC that never had the Visual C++ runtime."""
+    copy = out / "No VC runtime"
+    shutil.copytree(app, copy, copy_function=os.link)
+    ort = copy / "bin/onnxruntime.dll"
+    data = ort.read_bytes()
+    # Build hosts have the runtime in System32. An import that does not exist
+    # makes Windows refuse to load the library for the same reason.
+    changed = data.replace(b"VCRUNTIME140.dll\0", b"NO_VCRUNTIME.dll\0")
+    if changed == data:
+        raise ValueError("expected ONNX Runtime to import the Visual C++ runtime")
+    # break the hard link first, the packaged file must not change
+    ort.unlink()
+    ort.write_bytes(changed)
+    subprocess.run([sys.executable, "-B", ROOT / "src/tests/develop_smoke.py",
+                    copy / "bin/darktable-cli.exe", out / "No VC runtime test"], check=True)
+    shutil.rmtree(copy, ignore_errors=True)
 
 
 def notices(prefix, included):
@@ -148,8 +189,7 @@ def package(install, prefix, onnx, out, revision):
     if evidence:
         helper = install / "bin/develop-update.exe"
         for dll in imports_of([helper], prefix):
-            if not dll.lower().startswith(("api-ms-", "ext-ms-")) and not (
-                    Path(os.environ["SYSTEMROOT"]) / "System32" / dll).is_file():
+            if not dll.lower().startswith(("api-ms-", "ext-ms-")) and dll.lower() not in WINDOWS_DLLS:
                 raise ValueError(f"non-system updater import {dll}")
         # CMake copies the stock codec's dependencies before substitution.
         for name in list(content):
@@ -231,6 +271,7 @@ def package(install, prefix, onnx, out, revision):
     dependencies(app, prefix)
     subprocess.run([sys.executable, "-B", ROOT / "src/tests/develop_smoke.py",
                     app / "bin/darktable-cli.exe", out / "Synthetic test"], check=True)
+    smoke_without_vc_runtime(app, out)
     if evidence:
         archive = Path(base + ".zip")
     with archive.open("rb") as fp:

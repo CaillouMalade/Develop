@@ -166,6 +166,48 @@ class Release(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "forbidden dependency"):
                     develop_bundle.relocate(app, prefix)
 
+    def test_vc_runtime(self):
+        import sys
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "packaging/windows"))
+        import develop_portable
+
+        # the host having a library must not make it a valid dependency
+        system = self.root / "System32"
+        system.mkdir()
+        for name in ("VCRUNTIME140.dll", "onnxruntime.dll", "vendor.dll"):
+            (system / name).write_bytes(b"fixture")
+        folder = self.root / "Develop/bin"
+        folder.mkdir(parents=True)
+        runtime = {"KERNEL32.dll", "MSVCP140.dll", "MSVCP140_1.dll", "VCRUNTIME140.dll", "VCRUNTIME140_1.dll"}
+        imports = {"Develop.exe": {"KERNEL32.dll", "libdarktable.dll"},
+                   "libdarktable.dll": {"d3d12.dll", "WINSPOOL.DRV", "api-ms-win-crt-heap-l1-1-0.dll"},
+                   "onnxruntime.dll": runtime, "onnxruntime_providers_shared.dll": {"VCRUNTIME140.dll"}}
+        for name in imports:
+            (folder / name).write_bytes(b"fixture")
+
+        def imports_of(files, prefix):
+            return set().union(*(imports[p.name] for p in files))
+
+        def check():
+            return develop_portable.dependencies(folder.parent, self.root / "prefix", collect=True)
+
+        with patch.dict(os.environ, SYSTEMROOT=str(self.root)), patch.object(
+                develop_portable, "imports_of", side_effect=imports_of):
+            self.assertEqual(check(), {})
+            for name in (*sorted(runtime - {"KERNEL32.dll"}), "onnxruntime.dll"):
+                imports["libdarktable.dll"].add(name)
+                with self.assertRaisesRegex(ValueError, "startup must not depend on " + name):
+                    check()
+                imports["libdarktable.dll"].remove(name)
+            for user in ("libdarktable.dll", "onnxruntime.dll"):
+                imports[user].add("vendor.dll")
+                with self.assertRaisesRegex(ValueError, "unresolved import vendor.dll"):
+                    check()
+                imports[user].remove("vendor.dll")
+            (folder / "vcruntime140.dll").write_bytes(b"fixture")
+            with self.assertRaisesRegex(ValueError, "cannot redistribute"):
+                check()
+
     def test_packages(self):
         for platform in develop.PLATFORMS:
             mac = platform.startswith("mac")
