@@ -1169,7 +1169,8 @@ static int32_t _control_remove_images_job_run(dt_job_t *job)
          filename, exist_count);
       g_free(filename);
     }
-    else
+    // an image that has to stay must not get the remove flag below
+    else if(!dt_image_local_copy_reset(imgid))
     {
       dt_util_str_cat(&really_removed, really_removed?",%d":"%d", imgid);
       dt_image_remove(imgid);
@@ -1476,14 +1477,14 @@ static int32_t _control_delete_images_job_run(dt_job_t *job)
 
     const int duplicates = dt_image_count_same_file(imgid);
 
+    // first check for local copies, never delete a file whose
+    // original file is not accessible
+    if(dt_image_local_copy_reset(imgid))
+      goto delete_next_file;
+
     // remove from disk:
     if(duplicates == 1)
     {
-      // first check for local copies, never delete a file whose
-      // original file is not accessible
-      if(dt_image_local_copy_reset(imgid))
-        goto delete_next_file;
-
       // there are no further duplicates so we can remove the source
       // data file
       delete_status = delete_file_from_disk(filename, &delete_on_error);

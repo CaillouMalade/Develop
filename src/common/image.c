@@ -387,30 +387,30 @@ dt_imageio_write_xmp_t dt_image_get_xmp_mode()
   return res;
 }
 
+// read a byte rather than trust the folder entry: an empty file or one we may
+// not open is no replacement for a local copy
+static gboolean _original_is_readable(const dt_imgid_t imgid)
+{
+  char pathname[PATH_MAX] = { 0 };
+  dt_image_full_path(imgid, pathname, sizeof(pathname), NULL);
+  if(!g_file_test(pathname, G_FILE_TEST_IS_REGULAR)) return FALSE;
+
+  FILE *f = g_fopen(pathname, "rb");
+  if(!f) return FALSE;
+  const gboolean readable = fgetc(f) != EOF;
+  fclose(f);
+  return readable;
+}
+
 gboolean dt_image_safe_remove(const dt_imgid_t imgid)
 {
-  // always safe to remove if we do not have .xmp
-  // FIXME ?? we might have remaining sidecar files from a situation with enabled writing.
-  // Do we want to test and possibly remove them?
-  if(dt_image_get_xmp_mode() == DT_WRITE_XMP_NEVER)
-    return TRUE;
-
-  // check whether the original file is accessible
   char pathname[PATH_MAX] = { 0 };
   gboolean from_cache = TRUE;
 
   dt_image_full_path(imgid, pathname, sizeof(pathname), &from_cache);
 
-  if(!from_cache)
-    return TRUE;
-
-  else
-  {
-    // finally check if we have a .xmp for the local copy. If no
-    // modification done on the local copy it is safe to remove.
-    g_strlcat(pathname, ".xmp", sizeof(pathname));
-    return !g_file_test(pathname, G_FILE_TEST_EXISTS);
-  }
+  // the local copy may be the only picture left, with or without a sidecar
+  return !from_cache || _original_is_readable(imgid);
 }
 
 void dt_image_full_path(const dt_imgid_t imgid,
@@ -3264,22 +3264,32 @@ gboolean dt_image_local_copy_set(const dt_imgid_t imgid)
 
   if(!g_file_test(destpath, G_FILE_TEST_EXISTS))
   {
+    // copy under another name first: an interrupted copy at destpath would
+    // pass for a whole picture from then on
+    gchar *partpath = g_strconcat(destpath, ".part", NULL);
     GFile *src = g_file_new_for_path(srcpath);
-    GFile *dest = g_file_new_for_path(destpath);
+    GFile *part = g_file_new_for_path(partpath);
 
     // copy image to cache directory
     GError *gerror = NULL;
 
-    if(!g_file_copy(src, dest, G_FILE_COPY_NONE, NULL, NULL, NULL, &gerror))
+    const gboolean copied =
+      g_file_copy(src, part, G_FILE_COPY_OVERWRITE, NULL, NULL, NULL, &gerror)
+      && g_rename(partpath, destpath) == 0;
+    if(!copied)
     {
+      dt_print(DT_DEBUG_ALWAYS, "[dt_image_local_copy_set] cannot copy '%s' to '%s': %s",
+               srcpath, destpath, gerror ? gerror->message : "rename failed");
       dt_control_log(_("cannot create local copy."));
-      g_object_unref(dest);
-      g_object_unref(src);
-      return TRUE;
+      g_unlink(partpath);
     }
 
-    g_object_unref(dest);
+    g_clear_error(&gerror);
+    g_object_unref(part);
     g_object_unref(src);
+    g_free(partpath);
+
+    if(!copied) return TRUE;
   }
 
   // the sidecar travels with the copy so masks stay readable while the
@@ -3367,13 +3377,11 @@ gboolean dt_image_local_copy_reset(const dt_imgid_t imgid)
 
   from_cache = TRUE;
   dt_image_full_path(imgid, locppath, sizeof(locppath), &from_cache);
-  dt_image_path_append_version(imgid, locppath, sizeof(locppath));
-  g_strlcat(locppath, ".xmp", sizeof(locppath));
 
-  // a local copy exists, but the original is not accessible
+  // a local copy exists, but the original is not accessible. looking for its
+  // .xmp instead would miss it whenever sidecars are not written
 
-  if(g_file_test(locppath, G_FILE_TEST_EXISTS)
-     && !g_file_test(destpath, G_FILE_TEST_EXISTS))
+  if(from_cache && !_original_is_readable(imgid))
   {
     dt_control_log(_("cannot remove local copy when the original file is not accessible."));
     return TRUE;
@@ -3409,10 +3417,28 @@ gboolean dt_image_local_copy_reset(const dt_imgid_t imgid)
       return TRUE;
     }
 
-    GFile *dest = g_file_new_for_path(locppath);
+    // first sync the xmp with the original picture. if that fails, the xmp of
+    // the local copy may be the only one with the edits made offline
+    gchar locxmp[PATH_MAX] = { 0 };
+    g_strlcpy(locxmp, locbase, sizeof(locxmp));
+    g_strlcat(locxmp, ".xmp", sizeof(locxmp));
+    if(dt_image_write_sidecar_file(imgid) && g_file_test(locxmp, G_FILE_TEST_EXISTS))
+    {
+      dt_print(DT_DEBUG_ALWAYS,
+               "[dt_image_local_copy_reset] cannot write the sidecar of '%s', keeping '%s'",
+               destpath, locxmp);
+      dt_control_log(_("cannot remove local copy: its sidecar file could not be written back"));
+      return TRUE;
+    }
 
-    // first sync the xmp with the original picture
-    dt_image_write_sidecar_file(imgid);
+    // the drive may have gone away while the sidecars were written
+    if(!_original_is_readable(imgid))
+    {
+      dt_control_log(_("cannot remove local copy when the original file is not accessible."));
+      return TRUE;
+    }
+
+    GFile *dest = g_file_new_for_path(locppath);
 
     // delete image from cache directory only if there is no other
     // local cache image referencing it for example duplicates are all

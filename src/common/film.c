@@ -489,11 +489,18 @@ void dt_film_remove(const dt_filmid_t id)
   while(sqlite3_step(stmt) == SQLITE_ROW)
   {
     const dt_imgid_t imgid = sqlite3_column_int(stmt, 0);
-    dt_image_local_copy_reset(imgid);
+    // it has told the user why, and the copy needs its image in the library
+    if(dt_image_local_copy_reset(imgid))
+    {
+      remove_ok = FALSE;
+      break;
+    }
     dt_mipmap_cache_remove(imgid);
     dt_image_cache_remove(imgid);
   }
   sqlite3_finalize(stmt);
+
+  if(!remove_ok) return;
 
   // due to foreign keys, all images with references to the film roll are deleted,
   // and likewise all entries with references to those images
