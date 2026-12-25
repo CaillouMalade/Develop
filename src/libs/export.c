@@ -23,6 +23,7 @@
 #include "common/delivery.h"
 #include "common/colorspaces.h"
 #include "common/darktable.h"
+#include "common/edit_batch.h"
 #include "common/debug.h"
 #include "common/image.h"
 #include "common/presets.h"
@@ -385,6 +386,8 @@ static void _export_with_current_settings(dt_lib_module_t *self, const char *rec
                                           const GList *targets, const gboolean pending)
 {
   dt_lib_export_t *d = self->data;
+
+  if(!dt_edit_batch_can_export(targets)) return;
 
   /* write current history changes so nothing gets lost, do that only
      in the darkroom as there is nothing to be saved when in the

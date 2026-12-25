@@ -3895,10 +3895,18 @@ static gboolean _linked(gpointer reopen)
         rows[i] = _params(ids[i], "exposure", &params[i]);
       }
       CHECK(_edit(s, exposure, "1.25"));
+      dt_studio_link_commit();
+      CHECK(_progress().running && !_progress().done);
+      dt_control_export(dt_studio_targets(), 128, 128, 0, 0, FALSE, FALSE, FALSE, FALSE, 1.,
+                        FALSE, "", FALSE, DT_COLORSPACE_NONE, NULL, DT_INTENT_PERCEPTUAL, 0, "");
+      CHECK(strstr(darktable.control->log_message[(darktable.control->log_pos - 1) & (DT_CTL_LOG_SIZE - 1)],
+                   "linked edit in progress"));
+      g_print("immediate export blocked while a linked edit was queued\n");
       start = g_get_monotonic_time();
       break;
     case 6:
       WAIT(_progress().done == 4 && !_progress().running);
+      CHECK(dt_edit_batch_can_export(&(GList){ .data = GINT_TO_POINTER(ids[1]) }));
       g_print("linked edit reached 4 images in %d ms\n", (int)((g_get_monotonic_time() - start) / 1000));
       CHECK(!_progress().issues && !_journals());
       OTHERS

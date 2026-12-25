@@ -58,6 +58,7 @@ gboolean dt_edit_patch_add(dt_edit_patch_t *patch, const struct dt_iop_module_t 
 gboolean dt_edit_batch_submit(dt_edit_patch_t *patch, GList *targets, gboolean join_undo);
 /** keep submitted work waiting while a gesture is in progress */
 void dt_edit_batch_hold(gboolean hold);
+gboolean dt_edit_batch_can_export(const GList *images);
 /** apply the edits still waiting for one photo now. Call this before the editor
     loads it */
 void dt_edit_batch_finish(dt_imgid_t imgid);

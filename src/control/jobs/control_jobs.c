@@ -21,6 +21,7 @@
 #include "common/collection.h"
 #include "common/delivery.h"
 #include "common/darktable.h"
+#include "common/edit_batch.h"
 #include "common/debug.h"
 #include "common/exif.h"
 #include "common/film.h"
@@ -2821,6 +2822,11 @@ void dt_control_export_recipe(GList *imgid_list,
   if(!imgid_list)
   {
     dt_control_log(_("select images to export"));
+    return;
+  }
+  if(!dt_edit_batch_can_export(imgid_list))
+  {
+    g_list_free(imgid_list);
     return;
   }
   dt_job_t *job = dt_control_job_create(&_control_export_job_run, "export");

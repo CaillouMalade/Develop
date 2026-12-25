@@ -1028,6 +1028,26 @@ gboolean dt_edit_batch_submit(dt_edit_patch_t *patch, GList *targets, const gboo
   return any;
 }
 
+gboolean dt_edit_batch_can_export(const GList *images)
+{
+  for(const GList *it = images; it; it = it->next)
+  {
+    const dt_imgid_t id = GPOINTER_TO_INT(it->data);
+    for(GList *l = _state.interrupted; l; l = l->next)
+      if(_pending(l->data, id))
+      {
+        dt_control_log(_("finish or dismiss the interrupted linked edit before exporting"));
+        return FALSE;
+      }
+    for(GList *l = _state.queue; l; l = l->next)
+      if(_pending(l->data, id)) goto busy;
+  }
+  if(!_state.held) return TRUE;
+busy:
+  dt_control_log(_("linked edit in progress, export again when it finishes"));
+  return FALSE;
+}
+
 void dt_edit_batch_hold(const gboolean hold)
 {
   if(_state.held == hold) return;
