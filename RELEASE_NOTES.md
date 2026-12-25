@@ -160,7 +160,10 @@ changes (where available).
   the whole selection, leaving every other setting of each photo alone.
   One undo takes it back everywhere. Photos that cannot take the change
   are skipped and listed with the reason, and an edit interrupted by a
-  crash can be finished at the next start.
+  crash can be finished at the next start. Relative mode adds the change
+  to each photo's own exposure or layer slider value. Right-click a
+  tool's copy button to choose individual sliders. Export now asks you
+  to wait if a selected photo still has a linked edit pending.
 
 - Develop now moves between its states with short animations. Tool
   sections slide open and shut, the tool tabs, drawers, browser and
