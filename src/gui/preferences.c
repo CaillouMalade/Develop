@@ -828,10 +828,14 @@ static GtkWidget *_settings_navigation(GtkWidget *stack)
   return nav;
 }
 
+static gboolean _show_ai = FALSE;
+
 void dt_gui_preferences_show()
 {
   dt_stop_backthumbs_crawler(FALSE);
   GtkWindow *win = GTK_WINDOW(dt_ui_main_window(darktable.gui->ui));
+  const gboolean ai = _show_ai;
+  _show_ai = FALSE;
   _preferences_dialog =
     gtk_dialog_new_with_buttons(_("Develop preferences"), win,
                                 GTK_DIALOG_DESTROY_WITH_PARENT | GTK_DIALOG_MODAL,
@@ -885,6 +889,9 @@ void dt_gui_preferences_show()
                                                             current_view));
   }
 
+  if(ai && gtk_stack_get_child_by_name(GTK_STACK(stack), "AI"))
+    gtk_stack_set_visible_child_name(GTK_STACK(stack), "AI");
+
   (void)dt_gui_dialog_run(GTK_DIALOG(_preferences_dialog));
 
 #ifdef USE_LUA
@@ -899,6 +906,12 @@ void dt_gui_preferences_show()
 
   dt_start_backthumbs_crawler();
   DT_CONTROL_SIGNAL_RAISE(DT_SIGNAL_PREFERENCES_CHANGE);
+}
+
+void dt_gui_preferences_show_ai(void)
+{
+  _show_ai = TRUE;
+  dt_gui_preferences_show();
 }
 
 static void cairo_destroy_from_pixbuf(guchar *pixels,

@@ -19,7 +19,7 @@ typedef struct dt_studio_layer_id_t
 struct dt_studio_layers_t
 {
   dt_studio_layer_id_t current;
-  GtkWidget *list, *scroll, *actions, *show, *advanced, *status, *fill;
+  GtkWidget *list, *scroll, *actions, *show, *advanced, *status, *found, *fill;
   guint64 signature;
 };
 
@@ -154,6 +154,7 @@ static void _layer_options(GtkButton *anchor, gpointer unused)
     dt_studio_text_button(_("new empty layer"), _("paint the areas to adjust"), G_CALLBACK(_create), NULL),
     dt_studio_text_button(_("new filled layer"), _("adjust the entire image"), G_CALLBACK(_create),
                           GINT_TO_POINTER(TRUE)));
+  dt_studio_masks_layer_choices(body);
   GtkWidget *popup = dt_studio_popover(GTK_WIDGET(anchor), body);
   g_object_set_data(G_OBJECT(popup), "studio-image", GINT_TO_POINTER(darktable.develop->image_storage.id));
 }
@@ -211,6 +212,7 @@ static gboolean _thumbnail(GtkWidget *widget, cairo_t *cr, dt_studio_layer_id_t 
   const int height = gtk_widget_get_allocated_height(widget);
   dt_dev_pixelpipe_t *pipe = m->dev->preview_pipe;
   const gboolean shaped = _shapes(m);
+  const gboolean pending = shaped && dt_studio_masks_pending(m);
   guint32 *pixels = g_object_get_data(G_OBJECT(widget), "layer-pixels");
   if(shaped && pipe && !dt_pthread_mutex_trylock(&pipe->busy_mutex))
   {
@@ -236,7 +238,7 @@ static gboolean _thumbnail(GtkWidget *widget, cairo_t *cr, dt_studio_layer_id_t 
     dt_pthread_mutex_unlock(&pipe->busy_mutex);
   }
   cairo_save(cr);
-  if(pixels && shaped)
+  if(pixels && shaped && !pending)
   {
     cairo_surface_t *surface = cairo_image_surface_create_for_data((guchar *)pixels, CAIRO_FORMAT_RGB24,
                                                                    MASK_W, MASK_H, MASK_W * 4);
@@ -247,10 +249,19 @@ static gboolean _thumbnail(GtkWidget *widget, cairo_t *cr, dt_studio_layer_id_t 
   }
   else
   {
-    const double v = shaped ? .3 : _filled(m) ? 1. : .02;
+    const double v = shaped && !pending ? .3 : _filled(m) && !shaped ? 1. : .02;
     cairo_set_source_rgb(cr, v, v, v);
     cairo_paint(cr);
-    if(shaped)
+    if(pending)
+    {
+      const double dash = height / 8.;
+      cairo_set_source_rgb(cr, .85, .85, .85);
+      cairo_set_line_width(cr, DT_PIXEL_APPLY_DPI(1.));
+      cairo_set_dash(cr, &dash, 1, 0.);
+      cairo_rectangle(cr, 1.5, 1.5, width - 3., height - 3.);
+      cairo_stroke(cr);
+    }
+    else if(shaped)
     {
       cairo_set_source_rgb(cr, .85, .85, .85);
       cairo_arc(cr, width / 2., height / 2., height * .3, 0., 2. * M_PI);
@@ -423,6 +434,8 @@ void dt_studio_layers_build(dt_studio_t *s, GtkWidget *header, GtkWidget *body)
     gtk_widget_set_name(b, ids[i - DS_BRUSH]);
     dt_gui_box_add(buttons, b);
   }
+  GtkWidget *select = dt_studio_masks_button();
+  if(select) dt_gui_box_add(buttons, select);
   layers->show = dt_studio_button(DS_EYE, 16, NULL, _("show this mask on the image"), G_CALLBACK(_show), s);
   layers->advanced = dt_studio_text_button(_("refine..."), _("combine shapes, change falloff or refine this mask"),
                                             G_CALLBACK(_advanced), s);
@@ -433,7 +446,9 @@ void dt_studio_layers_build(dt_studio_t *s, GtkWidget *header, GtkWidget *body)
   layers->fill = dt_studio_text_button(_("fill"), _("switch between an empty and a full mask"),
                                         G_CALLBACK(_fill), s);
   gtk_widget_set_name(layers->fill, "studio-layer-fill");
-  layers->actions = dt_gui_vbox(buttons, dt_gui_hbox(dt_gui_expand(layers->status), layers->fill));
+  gtk_widget_set_name(layers->status, "studio-layer-status");
+  layers->found = dt_studio_masks_actions();
+  layers->actions = dt_gui_vbox(buttons, dt_gui_hbox(dt_gui_expand(layers->status), layers->found, layers->fill));
   dt_gui_add_class(layers->actions, "ds-context");
   dt_gui_box_add(body, layers->scroll, layers->actions);
 }
@@ -484,11 +499,15 @@ void dt_studio_layers_update(dt_studio_t *s)
   if(!m) return;
   const gboolean shapes = _shapes(m);
   gtk_widget_set_visible(layers->fill, !shapes);
+  const char *reason = NULL;
+  const char *found = dt_studio_masks_status(m, layers->found, &reason);
   const gchar *status = !m->enabled ? _("layer hidden")
+                         : found ? found
                          : shapes ? _("mask on image") : _filled(m) ? _("full image") : _("empty mask - draw to apply");
   gchar *title = dt_studio_title(status);
   if(g_strcmp0(gtk_label_get_text(GTK_LABEL(layers->status)), title))
     gtk_label_set_text(GTK_LABEL(layers->status), title);
+  gtk_widget_set_tooltip_text(layers->status, reason);
   g_free(title);
   gchar *fill = dt_studio_title(_filled(m) ? _("empty") : _("fill"));
   if(g_strcmp0(gtk_button_get_label(GTK_BUTTON(layers->fill)), fill))

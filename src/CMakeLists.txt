@@ -196,6 +196,7 @@ FILE(GLOB SOURCE_FILES
   "gui/studio_import.c"
   "gui/studio_layers.c"
   "gui/studio_link.c"
+  "gui/studio_masks.c"
   "gui/studio_optics.c"
   "gui/studio_controls.c"
   "gui/studio_list.c"

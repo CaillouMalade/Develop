@@ -123,6 +123,20 @@ optional `DEVELOP_TEST_MODELS` directory containing the extracted
 AI-enabled build, the test also opens object selection from the cursor row,
 adds and subtracts points and commits a path to a new local adjustment.
 The model is optional and excluded from the archives.
+
+`--masks` tests the masks of a subject or the sky with a synthetic model that
+is part of the source: undo while one is computed, copies to several photos,
+cancel and retry, updates during an export, a killed session and a missing model.
+`--without-ai <develop-test-studio.exe>` of a build with `-DUSE_AI=OFF` then opens
+the same library.
+
+Four unit tests do not build on Windows with GCC 16, on `46d0e0c` as before it:
+`test_imageio_jpeg` (order of the Winsock headers), `test_presenter_choose`
+(`dllimport` of a wrapped GLib function), `test_flexi_presets` and
+`test_flexi_preset_masks` (names that `io.h` declares). With the warnings allowed
+and the functions renamed in a copy they pass. The regular Windows test run does
+not cover a failed libjpeg start, the choice of the presenter backend, or mask
+presets and their styles.
 These tests do not establish camera-specific rendering, hardware acceleration,
 or Mac GUI behavior. See the [continuous workspace](Studio.md) for current defaults
 and the [preview guide](Workspace.md) for the original panels.

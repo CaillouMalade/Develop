@@ -70,7 +70,7 @@ typedef struct dt_studio_t
   guint refresh_id, pending_id;
   int count, selected, viewer_width, viewer_height;
   gboolean short_view, linked, relative;
-  GtkWidget *link, *link_pill, *link_relative;
+  GtkWidget *link, *link_pill, *link_relative, *mask_pill;
   GtkWidget *loading;
   dt_imgid_t preview_id, fit_image;
   double fit_stops;
@@ -216,6 +216,8 @@ dt_imgid_t dt_studio_cull_item(gboolean grid, int index, int *group, int *length
 void dt_studio_cull_show(gboolean grid, int index);
 void dt_studio_review_layout(dt_studio_t *s);
 void dt_studio_browser_filter(dt_studio_t *s, int filter);
+// show these images alone until another filter is chosen, NULL for all
+void dt_studio_browser_only(dt_studio_t *s, const GList *images);
 void dt_studio_reparent(GtkWidget *widget, GtkWidget *box, int position);
 GtkWidget *dt_studio_popover(GtkWidget *anchor, GtkWidget *body);
 GtkWidget *dt_studio_text_button(const char *label, const char *tip, GCallback callback, gpointer data);
@@ -272,6 +274,18 @@ GtkWidget *dt_studio_link_new(dt_studio_t *s);
 void dt_studio_link_update(dt_studio_t *s);
 void dt_studio_link_cleanup(dt_studio_t *s);
 gboolean dt_studio_link_waiting(void);
+GtkWidget *dt_studio_masks_new(dt_studio_t *s);
+void dt_studio_masks_update(dt_studio_t *s);
+void dt_studio_masks_cleanup(dt_studio_t *s);
+// the button that adds a mask found by a model, NULL in builds without AI
+GtkWidget *dt_studio_masks_button(void);
+void dt_studio_masks_layer_choices(GtkWidget *box);
+GtkWidget *dt_studio_masks_actions(void);
+// what to show for the layer, with the actions that go with it. NULL when it
+// has no such mask
+const char *dt_studio_masks_status(const struct dt_iop_module_t *module, GtkWidget *actions,
+                                   const char **reason);
+gboolean dt_studio_masks_pending(const struct dt_iop_module_t *module);
 void dt_studio_link_balance(const char *field, float value);
 // keep changes that were measured from one image away from the others
 void dt_studio_link_pause(gboolean pause);

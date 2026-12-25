@@ -3,15 +3,19 @@
 #include "common/darktable.h"
 #include "bauhaus/bauhaus.h"
 #include "common/assets.h"
+#include "common/ai_models.h"
 #include "common/collection.h"
 #include "common/colorlabels.h"
 #include "common/database.h"
 #include "common/debug.h"
 #include "common/delivery.h"
+#include "common/dtdata.h"
 #include "common/edit_batch.h"
 #include "common/exif.h"
 #include "common/history.h"
 #include "common/image.h"
+#include "common/image_cache.h"
+#include "common/mask_refresh.h"
 #include "common/mipmap_cache.h"
 #include "common/ratings.h"
 #include "common/selection.h"
@@ -58,8 +62,24 @@ static int audit_scale;
 static unsigned char vignette_shape[512];
 static gint64 deadline;
 
+#ifdef HAVE_AI
+// keeps masks on their way for as long as a test needs to look at them
+static void _hold_model(const gboolean hold)
+{
+  static gboolean held;
+  if(held == hold) return;
+  held = hold;
+  if(hold) g_mutex_lock(dt_ai_inference_lock());
+  else g_mutex_unlock(dt_ai_inference_lock());
+}
+#endif
+
 static gboolean _fail(const char *condition, const int line)
 {
+#ifdef HAVE_AI
+  // or the end of the program would wait for them
+  _hold_model(FALSE);
+#endif
   g_printerr("studio step %d, line %d failed: %s\n", step - 1, line, condition);
   dt_control_quit();
   return G_SOURCE_REMOVE;
@@ -1067,7 +1087,12 @@ static gboolean _editor(dt_studio_t *s, GtkWidget *area, dt_imgid_t a, dt_imgid_
       WAIT(popup && gtk_widget_get_opacity(popup) > .99);
       GtkWidget *body = gtk_bin_get_child(GTK_BIN(popup));
       CHECK(gtk_popover_get_relative_to(GTK_POPOVER(popup)) == _find(s->viewerbar, "studio-add-layer-options"));
+#ifdef HAVE_AI
+      CHECK(_find(body, "studio-new-subject-layer") && _find(body, "studio-new-background-layer"));
+      CHECK(dt_gui_container_num_children(GTK_CONTAINER(body)) == 4);
+#else
       CHECK(dt_gui_container_num_children(GTK_CONTAINER(body)) == 2);
+#endif
       CHECK(_click(_child(body, 1), .5, .5));
       break;
     }
@@ -4547,6 +4572,566 @@ static gboolean _large_batch(gpointer phase)
   return G_SOURCE_CONTINUE;
 }
 
+// the label shown first in a widget of that name, wherever it is
+static const char *_label(GtkWidget *root, const char *name)
+{
+  GtkWidget *widget = _find(root, name);
+  if(!widget || !gtk_widget_get_mapped(widget)) return "";
+  return GTK_IS_BUTTON(widget) ? gtk_button_get_label(GTK_BUTTON(widget)) ? gtk_button_get_label(GTK_BUTTON(widget))
+                                 : gtk_label_get_text(GTK_LABEL(gtk_bin_get_child(GTK_BIN(widget))))
+         : gtk_label_get_text(GTK_LABEL(widget));
+}
+
+static dt_masks_form_t *_found_mask(void)
+{
+  for(GList *l = darktable.develop->forms; l; l = l->next)
+    if(dt_masks_semantic(l->data)) return l->data;
+  return NULL;
+}
+
+static dt_mask_status_t _found_status(void)
+{
+  dt_masks_form_t *form = _found_mask();
+  return form ? dt_mask_refresh_status(darktable.develop->image_storage.id, form, NULL) : DT_MASK_NONE;
+}
+
+// the horizontal center of the mask, from 0 to 1, as it is stored
+static float _found_center(void)
+{
+  dt_masks_form_t *form = _found_mask();
+  int w, h;
+  float *mask = form ? dt_dtdata_read_gray(darktable.develop->image_storage.id, dt_masks_pixel_ref(form), &w, &h)
+                     : NULL;
+  if(!mask) return -1.f;
+  double sum = 0., moment = 0.;
+  for(size_t k = 0; k < (size_t)w * h; k++)
+  {
+    sum += mask[k];
+    moment += mask[k] * (k % w + .5);
+  }
+  dt_free_align(mask);
+  return sum > 0. ? moment / sum / w : -1.f;
+}
+
+static gboolean _mask_line(dt_studio_t *s, const char *status, const char *action)
+{
+  const char *line = _label(s->sidebar, "studio-layer-status"), *button = _label(s->sidebar, "studio-mask-action");
+  if(!strcmp(line, status) && !strcmp(button, action)) return TRUE;
+  g_printerr("the layer shows '%s' and '%s', expected '%s' and '%s'\n", line, button, status, action);
+  return FALSE;
+}
+
+static void _export_png(const dt_imgid_t *ids, const int n, const char *folder)
+{
+  GList *list = NULL;
+  for(int i = n - 1; i >= 0; i--) list = g_list_prepend(list, GINT_TO_POINTER(ids[i]));
+  g_autofree gchar *target = g_build_filename(g_getenv("DEVELOP_TEST_ROOT"), folder, "$(FILE_NAME)", NULL);
+  dt_conf_set_string("plugins/imageio/storage/disk/file_directory", target);
+  dt_conf_set_int("plugins/imageio/storage/disk/overwrite", 1);
+  dt_imageio_module_format_t *format = dt_imageio_get_format_by_name("png");
+  dt_imageio_module_storage_t *storage = dt_imageio_get_storage_by_name("disk");
+  dt_control_export(list, 0, 0, dt_imageio_get_index_of_format(format), dt_imageio_get_index_of_storage(storage),
+                    TRUE, FALSE, FALSE, FALSE, 1., FALSE, "", FALSE, DT_COLORSPACE_NONE, NULL,
+                    DT_INTENT_PERCEPTUAL, 0, "");
+}
+
+static gchar *_export_file(const char *folder, const int i)
+{
+  g_autofree gchar *name = g_strdup_printf("subject-%d.png", i);
+  return g_build_filename(g_getenv("DEVELOP_TEST_ROOT"), folder, name, NULL);
+}
+
+// a checksum of the pixels of a finished export
+static gchar *_exported(const char *folder, const int i)
+{
+  g_autofree gchar *file = _export_file(folder, i);
+  gchar *sum = NULL;
+  cairo_surface_t *surface = cairo_image_surface_create_from_png(file);
+  if(cairo_surface_status(surface) == CAIRO_STATUS_SUCCESS)
+    sum = g_compute_checksum_for_data(G_CHECKSUM_SHA256, cairo_image_surface_get_data(surface),
+                                      cairo_image_surface_get_stride(surface)
+                                        * cairo_image_surface_get_height(surface));
+  cairo_surface_destroy(surface);
+  return sum;
+}
+
+#define MASKS 8
+
+// the photos of the test, by the number in their name
+static gboolean _mask_photos(dt_studio_t *s, dt_imgid_t *ids)
+{
+  GList *order = dt_studio_browser_order(s);
+  gboolean ok = g_list_length(order) == MASKS;
+  for(GList *it = order; it && ok; it = it->next)
+  {
+    const dt_image_t *image = dt_image_cache_get(GPOINTER_TO_INT(it->data), 'r');
+    const int i = image->filename[strlen("subject-")] - '0';
+    dt_image_cache_read_release(image);
+    ok = i >= 0 && i < MASKS;
+    if(ok) ids[i] = GPOINTER_TO_INT(it->data);
+  }
+  g_list_free(order);
+  return ok;
+}
+
+#ifdef HAVE_AI
+
+// clicks a button of the popover that has the focus
+static gboolean _popup_click(dt_studio_t *s, const char *name)
+{
+  GtkWidget *focus = gtk_window_get_focus(GTK_WINDOW(s->window));
+  GtkWidget *popup = focus ? gtk_widget_get_ancestor(focus, GTK_TYPE_POPOVER) : NULL;
+  GtkWidget *button = popup ? _find(popup, name) : NULL;
+  if(!GTK_IS_BUTTON(button)) return FALSE;
+  gtk_button_clicked(GTK_BUTTON(button));
+  return TRUE;
+}
+
+static gboolean _mask_pill(dt_studio_t *s, const char *text)
+{
+  const char *shown = gtk_label_get_text(GTK_LABEL(gtk_bin_get_child(GTK_BIN(s->mask_pill))));
+  if(gtk_widget_get_mapped(s->mask_pill) && !g_strcmp0(shown, text)) return TRUE;
+  g_printerr("the masks show '%s', expected '%s'\n", shown, text);
+  return FALSE;
+}
+
+static dt_mask_progress_t _mask_progress(void)
+{
+  dt_mask_progress_t progress;
+  dt_mask_refresh_progress(&progress);
+  return progress;
+}
+
+static gboolean _close_settings(gpointer seen)
+{
+  GList *windows = gtk_window_list_toplevels();
+  GtkWidget *dialog = NULL;
+  for(GList *l = windows; l; l = l->next)
+    if(GTK_IS_DIALOG(l->data) && gtk_widget_get_mapped(l->data)) dialog = l->data;
+  g_list_free(windows);
+  if(!dialog) return G_SOURCE_CONTINUE;
+  // the page of the models has a mark of its own, which is not what is tested
+  g_autofree gchar *audit = g_strdup(g_getenv("DEVELOP_AUDIT_CONTROLS"));
+  g_unsetenv("DEVELOP_AUDIT_CONTROLS");
+  *(gboolean *)seen = _capture(dialog, "masks-settings.png");
+  if(audit) g_setenv("DEVELOP_AUDIT_CONTROLS", audit, TRUE);
+  gtk_dialog_response(GTK_DIALOG(dialog), GTK_RESPONSE_CLOSE);
+  return G_SOURCE_REMOVE;
+}
+
+#define EXPORTED for(int i = 0; i < 5; i++) if(i != 2)
+
+// photos 2 and 5 have no subject
+static gboolean _found_masks(gpointer phase)
+{
+  static dt_imgid_t ids[MASKS], exported[4];
+  static gchar *before[MASKS];
+  static gint64 start;
+  static int rows, updates;
+  static gboolean seen;
+  const gboolean reopen = !strcmp(phase, "masks-reopen"), none = !strcmp(phase, "masks-none");
+  dt_studio_t *s = dt_studio_instance();
+  CHECK(s && dt_studio_active());
+  _activate(s->window);
+  if(step && !_settled(s))
+  {
+    CHECK(g_get_monotonic_time() < deadline);
+    return G_SOURCE_CONTINUE;
+  }
+  switch(step++)
+  {
+    case 0:
+    {
+      if(reopen || none) break;
+      const char *root = g_getenv("DEVELOP_TEST_ROOT");
+      g_autofree gchar *dest = g_build_filename(root, "masks-session", NULL);
+      dt_conf_set_string("session/base_directory_pattern", dest);
+      GList *files = NULL;
+      for(int i = MASKS - 1; i >= 0; i--)
+      {
+        g_autofree gchar *name = g_strdup_printf("subject-%d.png", i);
+        files = g_list_prepend(files, g_build_filename(root, "masks-card", name, NULL));
+      }
+      dt_control_import(files, NULL, FALSE);
+      break;
+    }
+    case 1:
+      WAIT(s->count == MASKS && s->ready);
+      CHECK(_mask_photos(s, ids));
+      dt_studio_select(ids[0], 0);
+      dt_selection_select_single(darktable.selection, ids[0]);
+      break;
+    case 2:
+      WAIT(_ready(s, ids[0]) && s->selected == 1 && _rendered(s));
+      dt_studio_tab(DS_TAB_ADJUST);
+      if(!none && !reopen)
+      {
+        CHECK(!gtk_widget_get_mapped(s->mask_pill));
+        dt_dev_write_history(darktable.develop);
+        _hold_model(TRUE);
+        CHECK(_click(_find(s->viewerbar, "studio-add-layer-options"), .5, .5));
+        break;
+      }
+      CHECK(_open_section(s, "studio-section-layers"));
+      step = reopen ? 50 : 30;
+      break;
+    case 3:
+      CHECK(_capture(s->window, "masks-menu.png"));
+      CHECK(_popup_click(s, "studio-new-subject-layer"));
+      break;
+    case 4:
+    {
+      WAIT(dt_studio_layer_current(s) && _found_status() == DT_MASK_PENDING);
+      CHECK(_open_section(s, "studio-section-layers"));
+      step = 5;
+      break;
+    }
+    case 5:
+      WAIT(_rendered(s));
+      CHECK(_mask_line(s, "Finding subject...", "Cancel"));
+      CHECK(_capture(s->window, "masks-pending.png"));
+      _key(GDK_KEY_z, GDK_CONTROL_MASK);
+      break;
+    case 6:
+      WAIT(!dt_studio_layer_current(s));
+      // the result comes after the layer it was meant for is gone
+      _hold_model(FALSE);
+      start = g_get_monotonic_time();
+      break;
+    case 7:
+      WAIT(!_mask_progress().running && g_get_monotonic_time() - start > G_USEC_PER_SEC && _rendered(s));
+      CHECK(!dt_studio_layer_current(s) && !_found_mask());
+      _key(GDK_KEY_y, GDK_CONTROL_MASK);
+      break;
+    case 8:
+      WAIT(dt_studio_layer_current(s) && _found_status() == DT_MASK_READY && _rendered(s));
+      CHECK(fabsf(_found_center() - .25f) < .03f);
+      CHECK(_mask_line(s, "Subject", ""));
+      rows = darktable.develop->history_end;
+      CHECK(_edit(s, "studio-developlayer-exposure", "1.50") || _edit(s, "studio-exposure-exposure", "1.50"));
+      break;
+    case 9:
+      WAIT(_rendered(s) && darktable.develop->history_end >= rows);
+      CHECK(_capture(s->window, "masks-ready.png"));
+      dt_studio_copy(FALSE);
+      CHECK(darktable.view_manager->copy_paste.copied_imageid == ids[0]);
+      _hold_model(TRUE);
+      _select_first(ids, MASKS);
+      step = 39;
+      break;
+    case 39:
+      WAIT(s->selected == MASKS);
+      dt_studio_apply(FALSE);
+      step = 10;
+      break;
+    case 10:
+      WAIT(_mask_progress().running && _mask_progress().total == MASKS - 1 && gtk_widget_get_mapped(s->mask_pill));
+      CHECK(!_mask_progress().done && _mask_pill(s, "0 of 7 masks ready"));
+      CHECK(_capture(s->window, "masks-batch.png"));
+      _hold_model(FALSE);
+      break;
+    case 11:
+      WAIT(!_mask_progress().running && _settled(s));
+      CHECK(_mask_progress().issues == 2 && _mask_progress().done == MASKS - 1 - 2);
+      CHECK(_mask_pill(s, "5 of 7 masks ready, review 2"));
+      gtk_button_clicked(GTK_BUTTON(s->mask_pill));
+      break;
+    case 12:
+      CHECK(_capture(s->window, "masks-issues.png"));
+      CHECK(_popup_click(s, "studio-masks-review"));
+      break;
+    case 13:
+      WAIT(s->count == 2 && s->ready && (_ready(s, ids[2]) || _ready(s, ids[5])));
+      dt_studio_select(ids[2], 0);
+      break;
+    case 14:
+      WAIT(_ready(s, ids[2]) && _rendered(s) && _found_mask());
+      CHECK(_open_section(s, "studio-section-layers"));
+      if(!dt_studio_layer_current(s)) CHECK(_click(_find(s->sidebar, "studio-pick-layer"), .5, .5));
+      break;
+    case 15:
+      WAIT(dt_studio_layer_current(s) && _rendered(s));
+      CHECK(_found_status() == DT_MASK_NOTHING && _mask_line(s, "No subject found", "Try again"));
+      CHECK(_capture(s->window, "masks-nothing.png"));
+      gtk_button_clicked(GTK_BUTTON(_find(s->sidebar, "studio-mask-paint")));
+      break;
+    case 16:
+      WAIT(!strcmp(_label(s->sidebar, "studio-mask-action"), "") && _marked(s->actions[DS_BRUSH]));
+      dt_studio_focus();
+      _key(GDK_KEY_z, GDK_CONTROL_MASK);
+      break;
+    case 17:
+      WAIT(!strcmp(_label(s->sidebar, "studio-mask-action"), "Try again"));
+      gtk_button_clicked(GTK_BUTTON(s->mask_pill));
+      break;
+    case 18:
+      CHECK(_popup_click(s, "studio-masks-dismiss"));
+      break;
+    case 19:
+      WAIT(s->count == MASKS && !gtk_widget_get_mapped(s->mask_pill));
+      dt_studio_select(ids[1], 0);
+      break;
+    case 20:
+      WAIT(_ready(s, ids[1]) && _rendered(s) && _found_status() == DT_MASK_READY);
+      // the subject of this photo is elsewhere
+      CHECK(fabsf(_found_center() - .75f) < .03f);
+      CHECK(_capture(s->window, "masks-copied.png"));
+      dt_dev_write_history(darktable.develop);
+      memcpy(exported, (dt_imgid_t[]){ ids[0], ids[1], ids[3], ids[4] }, sizeof(exported));
+      _export_png(exported, 4, "masks-before");
+      break;
+    case 21:
+    {
+      gboolean all = TRUE;
+      EXPORTED
+      {
+        g_free(before[i]);
+        before[i] = _exported("masks-before", i);
+        all &= before[i] != NULL;
+      }
+      WAIT(all);
+      // the masks are found anew while they are being exported
+      _export_png(exported, 4, "masks-during");
+      updates = 0;
+      step = 22;
+      break;
+    }
+    case 22:
+    {
+      GList *list = NULL;
+      EXPORTED list = g_list_prepend(list, GINT_TO_POINTER(ids[i]));
+      dt_mask_refresh_update(list);
+      g_list_free(list);
+      updates++;
+      gboolean all = TRUE;
+      EXPORTED
+      {
+        g_autofree gchar *during = _exported("masks-during", i);
+        all &= during != NULL;
+        CHECK(!during || !strcmp(during, before[i]));
+      }
+      WAIT(all);
+      g_print("exports of 4 photos were the same with %d updates of their masks on the way\n", updates);
+      break;
+    }
+    case 23:
+      WAIT(!_mask_progress().running && _found_status() == DT_MASK_READY && _rendered(s));
+      EXPORTED g_clear_pointer(&before[i], g_free);
+      CHECK(!_mask_progress().issues && fabsf(_found_center() - .75f) < .03f);
+      if(!dt_studio_layer_current(s)) CHECK(_click(_find(s->sidebar, "studio-pick-layer"), .5, .5));
+      break;
+    case 24:
+      WAIT(dt_studio_layer_current(s) && _rendered(s));
+      _hold_model(TRUE);
+      CHECK(_select_choice(s, "studio-mask-select", 2));
+      break;
+    case 25:
+      WAIT(!strcmp(_label(s->sidebar, "studio-mask-action"), "Cancel"));
+      CHECK(_mask_line(s, "Finding sky...", "Cancel"));
+      gtk_button_clicked(GTK_BUTTON(_find(s->sidebar, "studio-mask-action")));
+      break;
+    case 26:
+      WAIT(!strcmp(_label(s->sidebar, "studio-mask-action"), "Try again"));
+      CHECK(_mask_line(s, "Mask canceled", "Try again"));
+      CHECK(_capture(s->window, "masks-canceled.png"));
+      _hold_model(FALSE);
+      gtk_button_clicked(GTK_BUTTON(_find(s->sidebar, "studio-mask-action")));
+      break;
+    case 27:
+      WAIT(!_mask_progress().running && _rendered(s));
+      CHECK(_mask_line(s, "No sky found", "Try again"));
+      dt_studio_copy(FALSE);
+      _hold_model(TRUE);
+      _select_first(ids, MASKS);
+      step = 40;
+      break;
+    case 40:
+      WAIT(s->selected == MASKS);
+      dt_studio_apply(FALSE);
+      step = 28;
+      break;
+    case 28:
+      WAIT(_mask_progress().running && _mask_progress().total >= MASKS - 1);
+      g_print("masks interrupted\n");
+      // no cleanup of any kind, as after a crash
+      fflush(NULL);
+      _exit(EXIT_SUCCESS);
+
+    // without a model
+    case 30:
+      dt_studio_select(ids[1], 0);
+      dt_selection_select_single(darktable.selection, ids[1]);
+      step = 32;
+      break;
+    case 32:
+      WAIT(_ready(s, ids[1]) && _rendered(s));
+      // what was found is stored, and stays
+      CHECK(_found_status() == DT_MASK_READY && fabsf(_found_center() - .75f) < .03f);
+      if(!dt_studio_layer_current(s)) CHECK(_click(_find(s->sidebar, "studio-pick-layer"), .5, .5));
+      break;
+    case 33:
+      WAIT(dt_studio_layer_current(s) && _rendered(s));
+      rows = darktable.develop->history_end;
+      seen = FALSE;
+      g_timeout_add(500, _close_settings, &seen);
+      CHECK(_select_choice(s, "studio-mask-select", 0));
+      break;
+    case 34:
+      WAIT(seen);
+      CHECK(darktable.develop->history_end == rows);
+      dt_studio_copy(FALSE);
+      _select_first((dt_imgid_t[]){ ids[1], ids[3] }, 2);
+      step = 41;
+      break;
+    case 41:
+      WAIT(s->selected == 2);
+      dt_studio_apply(FALSE);
+      start = g_get_monotonic_time();
+      step = 35;
+      break;
+    case 35:
+    {
+      WAIT(g_get_monotonic_time() - start > G_USEC_PER_SEC && _ready(s, ids[1]));
+      before[3] = _exported("masks-before", 3);
+      g_autofree gchar *file = _export_file("masks-before", 1);
+      CHECK(before[3] && !g_unlink(file));
+      _export_png((dt_imgid_t[]){ ids[3], ids[1] }, 2, "masks-before");
+      break;
+    }
+    case 36:
+    {
+      g_autofree gchar *ready = _exported("masks-before", 1);
+      WAIT(ready);
+      g_autofree gchar *kept = _exported("masks-before", 3);
+      CHECK(kept && !strcmp(kept, before[3]));
+      g_clear_pointer(&before[3], g_free);
+      dt_studio_select(ids[3], 0);
+      dt_selection_select_single(darktable.selection, ids[3]);
+      break;
+    }
+    case 37:
+      WAIT(_ready(s, ids[3]) && _rendered(s) && _found_mask());
+      if(!dt_studio_layer_current(s)) CHECK(_click(_find(s->sidebar, "studio-pick-layer"), .5, .5));
+      break;
+    case 38:
+      WAIT(dt_studio_layer_current(s) && _rendered(s));
+      CHECK(_mask_line(s, "Mask not computed", "Choose model"));
+      CHECK(_capture(s->window, "masks-no-model.png"));
+      g_print("stored masks stayed without a model, and an export without one was refused\n");
+      return _end();
+
+    // after the interruption
+    case 50:
+      WAIT(!_mask_progress().running && _rendered(s) && gtk_widget_get_mapped(s->mask_pill));
+      CHECK(_mask_pill(s, "Masks of 6 images left to find"));
+      CHECK(_found_status() == DT_MASK_READY && fabsf(_found_center() - .25f) < .03f);
+      gtk_button_clicked(GTK_BUTTON(s->mask_pill));
+      break;
+    case 51:
+      CHECK(_capture(s->window, "masks-interrupted.png"));
+      CHECK(_popup_click(s, "studio-masks-finish"));
+      break;
+    case 52:
+      WAIT(!_mask_progress().running && _mask_progress().total >= MASKS - 2);
+      dt_studio_select(ids[4], 0);
+      break;
+    case 53:
+      WAIT(_ready(s, ids[4]) && _rendered(s) && _found_status() == DT_MASK_READY);
+      CHECK(!dt_mask_refresh_interrupted());
+      g_print("interrupted masks were found at the next launch\n");
+      return _end();
+    default: return _fail("unexpected masks step", __LINE__);
+  }
+  deadline = g_get_monotonic_time() + 20 * G_USEC_PER_SEC;
+  return G_SOURCE_CONTINUE;
+}
+#undef EXPORTED
+
+#else // HAVE_AI
+
+// what a build with AI left behind: photo 1 with a mask that was found, photo
+// 3 with one that is still to be computed, and exports of both
+static gboolean _without_ai(gpointer data)
+{
+  static dt_imgid_t ids[MASKS];
+  static gchar *with[MASKS];
+  dt_studio_t *s = dt_studio_instance();
+  CHECK(s && dt_studio_active());
+  _activate(s->window);
+  if(step && !_settled(s))
+  {
+    CHECK(g_get_monotonic_time() < deadline);
+    return G_SOURCE_CONTINUE;
+  }
+  switch(step++)
+  {
+    case 0:
+      break;
+    case 1:
+      WAIT(s->count == MASKS && s->ready);
+      CHECK(_mask_photos(s, ids));
+      dt_studio_select(ids[1], 0);
+      dt_selection_select_single(darktable.selection, ids[1]);
+      break;
+    case 2:
+      WAIT(_ready(s, ids[1]) && _rendered(s));
+      dt_studio_tab(DS_TAB_ADJUST);
+      CHECK(_open_section(s, "studio-section-layers"));
+      CHECK(_found_status() == DT_MASK_READY && fabsf(_found_center() - .75f) < .03f);
+      if(!dt_studio_layer_current(s)) CHECK(_click(_find(s->sidebar, "studio-pick-layer"), .5, .5));
+      break;
+    case 3:
+      WAIT(dt_studio_layer_current(s) && _rendered(s));
+      CHECK(_find(s->sidebar, "studio-mask-brush") && !_find(s->sidebar, "studio-mask-select"));
+      CHECK(_mask_line(s, "No sky found", ""));
+      CHECK(_capture(s->window, "masks-without-ai.png"));
+      CHECK(_click(_find(s->viewerbar, "studio-add-layer-options"), .5, .5));
+      break;
+    case 4:
+    {
+      GtkWidget *focus = gtk_window_get_focus(GTK_WINDOW(s->window));
+      GtkWidget *popup = focus ? gtk_widget_get_ancestor(focus, GTK_TYPE_POPOVER) : NULL;
+      CHECK(popup && !_find(popup, "studio-new-subject-layer") && !_find(popup, "studio-new-background-layer"));
+      gtk_popover_popdown(GTK_POPOVER(popup));
+      with[1] = _exported("masks-before", 1);
+      with[3] = _exported("masks-before", 3);
+      g_autofree gchar *file = _export_file("masks-before", 1);
+      CHECK(with[1] && with[3] && !g_unlink(file));
+      _export_png((dt_imgid_t[]){ ids[3], ids[1] }, 2, "masks-before");
+      break;
+    }
+    case 5:
+    {
+      g_autofree gchar *ready = _exported("masks-before", 1);
+      WAIT(ready);
+      g_autofree gchar *kept = _exported("masks-before", 3);
+      CHECK(!strcmp(ready, with[1]));
+      CHECK(kept && !strcmp(kept, with[3]));
+      g_clear_pointer(&with[1], g_free);
+      g_clear_pointer(&with[3], g_free);
+      dt_studio_select(ids[3], 0);
+      dt_selection_select_single(darktable.selection, ids[3]);
+      break;
+    }
+    case 6:
+      WAIT(_ready(s, ids[3]) && _rendered(s) && _found_mask());
+      if(!dt_studio_layer_current(s)) CHECK(_click(_find(s->sidebar, "studio-pick-layer"), .5, .5));
+      break;
+    case 7:
+      WAIT(dt_studio_layer_current(s) && _rendered(s));
+      CHECK(_mask_line(s, "Mask not computed", ""));
+      CHECK(_capture(s->window, "masks-without-ai-pending.png"));
+      g_print("without AI a found mask exported the same pixels, and one to be computed was refused\n");
+      return _end();
+    default: return _fail("unexpected step without AI", __LINE__);
+  }
+  deadline = g_get_monotonic_time() + 20 * G_USEC_PER_SEC;
+  return G_SOURCE_CONTINUE;
+}
+
+#endif // HAVE_AI
+#undef MASKS
+
 int main(int argc, char **argv)
 {
   gchar *root = g_get_current_dir();
@@ -4555,7 +5140,13 @@ int main(int argc, char **argv)
          && strcmp(argv[1], "large") && strcmp(argv[1], "large-reopen") && strcmp(argv[1], "mixed")
          && strcmp(argv[1], "motion") && strcmp(argv[1], "linked") && strcmp(argv[1], "linked-reopen")
          && strcmp(argv[1], "editor") && strcmp(argv[1], "editor-reopen")
-         && strcmp(argv[1], "controls") && strcmp(argv[1], "controls-2x"))
+         && strcmp(argv[1], "controls") && strcmp(argv[1], "controls-2x")
+#ifdef HAVE_AI
+         && strcmp(argv[1], "masks") && strcmp(argv[1], "masks-reopen") && strcmp(argv[1], "masks-none")
+#else
+         && strcmp(argv[1], "masks-without-ai")
+#endif
+         )
      || !g_file_test("card/frame-05.dng", G_FILE_TEST_IS_REGULAR))
     return EXIT_FAILURE;
   audit_scale = !strcmp(argv[1], "controls") ? 1 : !strcmp(argv[1], "controls-2x") ? 2 : 0;
@@ -4566,18 +5157,30 @@ int main(int argc, char **argv)
   const gboolean linked = g_str_has_prefix(argv[1], "linked");
   const gboolean mixed = !strcmp(argv[1], "mixed");
   const gboolean large = g_str_has_prefix(argv[1], "large");
-  const gboolean reopen = !strcmp(argv[1], "large-reopen") || preview || motion || linked || !strcmp(argv[1], "reopen") || !strcmp(argv[1], "editor-reopen");
-  gchar *config = g_build_filename(root, mixed ? "mixed" : large ? "large" : preview ? "preview" : linked ? "linked" : "studio", NULL);
+  const gboolean masks = g_str_has_prefix(argv[1], "masks");
+  const gboolean reopen = !strcmp(argv[1], "large-reopen") || (masks && strcmp(argv[1], "masks")) || preview || motion || linked || !strcmp(argv[1], "reopen") || !strcmp(argv[1], "editor-reopen");
+  gchar *config = g_build_filename(root, masks ? strcmp(argv[1], "masks-without-ai") ? "masks" : argv[1] : mixed ? "mixed" : large ? "large" : preview ? "preview" : linked ? "linked" : "studio", NULL);
   gchar *db = g_build_filename(config, "disposable.db", NULL);
   gchar *cache = g_build_filename(root, "cache", NULL);
   gchar *temp = g_build_filename(root, "tmp", NULL);
   if(reopen ? !g_file_test(db, G_FILE_TEST_IS_REGULAR)
             : g_file_test(config, G_FILE_TEST_EXISTS) || g_mkdir_with_parents(config, 0700))
     return EXIT_FAILURE;
+  g_autofree gchar *models = g_strdup_printf("plugins/ai/models_path=%s%s", root,
+                                             !strcmp(argv[1], "masks-none") ? "/no-models" : "/models");
   char *args[] = { argv[0], "--configdir", config, "--cachedir", cache, "--tmpdir", temp,
                    "--library", db, "--disable-opencl", "-t", "4", "--conf",
-                   audit_scale == 2 ? TEST_DPI_2X : TEST_DPI, NULL };
+                   audit_scale == 2 ? TEST_DPI_2X : TEST_DPI,
+                   // the last ones, for the masks only
+                   masks ? "--conf" : NULL, models, "--conf", "plugins/ai/enabled=TRUE",
+                   "--conf", "plugins/ai/provider=CPU", "--conf", "plugins/ai/auto_check_updates=FALSE", NULL };
   if(dt_init(g_strv_length(args), args, TRUE, TRUE, NULL)) return EXIT_FAILURE;
+#ifdef HAVE_AI
+  if(masks) g_timeout_add(200, _found_masks, argv[1]);
+#else
+  if(masks) g_timeout_add(200, _without_ai, NULL);
+#endif
+  else
   if(large || mixed) g_timeout_add(200, _large_batch, argv[1]);
   else if(linked) g_timeout_add(200, _linked, GINT_TO_POINTER(!strcmp(argv[1], "linked-reopen")));
   else g_timeout_add(200, motion ? _motion : preview ? _upgrade : _exercise, GINT_TO_POINTER(reopen));

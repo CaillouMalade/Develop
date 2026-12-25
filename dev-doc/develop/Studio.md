@@ -159,8 +159,9 @@ gestures without embedding a second copy of the processing module.
 
 These mappings represent photographic intent. The reference products use
 different color and tone algorithms. There is no Capture One adjustment
-importer, universal adjustment layer, general per-slider paste, equivalent
-Auto Adjust command or guarantee of semantic mask transfer. Advanced editors
+importer, universal adjustment layer, general per-slider paste or equivalent
+Auto Adjust command. Subject and sky masks are only as good as the installed
+model. Advanced editors
 and system choosers retain some native GTK and darktable conventions.
 
 ## Profile compatibility and reversal

@@ -221,8 +221,16 @@ white balance, color ranges, curves and noise controls retain their own
 operations. An image-level editor does not silently become part of a
 layer. Existing single-tool masked adjustments still use their original
 instances. Object masks require the backend and a compatible model.
-Automatic subject/background segmentation and cross-image mask
-retargeting remain outside this revision.
+
+**Select**, after the object tool, adds a mask of the subject, the background or
+the sky. The menu of **+** makes a new layer with one. The
+[line below the tools](../../src/gui/studio_masks.c) shows its state and what can
+be done about it. The mask is found in the original photo, so other adjustments
+do not change it. Copying the layer finds it anew in each photo. After a copy to
+several, the text beside linked editing counts the masks and lists the photos
+that need a look. An interrupted batch is offered again at the next launch.
+A model has to be [installed by hand](../AI_Tasks.md#models). A build without AI
+shows and exports the masks that were found, and refuses to export the others.
 
 ## Tone, optics and detail
 

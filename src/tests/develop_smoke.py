@@ -117,6 +117,26 @@ def write_png(path, scene=0, shift=0, *, burst=False):
         out.write(chunk(b"IEND", b""))
 
 
+def write_subject(path, center):
+    """An orange disc on gray, which the synthetic model takes for a subject."""
+    def chunk(kind, data):
+        return (struct.pack(">I", len(data)) + kind + data
+                + struct.pack(">I", zlib.crc32(kind + data)))
+
+    width, height = 384, 256
+    rows = bytearray()
+    for y in range(height):
+        rows.append(0)
+        for x in range(width):
+            inside = center is not None and (x - center * width)**2 + (y - 128)**2 < 60**2
+            rows.extend((242, 115, 26) if inside else (64 + x // 16, 76, 90))
+    with path.open("xb") as out:
+        out.write(b"\x89PNG\r\n\x1a\n")
+        out.write(chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)))
+        out.write(chunk(b"IDAT", zlib.compress(rows)))
+        out.write(chunk(b"IEND", b""))
+
+
 def write_burst(root):
     root.mkdir()
     # each scene reappears after all 49 other scenes, with a small brightness shift
@@ -506,7 +526,34 @@ def studio_test(executable, root, *, render=None, audit_scale=0):
             raise RuntimeError("rendering changed the source or imported copy")
 
 
-def smoke(cli, root, workflow=None, burst=False, studio=None):
+def masks_test(executable, root, without_ai=None):
+    """Masks found by a model, with a synthetic one, and what a build without AI makes of them."""
+    root.mkdir(parents=True, exist_ok=False)
+    env = isolated(root)
+    env.update(DEVELOP_TEST_ROOT=str(root), GTK_CSD="0", GTK_IM_MODULE="gtk-im-context-simple")
+    env.setdefault("DEVELOP_AUDIT_CONTROLS", "check")
+    (root / "card").mkdir()
+    write_dng(root / "card" / "frame-05.dng")
+    shutil.copytree(Path(__file__).parent / "unittests/ai/semantic", root / "models")
+    (root / "no-models").mkdir()
+    card = root / "masks-card"
+    card.mkdir()
+    for i, center in enumerate((.25, .75, None, .5, .4, None, .6, .3)):
+        write_subject(card / f"subject-{i}.png", center)
+    original = {p.name: p.read_bytes() for p in card.iterdir()}
+    phases = [(executable, phase) for phase in ("masks", "masks-reopen", "masks-none")]
+    if without_ai:
+        phases.append((without_ai, "masks-without-ai"))
+    for program, phase in phases:
+        if phase == "masks-without-ai":
+            shutil.copytree(root / "masks", root / phase)
+        subprocess.run([program, phase], cwd=root, env=env, timeout=180, check=True)
+        for folder in (card, root / "masks-session"):
+            if {p.name: p.read_bytes() for p in folder.iterdir()} != original:
+                raise RuntimeError("masks changed a source, import copy or sidecar")
+
+
+def smoke(cli, root, workflow=None, burst=False, studio=None, masks=False, without_ai=None):
     root.mkdir(parents=True, exist_ok=False)
     env = isolated(root)
     flags = ["--core", "--configdir", str(root / "config"), "--cachedir", str(root / "cache"),
@@ -610,6 +657,8 @@ def smoke(cli, root, workflow=None, burst=False, studio=None):
         if os.environ.get("DEVELOP_AUDIT_DRAWERS") == "1":
             for scale in (1, 2):
                 studio_test(studio, root / f"controls-{scale}x", audit_scale=scale)
+    if masks:
+        masks_test(studio, root / "masks", without_ai)
     if fingerprints() != before:
         raise RuntimeError("input files changed or sidecars appeared")
     print("synthetic RAW and RGB renders passed")
@@ -622,9 +671,15 @@ if __name__ == "__main__":
     parser.add_argument("--workflow", type=Path, help="optional GTK workflow test executable")
     parser.add_argument("--studio", type=Path, help="test the continuous workspace and reopen its profile")
     parser.add_argument("--burst", action="store_true", help="exercise 500 synthetic images in the GTK test")
+    parser.add_argument("--masks", action="store_true", help="test masks found by a model, in a build with AI")
+    parser.add_argument("--without-ai", type=Path,
+                        help="with --masks: the continuous workspace test of a build without AI")
     args = parser.parse_args()
+    if args.masks and not args.studio:
+        parser.error("--masks requires --studio")
     if args.burst and not args.workflow:
         parser.error("--burst requires --workflow")
     smoke(args.cli.resolve(strict=True), args.new_directory.resolve(),
           args.workflow.resolve(strict=True) if args.workflow else None, args.burst,
-          args.studio.resolve(strict=True) if args.studio else None)
+          args.studio.resolve(strict=True) if args.studio else None, args.masks,
+          args.without_ai.resolve(strict=True) if args.without_ai else None)

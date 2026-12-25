@@ -33,7 +33,7 @@ struct dt_studio_browser_t
   GtkWidget *modes, *grid, *strip_mode, *order, *query, *options;
   GtkAdjustment *position;
   GArray *items;
-  GHashTable *cache, *selection, *index;
+  GHashTable *cache, *selection, *index, *only;
   gboolean strip, reverse, over_rating;
   dt_imgid_t review_id;
   dt_studio_thumbnail_t loading;
@@ -830,7 +830,7 @@ static void _read_collection(dt_studio_browser_t *b)
   g_array_set_size(b->items, 0);
   g_hash_table_remove_all(b->index);
   const char *search = gtk_entry_get_text(GTK_ENTRY(b->search));
-  if(!*search && !b->filter_by)
+  if(!*search && !b->filter_by && !b->only)
   {
     GList *ordered = dt_collection_get_all(darktable.collection, -1);
     for(const GList *p = ordered; p; p = p->next)
@@ -859,7 +859,7 @@ static void _read_collection(dt_studio_browser_t *b)
     while(sqlite3_step(stmt) == SQLITE_ROW)
     {
       const dt_imgid_t id = sqlite3_column_int(stmt, 0);
-      g_array_append_val(b->items, id);
+      if(!b->only || g_hash_table_contains(b->only, GINT_TO_POINTER(id))) g_array_append_val(b->items, id);
     }
     sqlite3_finalize(stmt);
   }
@@ -874,7 +874,7 @@ static void _read_collection(dt_studio_browser_t *b)
   for(int i = 0; i < b->items->len; i++)
     g_hash_table_insert(b->index, GINT_TO_POINTER(_id(b, i)), GINT_TO_POINTER(i + 1));
   b->studio->count = b->items->len;
-  b->studio->searching = *search || b->filter_by;
+  b->studio->searching = *search || b->filter_by || b->only;
   _browser_header(b);
 }
 
@@ -999,15 +999,27 @@ static void _reset_search(dt_studio_browser_t *b)
   b->studio->collection_dirty = TRUE;
   b->studio->needs_open = TRUE;
   b->anchor = 0;
-  dt_studio_mark(b->filter, "ds-on", b->filter_by != 0);
-  dt_studio_mark(b->options, "ds-on", b->filter_by != 0);
+  dt_studio_mark(b->filter, "ds-on", b->filter_by != 0 || b->only);
+  dt_studio_mark(b->options, "ds-on", b->filter_by != 0 || b->only);
   dt_studio_refresh();
 }
 
 void dt_studio_browser_filter(dt_studio_t *s, const int filter)
 {
   s->browser->filter_by = filter;
+  g_clear_pointer(&s->browser->only, g_hash_table_destroy);
   _reset_search(s->browser);
+}
+
+void dt_studio_browser_only(dt_studio_t *s, const GList *images)
+{
+  dt_studio_browser_t *b = s->browser;
+  if(!images && !b->only) return;
+  dt_studio_clear_filters(s);
+  if(!images) return;
+  b->only = g_hash_table_new(NULL, NULL);
+  for(const GList *l = images; l; l = l->next) g_hash_table_add(b->only, l->data);
+  _reset_search(b);
 }
 
 static void _filter_by(GtkButton *widget, dt_studio_browser_t *b)
@@ -1027,7 +1039,7 @@ static void _filters(GtkButton *button, dt_studio_browser_t *b)
       : i == 6 ? g_strdup(_("green")) : g_strdup_printf(ngettext("%d star or more", "%d stars or more", i), i);
     GtkWidget *row = dt_studio_text_button(name, NULL, G_CALLBACK(_filter_by), b);
     g_free(name);
-    dt_studio_mark(row, "ds-on", b->filter_by == i);
+    dt_studio_mark(row, "ds-on", b->filter_by == i && !b->only);
     g_object_set_data(G_OBJECT(row), "filter-id", GINT_TO_POINTER(i));
     dt_gui_box_add(body, row);
   }
@@ -1340,6 +1352,7 @@ void dt_studio_browser_free(dt_studio_browser_t *b)
   g_clear_pointer(&b->loading.surface, cairo_surface_destroy);
   g_array_free(b->items, TRUE);
   g_hash_table_destroy(b->cache);
+  g_clear_pointer(&b->only, g_hash_table_destroy);
   g_hash_table_destroy(b->index);
   g_hash_table_destroy(b->selection);
   g_free(b);
