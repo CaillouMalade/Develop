@@ -155,6 +155,13 @@ changes (where available).
   and Apple Silicon. Click to download it, then choose when to restart.
   Develop verifies the release and keeps the previous version for recovery.
 
+- Develop can now edit several photos at once. Select them, turn on the
+  link button above the photo, and each control you change is applied to
+  the whole selection, leaving every other setting of each photo alone.
+  One undo takes it back everywhere. Photos that cannot take the change
+  are skipped and listed with the reason, and an edit interrupted by a
+  crash can be finished at the next start.
+
 - Develop now moves between its states with short animations. Tool
   sections slide open and shut, the tool tabs, drawers, browser and
   review panels fade in, and buttons, check marks and thumbnails ease
