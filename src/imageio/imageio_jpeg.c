@@ -58,19 +58,30 @@ static void dt_imageio_jpeg_init_source(j_decompress_ptr cinfo)
 }
 static boolean dt_imageio_jpeg_fill_input_buffer(j_decompress_ptr cinfo)
 {
-  return 1;
+  // the whole file is in memory, so this is a truncated one. End it with
+  // a marker as libjpeg does for files, or it reads past the buffer
+  static const JOCTET eoi[] = { 0xFF, JPEG_EOI };
+  cinfo->src->next_input_byte = eoi;
+  cinfo->src->bytes_in_buffer = sizeof(eoi);
+  return TRUE;
 }
 static void dt_imageio_jpeg_skip_input_data(j_decompress_ptr cinfo, long num_bytes)
 {
-  ssize_t i = cinfo->src->bytes_in_buffer - num_bytes;
-  if(i < 0) i = 0;
-  cinfo->src->bytes_in_buffer = i;
-  cinfo->src->next_input_byte += num_bytes;
+  if(num_bytes <= 0) return;
+  const size_t skip = MIN((size_t)num_bytes, cinfo->src->bytes_in_buffer);
+  cinfo->src->bytes_in_buffer -= skip;
+  cinfo->src->next_input_byte += skip;
 }
 static void dt_imageio_jpeg_term_source(j_decompress_ptr cinfo)
 {
 }
 
+
+static JSAMPROW _alloc_row(j_common_ptr cinfo, const size_t samples)
+{
+  // owned by libjpeg, so destroying cinfo after an error frees it as well
+  return cinfo->mem->alloc_sarray(cinfo, JPOOL_IMAGE, samples, 1)[0];
+}
 
 /*
  * Since an ICC profile can be larger than the maximum size of a JPEG marker
@@ -115,7 +126,6 @@ static void setup_read_exif(j_decompress_ptr cinfo)
 
 int dt_imageio_jpeg_decompress_header(const void *in, size_t length, dt_imageio_jpeg_t *jpg)
 {
-  jpeg_create_decompress(&(jpg->dinfo));
   jpg->src.init_source = dt_imageio_jpeg_init_source;
   jpg->src.fill_input_buffer = dt_imageio_jpeg_fill_input_buffer;
   jpg->src.skip_input_data = dt_imageio_jpeg_skip_input_data;
@@ -125,6 +135,8 @@ int dt_imageio_jpeg_decompress_header(const void *in, size_t length, dt_imageio_
   jpg->src.bytes_in_buffer = length;
 
   struct dt_imageio_jpeg_error_mgr jerr;
+  memset(&jpg->dinfo, 0, sizeof(jpg->dinfo));
+  // creating it can already fail, for example when libjpeg has another ABI
   jpg->dinfo.err = jpeg_std_error(&jerr.pub);
   jerr.pub.error_exit = dt_imageio_jpeg_error_exit;
   if(setjmp(jerr.setjmp_buffer))
@@ -133,6 +145,7 @@ int dt_imageio_jpeg_decompress_header(const void *in, size_t length, dt_imageio_
     return 1;
   }
 
+  jpeg_create_decompress(&(jpg->dinfo));
   jpg->dinfo.src = &(jpg->src);
   setup_read_exif(&(jpg->dinfo));
   setup_read_icc_profile(&(jpg->dinfo));
@@ -169,24 +182,19 @@ static int decompress_jsc(dt_imageio_jpeg_t *jpg, uint8_t *out)
 static int decompress_plain(dt_imageio_jpeg_t *jpg, uint8_t *out)
 {
   JSAMPROW row_pointer[1];
-  row_pointer[0] = (uint8_t *)dt_alloc_aligned((size_t)jpg->dinfo.output_width * jpg->dinfo.num_components);
-  if(!row_pointer[0])
-    return 1;
+  row_pointer[0] = _alloc_row((j_common_ptr)&jpg->dinfo,
+                              (size_t)jpg->dinfo.output_width * jpg->dinfo.output_components);
   uint8_t *tmp = out;
   while(jpg->dinfo.output_scanline < jpg->dinfo.image_height)
   {
     if(jpeg_read_scanlines(&(jpg->dinfo), row_pointer, 1) != 1)
-    {
-      dt_free_align(row_pointer[0]);
       return 1;
-    }
     for(unsigned int i = 0; i < jpg->dinfo.image_width; i++)
     {
       for(int k = 0; k < 3; k++) tmp[4 * i + k] = row_pointer[0][3 * i + k];
     }
     tmp += 4 * jpg->width;
   }
-  dt_free_align(row_pointer[0]);
   return 0;
 }
 
@@ -233,19 +241,11 @@ int dt_imageio_jpeg_decompress(dt_imageio_jpeg_t *jpg, uint8_t *out)
   }
 
 #ifdef JCS_EXTENSIONS
-  if(jcs_alpha_valid)
-  {
-    if(decompress_jsc(jpg, out)) return 1;
-  }
-  else
-  {
-    if(decompress_plain(jpg, out)) return 1;
-  }
+  const int failed = jcs_alpha_valid ? decompress_jsc(jpg, out) : decompress_plain(jpg, out);
 #else
-  if(decompress_plain(jpg, out)) return 1;
+  const int failed = decompress_plain(jpg, out);
 #endif
-
-  if(setjmp(jerr.setjmp_buffer))
+  if(failed)
   {
     jpeg_destroy_decompress(&(jpg->dinfo));
     return 1;
@@ -271,12 +271,13 @@ int dt_imageio_jpeg_compress(const uint8_t *in,
   jpg.dest.next_output_byte = (JOCTET *)out;
   jpg.dest.free_in_buffer = sizeof(uint8_t) * 4 * width * height;
 
+  memset(&jpg.cinfo, 0, sizeof(jpg.cinfo));
   jpg.cinfo.err = jpeg_std_error(&jerr.pub);
   jerr.pub.error_exit = dt_imageio_jpeg_error_exit;
   if(setjmp(jerr.setjmp_buffer))
   {
     jpeg_destroy_compress(&(jpg.cinfo));
-    return 1;
+    return 0;
   }
   jpeg_create_compress(&(jpg.cinfo));
   jpg.cinfo.dest = &(jpg.dest);
@@ -290,19 +291,22 @@ int dt_imageio_jpeg_compress(const uint8_t *in,
   if(quality > 90) jpg.cinfo.comp_info[0].v_samp_factor = 1;
   if(quality > 92) jpg.cinfo.comp_info[0].h_samp_factor = 1;
   jpeg_start_compress(&(jpg.cinfo), TRUE);
-  uint8_t *row = dt_alloc_align_uint8(3 * width);
+  uint8_t *row = _alloc_row((j_common_ptr)&jpg.cinfo, (size_t)3 * width);
   const uint8_t *buf;
-  while(row && jpg.cinfo.next_scanline < jpg.cinfo.image_height)
+  while(jpg.cinfo.next_scanline < jpg.cinfo.image_height)
   {
     JSAMPROW tmp[1];
     buf = in + jpg.cinfo.next_scanline * jpg.cinfo.image_width * 4;
     for(int i = 0; i < width; i++)
       for(int k = 0; k < 3; k++) row[3 * i + k] = buf[4 * i + k];
     tmp[0] = row;
-    jpeg_write_scanlines(&(jpg.cinfo), tmp, 1);
+    if(jpeg_write_scanlines(&(jpg.cinfo), tmp, 1) != 1)
+    {
+      jpeg_destroy_compress(&(jpg.cinfo));
+      return 0;
+    }
   }
   jpeg_finish_compress(&(jpg.cinfo));
-  dt_free_align(row);
   jpeg_destroy_compress(&(jpg.cinfo));
   return sizeof(uint8_t) * 4 * width * height - jpg.dest.free_in_buffer;
 }
@@ -508,17 +512,19 @@ int dt_imageio_jpeg_write_with_icc_profile(const char *filename,
 {
   struct dt_imageio_jpeg_error_mgr jerr;
   dt_imageio_jpeg_t jpg;
+  FILE *f = g_fopen(filename, "wb");
+  if(!f) return 1;
 
+  memset(&jpg.cinfo, 0, sizeof(jpg.cinfo));
   jpg.cinfo.err = jpeg_std_error(&jerr.pub);
   jerr.pub.error_exit = dt_imageio_jpeg_error_exit;
   if(setjmp(jerr.setjmp_buffer))
   {
     jpeg_destroy_compress(&(jpg.cinfo));
+    fclose(f);
     return 1;
   }
   jpeg_create_compress(&(jpg.cinfo));
-  FILE *f = g_fopen(filename, "wb");
-  if(!f) return 1;
   jpeg_stdio_dest(&(jpg.cinfo), f);
 
   jpg.cinfo.image_width = width;
@@ -552,9 +558,9 @@ int dt_imageio_jpeg_write_with_icc_profile(const char *filename,
 
   if(exif && exif_len > 0 && exif_len < 65534) jpeg_write_marker(&(jpg.cinfo), JPEG_APP0 + 1, exif, exif_len);
 
-  uint8_t *row = dt_alloc_align_uint8(3 * width);
+  uint8_t *row = _alloc_row((j_common_ptr)&jpg.cinfo, (size_t)3 * width);
   const uint8_t *buf;
-  while(row && jpg.cinfo.next_scanline < jpg.cinfo.image_height)
+  while(jpg.cinfo.next_scanline < jpg.cinfo.image_height)
   {
     JSAMPROW tmp[1];
     buf = in + jpg.cinfo.next_scanline * jpg.cinfo.image_width * 4;
@@ -564,7 +570,6 @@ int dt_imageio_jpeg_write_with_icc_profile(const char *filename,
     jpeg_write_scanlines(&(jpg.cinfo), tmp, 1);
   }
   jpeg_finish_compress(&(jpg.cinfo));
-  dt_free_align(row);
   jpeg_destroy_compress(&(jpg.cinfo));
   fclose(f);
   return 0;
@@ -587,6 +592,7 @@ int dt_imageio_jpeg_read_header(const char *filename, dt_imageio_jpeg_t *jpg)
   if(!jpg->f) return 1;
 
   struct dt_imageio_jpeg_error_mgr jerr;
+  memset(&jpg->dinfo, 0, sizeof(jpg->dinfo));
   jpg->dinfo.err = jpeg_std_error(&jerr.pub);
   jerr.pub.error_exit = dt_imageio_jpeg_error_exit;
   if(setjmp(jerr.setjmp_buffer))
@@ -632,24 +638,17 @@ static int read_jsc(dt_imageio_jpeg_t *jpg, uint8_t *out)
 static int read_plain(dt_imageio_jpeg_t *jpg, uint8_t *out)
 {
   JSAMPROW row_pointer[1];
-  row_pointer[0] = (uint8_t *)dt_alloc_aligned((size_t)jpg->dinfo.output_width * jpg->dinfo.num_components);
-  if(!row_pointer[0])
-    return 1;
+  row_pointer[0] = _alloc_row((j_common_ptr)&jpg->dinfo,
+                              (size_t)jpg->dinfo.output_width * jpg->dinfo.output_components);
   uint8_t *tmp = out;
   while(jpg->dinfo.output_scanline < jpg->dinfo.image_height)
   {
     if(jpeg_read_scanlines(&(jpg->dinfo), row_pointer, 1) != 1)
-    {
-      jpeg_destroy_decompress(&(jpg->dinfo));
-      dt_free_align(row_pointer[0]);
-      fclose(jpg->f);
       return 1;
-    }
     for(unsigned int i = 0; i < jpg->dinfo.image_width; i++)
       for(int k = 0; k < 3; k++) tmp[4 * i + k] = row_pointer[0][3 * i + k];
     tmp += 4 * jpg->width;
   }
-  dt_free_align(row_pointer[0]);
   return 0;
 }
 
@@ -683,6 +682,7 @@ int dt_imageio_jpeg_read(dt_imageio_jpeg_t *jpg, uint8_t *out)
     else
     {
       jpeg_destroy_decompress(&(jpg->dinfo));
+      fclose(jpg->f);
       return 1;
     }
   }
@@ -697,19 +697,11 @@ int dt_imageio_jpeg_read(dt_imageio_jpeg_t *jpg, uint8_t *out)
   }
 
 #ifdef JCS_EXTENSIONS
-  if(jcs_alpha_valid)
-  {
-    read_jsc(jpg, out);
-  }
-  else
-  {
-    read_plain(jpg, out);
-  }
+  const int failed = jcs_alpha_valid ? read_jsc(jpg, out) : read_plain(jpg, out);
 #else
-  read_plain(jpg, out);
+  const int failed = read_plain(jpg, out);
 #endif
-
-  if(setjmp(jerr.setjmp_buffer))
+  if(failed)
   {
     jpeg_destroy_decompress(&(jpg->dinfo));
     fclose(jpg->f);

@@ -49,7 +49,7 @@ int dt_imageio_jpeg_decompress_header(const void *in, size_t length, dt_imageio_
 /** reads the whole image to the out buffer, which has to be large enough. */
 int dt_imageio_jpeg_decompress(dt_imageio_jpeg_t *jpg, uint8_t *out);
 /** compresses in to out buffer with given quality (0..100). out buffer must be large enough. returns actual
- * data length. */
+ * data length, or 0 on error. */
 int dt_imageio_jpeg_compress(const uint8_t *in, uint8_t *out, const int width, const int height,
                              const int quality);
 

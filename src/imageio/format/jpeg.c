@@ -183,17 +183,19 @@ int write_image(dt_imageio_module_data_t *jpg_tmp,
   dt_imageio_jpeg_t *jpg = (dt_imageio_jpeg_t *)jpg_tmp;
   const uint8_t *in = (const uint8_t *)in_tmp;
   struct dt_imageio_jpeg_error_mgr jerr;
+  FILE *f = g_fopen(filename, "wb");
+  if(!f) return 1;
 
+  memset(&jpg->cinfo, 0, sizeof(jpg->cinfo));
   jpg->cinfo.err = jpeg_std_error(&jerr.pub);
   jerr.pub.error_exit = dt_imageio_jpeg_error_exit;
   if(setjmp(jerr.setjmp_buffer))
   {
     jpeg_destroy_compress(&(jpg->cinfo));
+    fclose(f);
     return 1;
   }
   jpeg_create_compress(&(jpg->cinfo));
-  FILE *f = g_fopen(filename, "wb");
-  if(!f) return 1;
   jpeg_stdio_dest(&(jpg->cinfo), f);
 
   jpg->cinfo.image_width = jpg->global.width;
@@ -269,9 +271,11 @@ int write_image(dt_imageio_module_data_t *jpg_tmp,
     }
   }
 
-  uint8_t *row = dt_alloc_align_uint8(3 * jpg->global.width);
+  // owned by libjpeg, so destroying cinfo after an error frees it as well
+  uint8_t *row = jpg->cinfo.mem->alloc_sarray((j_common_ptr)&jpg->cinfo, JPOOL_IMAGE,
+                                              3 * jpg->global.width, 1)[0];
   const uint8_t *buf;
-  while(row && jpg->cinfo.next_scanline < jpg->cinfo.image_height)
+  while(jpg->cinfo.next_scanline < jpg->cinfo.image_height)
   {
     JSAMPROW tmp[1];
     buf = in + (size_t)jpg->cinfo.next_scanline * jpg->cinfo.image_width * 4;
@@ -281,7 +285,6 @@ int write_image(dt_imageio_module_data_t *jpg_tmp,
     jpeg_write_scanlines(&(jpg->cinfo), tmp, 1);
   }
   jpeg_finish_compress(&(jpg->cinfo));
-  dt_free_align(row);
   jpeg_destroy_compress(&(jpg->cinfo));
   fclose(f);
 
@@ -297,6 +300,7 @@ static int __attribute__((__unused__)) read_header(const char *filename,
   if(!jpg->f) return 1;
 
   struct dt_imageio_jpeg_error_mgr jerr;
+  memset(&jpg->dinfo, 0, sizeof(jpg->dinfo));
   jpg->dinfo.err = jpeg_std_error(&jerr.pub);
   jerr.pub.error_exit = dt_imageio_jpeg_error_exit;
   if(setjmp(jerr.setjmp_buffer))
@@ -329,12 +333,17 @@ int read_image(dt_imageio_module_data_t *jpg_tmp,
   }
   (void)jpeg_start_decompress(&(jpg->dinfo));
   JSAMPROW row_pointer[1];
-  row_pointer[0] = (uint8_t *)dt_alloc_aligned((size_t)jpg->dinfo.output_width * jpg->dinfo.num_components);
+  row_pointer[0] = jpg->dinfo.mem->alloc_sarray((j_common_ptr)&jpg->dinfo, JPOOL_IMAGE,
+                                                jpg->dinfo.output_width * jpg->dinfo.num_components, 1)[0];
   uint8_t *tmp = out;
-  while(row_pointer[0] && jpg->dinfo.output_scanline < jpg->dinfo.image_height)
+  while(jpg->dinfo.output_scanline < jpg->dinfo.image_height)
   {
     if(jpeg_read_scanlines(&(jpg->dinfo), row_pointer, 1) != 1)
+    {
+      jpeg_destroy_decompress(&(jpg->dinfo));
+      fclose(jpg->f);
       return 1;
+    }
 
     if(jpg->dinfo.num_components < 3)
       for(JDIMENSION i = 0; i < jpg->dinfo.image_width; i++)
@@ -348,13 +357,11 @@ int read_image(dt_imageio_module_data_t *jpg_tmp,
   if(setjmp(jerr.setjmp_buffer))
   {
     jpeg_destroy_decompress(&(jpg->dinfo));
-    dt_free_align(row_pointer[0]);
     fclose(jpg->f);
     return 1;
   }
   (void)jpeg_finish_decompress(&(jpg->dinfo));
   jpeg_destroy_decompress(&(jpg->dinfo));
-  dt_free_align(row_pointer[0]);
   fclose(jpg->f);
   return 0;
 }

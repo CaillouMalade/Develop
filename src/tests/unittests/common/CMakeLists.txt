@@ -40,6 +40,11 @@ add_cmocka_test(test_history_strings
                 SOURCES test_history_strings.c
                 LINK_LIBRARIES lib_darktable cmocka)
 
+# includes imageio_jpeg.c to make libjpeg fail while initializing
+add_cmocka_test(test_imageio_jpeg
+                SOURCES test_imageio_jpeg.c
+                LINK_LIBRARIES lib_darktable cmocka ${JPEG_LIBRARIES})
+
 target_compile_definitions(test_spektra_pack PRIVATE
   SPEKTRA_PACK_DIR="${SPEKTRA_TEST_PACK_DIR}")
 set_tests_properties(test_spektra_pack PROPERTIES SKIP_RETURN_CODE 77)
@@ -95,6 +100,7 @@ if(WIN32)
     _copy_required_library(test_atomic_file lib_darktable)
     _copy_required_library(test_conf_save lib_darktable)
     _copy_required_library(test_history_strings lib_darktable)
+    _copy_required_library(test_imageio_jpeg lib_darktable)
     _copy_required_library(test_dtdata lib_darktable)
     _copy_required_library(test_display_to_8bit lib_darktable)
     _copy_required_library(test_system_display_profiles lib_darktable)
