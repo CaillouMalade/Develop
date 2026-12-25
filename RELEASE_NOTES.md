@@ -996,6 +996,11 @@ changes (where available).
   Visual C++ Redistributable. Only the optional AI features need it
   now, and a message says so when it is missing.
 
+- Fixed Develop 0.2.3 for Mac crashing at startup while reading saved
+  thumbnails. JPEG import, export and lossy DNG files did not work
+  either. Damaged JPEG files are now rejected without reading past
+  their end.
+
 - The "condensed panels' controls" preference now also condenses the
   sliders and comboboxes themselves, instead of only shrinking their
   font.
