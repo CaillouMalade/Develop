@@ -218,11 +218,11 @@ static GList *_copy_prompts(const GList *prompts)
   return g_list_reverse(copy);
 }
 
-// the "apply as paths" switch. with sidecar files disabled there is nowhere
-// to keep pixels, so it is on whatever it says
+// the "apply as paths" switch. with nowhere to keep pixels it is on,
+// whatever it says
 static gboolean _as_paths(void)
 {
-  return !dt_dtdata_enabled() || dt_conf_get_bool(CONF_OBJECT_VECTORIZE_KEY);
+  return !dt_dtdata_writable() || dt_conf_get_bool(CONF_OBJECT_VECTORIZE_KEY);
 }
 
 // whether a right-click traces paths. an edit stays pixels: it updates the
@@ -1569,7 +1569,7 @@ static dt_mask_id_t _commit_edit(dt_iop_module_t *module,
       dt_dev_add_masks_history_item(darktable.develop, module, TRUE);
     }
     else
-      dt_control_log(_("could not store the object in the sidecar, it is not changed"));
+      dt_control_log(_("could not store the object, it is not changed"));
   }
   return live->formid;
 }
@@ -1611,7 +1611,7 @@ static dt_mask_id_t _commit_pixels(dt_iop_module_t *module,
     // the fallback can fail too, and then there is no object at all
     const dt_mask_id_t traced = _commit_paths(module, d);
     dt_control_log(dt_is_valid_maskid(traced)
-                   ? _("could not store the object in the sidecar, it is saved as paths")
+                   ? _("could not store the object as pixels, it is saved as paths")
                    : _("could not store the object, it is discarded"));
     return traced;
   }
@@ -2329,9 +2329,9 @@ static void _object_modify_property(dt_masks_form_t *const form,
     case DT_MASKS_PROPERTY_VECTORIZE:
     {
       if(editing) break;
-      // locked on without sidecar files: the collapsed range has the mask
+      // locked on with nowhere to keep pixels: the collapsed range has the mask
       // manager gray the switch out (libs/masks.c)
-      const gboolean locked = !dt_dtdata_enabled();
+      const gboolean locked = !dt_dtdata_writable();
       if(locked) *max = *min;
       if(new_val != old_val && !locked)
       {
@@ -2358,12 +2358,11 @@ static int _start_edit(dt_iop_module_t *module, dt_masks_form_t *form)
     dt_control_log(_("AI model is not available. Check preferences > AI"));
     return 1;
   }
-  // an edit rewrites the stored pixels, so it needs the sidecar; the stored
-  // mask still renders without it
-  if(!dt_dtdata_enabled())
+  // an edit rewrites the stored pixels, so it needs a place for them; the
+  // stored mask still renders without one
+  if(!dt_dtdata_writable())
   {
-    dt_control_log(_("editing a stored object needs XMP files:"
-                     " see preferences > storage > create XMP files"));
+    dt_control_log(_("there is nowhere to store the mask of this image"));
     return 1;
   }
   dt_masks_change_form_gui(form);
@@ -2401,7 +2400,7 @@ gboolean dt_masks_object_creation_get_params(dt_masks_object_creation_params_t *
   const dt_masks_form_t *form = darktable.develop->form_visible;
   p->editing = _is_edit(form);
   p->as_paths = _as_paths();
-  p->as_paths_locked = !dt_dtdata_enabled();
+  p->as_paths_locked = !dt_dtdata_writable();
   p->traced = _commits_paths(form);
   p->refine = dt_conf_get_bool(CONF_OBJECT_REFINE_BOUNDARY_KEY);
   p->smoothing = dt_conf_get_float(CONF_OBJECT_SMOOTHING_KEY);

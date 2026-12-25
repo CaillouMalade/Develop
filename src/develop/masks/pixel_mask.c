@@ -1272,7 +1272,7 @@ static void _raster_seed(const dt_imgid_t imgid,
     pixels[k] = (uint8_t)(CLIP(mask[k]) * 255.0f + 0.5f);
   // where dt_dtdata_write_gray() just put it
   char sidecar[PATH_MAX] = { 0 };
-  dt_dtdata_path(imgid, sidecar, sizeof(sidecar));
+  dt_dtdata_write_path(imgid, sidecar, sizeof(sidecar));
 
   G_LOCK(raster_cache);
   dt_masks_pixel_cache_t *c = _raster_lookup(imgid, entry);

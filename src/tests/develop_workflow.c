@@ -422,6 +422,18 @@ static gboolean _open_saved_album(void)
   return smart && smart->target && dt_bauhaus_combobox_set_from_text(smart->target, album_name);
 }
 
+static gboolean _equal_files(const char *first, const char *second)
+{
+  gchar *a = NULL, *b = NULL;
+  gsize one = 0, two = 0;
+  const gboolean equal = g_file_get_contents(first, &a, &one, NULL)
+                         && g_file_get_contents(second, &b, &two, NULL)
+                         && one == two && !memcmp(a, b, one);
+  g_free(a);
+  g_free(b);
+  return equal;
+}
+
 static gboolean _test_mask_transfer(const dt_imgid_t src, const dt_imgid_t dst)
 {
   char source[PATH_MAX], target[PATH_MAX];
@@ -445,6 +457,13 @@ static gboolean _test_mask_transfer(const dt_imgid_t src, const dt_imgid_t dst)
   mask[0] = 0.5f;
   CHECK(dt_dtdata_file_write_gray(target, DT_DTDATA_KIND_MASK, DT_DTDATA_ORIGIN_REGENERABLE,
                                   "fixture", mask, 4, 4, 8, &previous));
+  GList *entries = dt_dtdata_list_entries(dst);
+  const guint count = g_list_length(entries);
+  g_list_free_full(entries, g_free);
+  GFile *kept = g_file_new_for_path(target), *copy = g_file_new_for_path("target.dtdata");
+  CHECK(g_file_copy(kept, copy, G_FILE_COPY_OVERWRITE, NULL, NULL, NULL, NULL));
+  g_object_unref(kept);
+  g_object_unref(copy);
 
   sqlite3 *db = dt_database_get(darktable.db);
   sqlite3_stmt *stmt;
@@ -525,12 +544,17 @@ static gboolean _test_mask_transfer(const dt_imgid_t src, const dt_imgid_t dst)
   g_list_free_full(forms, (GDestroyNotify)dt_masks_free_form);
   CHECK(matched);
   CHECK(dt_workflow_transfer_masks(src, dst, NULL));
-  GList *entries = dt_dtdata_file_list_entries(target);
-  CHECK(g_list_length(entries) == 2 && g_list_find_custom(entries, previous.entry, (GCompareFunc)g_strcmp0)
+  // no sidecars here: the pasted mask is kept apart from the photo's file
+  CHECK(!dt_dtdata_enabled() && _equal_files(target, "target.dtdata"));
+  entries = dt_dtdata_list_entries(dst);
+  CHECK(g_list_length(entries) == count + 1 && g_list_find_custom(entries, previous.entry, (GCompareFunc)g_strcmp0)
+        && g_list_find_custom(entries, ref.entry, (GCompareFunc)g_strcmp0)
         && !g_list_find_custom(entries, unrelated.entry, (GCompareFunc)g_strcmp0));
   g_list_free_full(entries, g_free);
   int w, h;
-  float *out = dt_dtdata_file_read_gray(target, &ref, &w, &h);
+  char read[PATH_MAX];
+  float *out = dt_dtdata_read_gray_from(dst, &ref, &w, &h, read, sizeof(read));
+  CHECK(strcmp(read, target));
   CHECK(out && w == 4 && h == 4 && out[0] == 0.0f && fabsf(out[1] - 0.5f) < 0.005f && out[2] == 1.0f);
   dt_free_align(out);
   return TRUE;
@@ -551,18 +575,6 @@ static void _import_pair(const char *first, const char *second, const char *thir
     if(names[i])
       files = g_list_prepend(files, g_build_filename(g_getenv("DEVELOP_TEST_ROOT"), "card", names[i], NULL));
   dt_control_import(files, NULL, FALSE);
-}
-
-static gboolean _equal_files(const char *first, const char *second)
-{
-  gchar *a = NULL, *b = NULL;
-  gsize one = 0, two = 0;
-  const gboolean equal = g_file_get_contents(first, &a, &one, NULL)
-                         && g_file_get_contents(second, &b, &two, NULL)
-                         && one == two && !memcmp(a, b, one);
-  g_free(a);
-  g_free(b);
-  return equal;
 }
 
 static void _disk_job(const dt_imgid_t image, const char *name, const char *format,
@@ -1421,6 +1433,7 @@ static gboolean _exercise(gpointer unused)
         dt_ai_models_init_lazy();
         dt_ai_models_set_active_for_task("mask", "mask-object-sam21-small");
         CHECK(dt_masks_object_available());
+        dt_conf_set_bool("plugins/darkroom/masks/object/vectorize", TRUE);
         step = 59;
         break;
       }
@@ -1443,7 +1456,8 @@ static gboolean _exercise(gpointer unused)
       CHECK(dev->form_visible && (dev->form_visible->type & DT_MASKS_OBJECT));
       CHECK(dev->form_gui->creation && dev->form_gui->creation_module == local);
       dt_masks_object_creation_params_t params;
-      CHECK(dt_masks_object_creation_get_params(&params) && params.as_paths_locked && params.as_paths);
+      CHECK(dt_masks_object_creation_get_params(&params) && !params.as_paths_locked);
+      CHECK(params.as_paths == dt_conf_get_bool("plugins/darkroom/masks/object/vectorize"));
       // the object tool exposes hints only when the asynchronous encoder is ready
       char hint[1024] = { 0 };
       dev->form_visible->functions->set_hint_message(dev->form_gui, dev->form_visible, 100, hint, sizeof(hint));
@@ -1469,17 +1483,28 @@ static gboolean _exercise(gpointer unused)
       CHECK(dt_is_valid_maskid(local->blend_params->mask_id));
       CHECK(!dt_is_valid_maskid(base->blend_params->mask_id));
       GList *tree = dt_masks_tree_forms(dev->forms, local->blend_params->mask_id);
-      int paths = 0;
+      int paths = 0, pixels = 0;
       for(const GList *l = tree; l; l = l->next)
       {
         const dt_masks_form_t *form = l->data;
         if(form->type & DT_MASKS_PATH) paths++;
+        if(form->type & DT_MASKS_OBJECT) pixels++;
       }
       g_list_free(tree);
-      CHECK(paths > 0);
+      const gboolean traced = dt_conf_get_bool("plugins/darkroom/masks/object/vectorize");
+      GList *entries = dt_dtdata_list_entries(first);
+      // no sidecars here: pixels are kept apart from the photo
+      CHECK(paths > 0 && pixels == (traced ? 0 : 1) && (entries == NULL) == traced);
+      g_list_free_full(entries, g_free);
       CHECK(!g_file_test("store/one_1.png.dtdata", G_FILE_TEST_EXISTS));
       CHECK(!g_file_test("store/one_1.png.xmp", G_FILE_TEST_EXISTS));
-      CHECK(_render(window, "object-paths.png"));
+      CHECK(_render(window, traced ? "object-paths.png" : "object-pixels.png"));
+      if(traced)
+      {
+        dt_conf_set_bool("plugins/darkroom/masks/object/vectorize", FALSE);
+        step = 59;
+        break;
+      }
       CHECK(!dt_view_manager_switch(darktable.view_manager, "lighttable"));
       step = 47;
       break;

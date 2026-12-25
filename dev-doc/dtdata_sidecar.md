@@ -46,20 +46,42 @@ The reference is copied verbatim wherever module params travel. The
 first consumer, `src/iop/rasterfile.c`, lays the fields out inline in its
 params so introspection can see them.
 
+## Private file
+
+With sidecar writing set to "never", Develop keeps the masks it makes in
+`<configdir>/assets/<library-uuid>/masks/<imgid>.dtdata`, a file of the
+same format that belongs to the library. Reads look beside the original,
+then beside the local copy, then there. Nothing but the database refers
+to it, so sweeps clean it whatever the preference, and removing the image
+from the library deletes it. Writing the XMP publishes it first, or logs
+that the masks stay private. A copied library gets its own copy. An
+in-memory library keeps them in a folder of its own under the temporary
+directory, created at the first write and deleted at exit.
+
+Nothing is written beside a photo in that mode: not by a paste, not by
+resetting a local copy, whose sidecar may hold entries the original's does
+not. When private storage is unavailable the write fails, a paste leaves
+the destination's history alone and the local copy is kept.
+
 ## API
 
 `src/common/dtdata.c`, libarchive for the zip and libpng in memory for
 the entries:
 
 - `dt_dtdata_enabled()`: FALSE when sidecar writing is "never". No new
-  entry is written then and there is no database fallback; existing
-  sidecars are still read, and merges still add to them so a pasted
-  reference keeps its entry, but sweeps leave them alone: the xmp is no
-  longer updated and may still reference what the sweep would drop.
+  entry is written beside the photo then, and there is no database
+  fallback. Existing sidecars are still read, but nothing is added to them
+  and sweeps leave them alone: the xmp is no longer updated and may still
+  reference what the sweep would drop.
   The rasterfile module falls back to its previous behavior in
   that case, a file referenced by path inside the raster mask root
   folder
-- `dt_dtdata_path()`, `dt_dtdata_path_for_image()`
+- `dt_dtdata_writable()`: TRUE when an entry can be stored at all, beside
+  the image or in the private file described above
+- `dt_dtdata_path()`, `dt_dtdata_path_for_image()`, `dt_dtdata_write_path()`
+- `dt_dtdata_publish()`: moves the private file beside the image once
+  sidecars may be written. It is removed only after every entry was read
+  back from its new place
 - `dt_dtdata_write_gray()`, `dt_dtdata_read_gray()`, `dt_dtdata_list_entries()`
 - `dt_dtdata_read_gray_from()`: the read, also naming the sidecar it used,
   for the object mask cache, which reads it again once that file is
@@ -96,7 +118,8 @@ written, and from the lighttable "compress history" job, which has no
 undo. "discard history" leaves the file alone, since the lighttable undo
 can bring the history back; the sweep removes the orphaned entries, and
 the file once it is empty, the next time the image is left in the darkroom
-or compressed. With sidecar writing set to "never" the sweep does not run.
+or compressed. With sidecar writing set to "never" the sweep only
+cleans the private file.
 
 Modules are plugins, so core code cannot read their params. A producer
 registers a scanner from `init_global()`, "given a params blob and its

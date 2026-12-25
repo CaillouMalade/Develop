@@ -17,9 +17,11 @@
 */
 
 #include "common/dtdata.h"
+#include "common/assets.h"
 #include "common/darktable.h"
 #include "common/database.h"
 #include "common/debug.h"
+#include "common/file_location.h"
 #include "common/image.h"
 #include "common/image_cache.h"
 #include "common/math.h"
@@ -93,6 +95,69 @@ int dt_dtdata_entry_kind(const char *entry)
 gboolean dt_dtdata_enabled(void)
 {
   return dt_image_get_xmp_mode() != DT_WRITE_XMP_NEVER;
+}
+
+// the private masks of an in-memory library, gone with it at exit
+static gchar *_session_dir = NULL;
+static GMutex _session_lock;
+
+// FALSE when there is no private storage. Never a reason to write beside the
+// photo instead: the preference says not to
+static gboolean _private_dir(char *dir, const size_t len, const gboolean create)
+{
+  if(g_strcmp0(dt_database_get_path(darktable.db), ":memory:"))
+    return dt_assets_dir("masks", dir, len);
+  g_mutex_lock(&_session_lock);
+  if(!_session_dir && create)
+  {
+    char tmp[PATH_MAX] = { 0 };
+    dt_loc_get_tmp_dir(tmp, sizeof(tmp));
+    gchar *made = g_build_filename(tmp, "develop-masks-XXXXXX", NULL);
+    if(g_mkdtemp_full(made, 0700)) _session_dir = made;
+    else
+    {
+      dt_print(DT_DEBUG_ALWAYS, "[dtdata] cannot create a folder in '%s'", tmp);
+      g_free(made);
+    }
+  }
+  const gboolean ok = _session_dir && g_strlcpy(dir, _session_dir, len) < len;
+  g_mutex_unlock(&_session_lock);
+  return ok;
+}
+
+static void _private_path(const dt_imgid_t imgid, char *path, const size_t len, const gboolean create)
+{
+  path[0] = 0;
+  char dir[PATH_MAX] = { 0 };
+  if(dt_is_valid_imgid(imgid) && _private_dir(dir, sizeof(dir), create))
+    snprintf(path, len, "%s" G_DIR_SEPARATOR_S "%d%s", dir, imgid, DT_DTDATA_EXT);
+}
+
+gboolean dt_dtdata_writable(void)
+{
+  char dir[PATH_MAX] = { 0 };
+  return dt_dtdata_enabled() || _private_dir(dir, sizeof(dir), TRUE);
+}
+
+void dt_dtdata_write_path(const dt_imgid_t imgid, char *path, const size_t len)
+{
+  if(dt_dtdata_enabled()) dt_dtdata_path(imgid, path, len);
+  else _private_path(imgid, path, len, TRUE);
+}
+
+void dt_dtdata_cleanup(void)
+{
+  g_mutex_lock(&_session_lock);
+  GDir *d = _session_dir ? g_dir_open(_session_dir, 0, NULL) : NULL;
+  for(const char *name; d && (name = g_dir_read_name(d));)
+  {
+    g_autofree gchar *file = g_build_filename(_session_dir, name, NULL);
+    g_unlink(file);
+  }
+  if(d) g_dir_close(d);
+  if(_session_dir) g_rmdir(_session_dir);
+  g_clear_pointer(&_session_dir, g_free);
+  g_mutex_unlock(&_session_lock);
 }
 
 guint dt_dtdata_generation(void)
@@ -947,16 +1012,20 @@ gboolean dt_workflow_transfer_masks(const dt_imgid_t src, const dt_imgid_t dst, 
     }
   }
   char dest[PATH_MAX] = { 0 };
-  if(ok && g_hash_table_size(entries)) dt_dtdata_path(dst, dest, sizeof(dest));
+  if(ok && g_hash_table_size(entries))
+  {
+    dt_dtdata_write_path(dst, dest, sizeof(dest));
+    ok = dest[0] != 0;
+  }
   g_hash_table_iter_init(&iter, entries);
   while(ok && g_hash_table_iter_next(&iter, &name, &path))
   {
     GBytes *data = _zip_read(path, name);
-    if(!data || !dest[0] || !_entry_matches(name, data))
+    if(!data || !_entry_matches(name, data))
       ok = FALSE;
     else
     {
-      GBytes *have = _zip_read(dest, name);
+      GBytes *have = g_file_test(dest, G_FILE_TEST_EXISTS) ? _zip_read(dest, name) : NULL;
       if(!have)
       {
         gsize len = 0;
@@ -977,12 +1046,16 @@ gboolean dt_workflow_transfer_masks(const dt_imgid_t src, const dt_imgid_t dst, 
 
 void dt_dtdata_sweep(const dt_imgid_t imgid)
 {
+  if(!dt_is_valid_imgid(imgid) || !_scanners) return;
   // under "never" the xmp is frozen and may still reference entries the
-  // database history dropped: keep them for a reimport from it
-  if(!dt_dtdata_enabled() || !dt_is_valid_imgid(imgid) || !_scanners) return;
-  char path[PATH_MAX] = { 0 };
-  dt_dtdata_path(imgid, path, sizeof(path));
-  if(!path[0] || !g_file_test(path, G_FILE_TEST_EXISTS)) return;
+  // database history dropped: keep them for a reimport from it. nothing but
+  // the database refers to the private file
+  char path[PATH_MAX] = { 0 }, private[PATH_MAX] = { 0 };
+  if(dt_dtdata_enabled()) dt_dtdata_path(imgid, path, sizeof(path));
+  _private_path(imgid, private, sizeof(private), FALSE);
+  if(!g_file_test(path, G_FILE_TEST_EXISTS)) path[0] = 0;
+  if(!g_file_test(private, G_FILE_TEST_EXISTS)) private[0] = 0;
+  if(!path[0] && !private[0]) return;
 
   // only kinds some scanner claims: an entry goes only once every module
   // that could reference it was asked. DT_DTDATA_KIND_MASK is not forced on
@@ -1064,11 +1137,14 @@ void dt_dtdata_sweep(const dt_imgid_t imgid)
   // a params version this build cannot read might reference anything:
   // leave the file to the build that wrote it
   if(readable)
-    dt_dtdata_file_sweep(path, keep, kinds);
+  {
+    if(path[0]) dt_dtdata_file_sweep(path, keep, kinds);
+    if(private[0]) dt_dtdata_file_sweep(private, keep, kinds);
+  }
   else
     dt_print(DT_DEBUG_MASKS,
              "[dtdata] history of image %d is not fully readable, '%s' not swept",
-             imgid, path);
+             imgid, path[0] ? path : private);
   g_list_free_full(keep, g_free);
 }
 
@@ -1082,9 +1158,9 @@ gboolean dt_dtdata_write_gray(const dt_imgid_t imgid,
                               const int bpc,
                               dt_dtdata_ref_t *ref)
 {
-  if(!dt_dtdata_enabled() || !dt_is_valid_imgid(imgid)) return FALSE;
+  if(!dt_is_valid_imgid(imgid)) return FALSE;
   char path[PATH_MAX] = { 0 };
-  dt_dtdata_path(imgid, path, sizeof(path));
+  dt_dtdata_write_path(imgid, path, sizeof(path));
   if(!path[0]) return FALSE;
   return dt_dtdata_file_write_gray(path, kind, origin, producer, mask, width, height, bpc, ref);
 }
@@ -1127,23 +1203,68 @@ float *dt_dtdata_read_gray_from(const dt_imgid_t imgid,
   if(!dt_is_valid_imgid(imgid)) return NULL;
   char path[PATH_MAX] = { 0 };
   dt_dtdata_path(imgid, path, sizeof(path));
-  if(!path[0]) return NULL;
-  if(from && len) g_strlcpy(from, path, len);
-  float *mask = dt_dtdata_file_read_gray(path, ref, width, height);
-  // found but not decoded for lack of memory: the copy would not fare better
-  if(mask || *width) return mask;
-
-  char cache[PATH_MAX] = { 0 };
-  _cache_path(imgid, cache, sizeof(cache));
-  if(!cache[0] || !strcmp(cache, path) || !g_file_test(cache, G_FILE_TEST_EXISTS))
-    return NULL;
-  // bounded, as above: the entry name need not be terminated
-  dt_print(DT_DEBUG_MASKS, "[dtdata] entry '%.*s' not beside the original, trying '%s'",
-           (int)sizeof(ref->entry), ref ? ref->entry : "", cache);
-  mask = dt_dtdata_file_read_gray(cache, ref, width, height);
   // a failure names the first: that is where a mask would be put back
-  if(mask && from && len) g_strlcpy(from, cache, len);
+  if(from && len) g_strlcpy(from, path, len);
+  char cache[PATH_MAX] = { 0 }, private[PATH_MAX] = { 0 };
+  _cache_path(imgid, cache, sizeof(cache));
+  _private_path(imgid, private, sizeof(private), FALSE);
+  if(!strcmp(cache, path)) cache[0] = 0;
+  const char *others[] = { cache, private };
+  // without a sidecar there is no use in complaining about it when another
+  // file may hold the entry
+  const gboolean other = g_file_test(cache, G_FILE_TEST_EXISTS)
+                         || g_file_test(private, G_FILE_TEST_EXISTS);
+  float *mask = path[0] && (!other || g_file_test(path, G_FILE_TEST_EXISTS))
+    ? dt_dtdata_file_read_gray(path, ref, width, height) : NULL;
+  // found but not decoded for lack of memory: the copy would not fare better
+  for(int i = 0; i < G_N_ELEMENTS(others) && !mask && !*width; i++)
+  {
+    if(!g_file_test(others[i], G_FILE_TEST_EXISTS)) continue;
+    // bounded, as above: the entry name need not be terminated
+    dt_print(DT_DEBUG_MASKS, "[dtdata] entry '%.*s' not beside the original, trying '%s'",
+             (int)sizeof(ref->entry), ref ? ref->entry : "", others[i]);
+    mask = dt_dtdata_file_read_gray(others[i], ref, width, height);
+    if(mask && from && len) g_strlcpy(from, others[i], len);
+  }
   return mask;
+}
+
+gboolean dt_dtdata_is_private(const dt_imgid_t imgid)
+{
+  char private[PATH_MAX] = { 0 };
+  _private_path(imgid, private, sizeof(private), FALSE);
+  return g_file_test(private, G_FILE_TEST_EXISTS);
+}
+
+void dt_dtdata_remove_private(const dt_imgid_t imgid)
+{
+  char private[PATH_MAX] = { 0 };
+  _private_path(imgid, private, sizeof(private), FALSE);
+  if(g_file_test(private, G_FILE_TEST_EXISTS) && !g_unlink(private))
+    g_atomic_int_inc(&_generation);
+}
+
+gboolean dt_dtdata_publish(const dt_imgid_t imgid)
+{
+  if(!dt_dtdata_enabled() || !dt_dtdata_is_private(imgid)) return TRUE;
+  char path[PATH_MAX] = { 0 }, private[PATH_MAX] = { 0 };
+  dt_dtdata_path(imgid, path, sizeof(path));
+  _private_path(imgid, private, sizeof(private), FALSE);
+  if(!path[0]) return FALSE;
+  gboolean ok = dt_dtdata_file_merge(private, path);
+  gboolean listed = FALSE;
+  GList *entries = ok ? _zip_list(private, &listed) : NULL;
+  ok = ok && listed;
+  for(const GList *l = entries; l && ok; l = g_list_next(l))
+  {
+    GBytes *data = _zip_read(path, l->data);
+    ok = data && _entry_matches(l->data, data);
+    if(data) g_bytes_unref(data);
+  }
+  g_list_free_full(entries, g_free);
+  if(ok) dt_dtdata_remove_private(imgid);
+  else dt_print(DT_DEBUG_ALWAYS, "[dtdata] the masks of image %d stay in '%s'", imgid, private);
+  return ok;
 }
 
 GList *dt_dtdata_list_entries(const dt_imgid_t imgid)
@@ -1151,8 +1272,9 @@ GList *dt_dtdata_list_entries(const dt_imgid_t imgid)
   if(!dt_is_valid_imgid(imgid)) return NULL;
   char path[PATH_MAX] = { 0 };
   dt_dtdata_path(imgid, path, sizeof(path));
-  if(!path[0]) return NULL;
-  return dt_dtdata_file_list_entries(path);
+  GList *entries = path[0] ? dt_dtdata_file_list_entries(path) : NULL;
+  _private_path(imgid, path, sizeof(path), FALSE);
+  return g_list_concat(entries, dt_dtdata_file_list_entries(path));
 }
 
 gboolean dt_dtdata_merge(const dt_imgid_t src_imgid, const dt_imgid_t dst_imgid)
@@ -1160,9 +1282,29 @@ gboolean dt_dtdata_merge(const dt_imgid_t src_imgid, const dt_imgid_t dst_imgid)
   if(!dt_is_valid_imgid(src_imgid) || !dt_is_valid_imgid(dst_imgid)) return FALSE;
   char src[PATH_MAX] = { 0 }, dst[PATH_MAX] = { 0 };
   dt_dtdata_path(src_imgid, src, sizeof(src));
-  dt_dtdata_path(dst_imgid, dst, sizeof(dst));
+  dt_dtdata_write_path(dst_imgid, dst, sizeof(dst));
   if(!src[0] || !dst[0]) return FALSE;
   return dt_dtdata_file_merge(src, dst);
+}
+
+gboolean dt_dtdata_merge_local_copy(const dt_imgid_t imgid, const char *copy, const char *original)
+{
+  if(dt_dtdata_enabled()) return dt_dtdata_file_merge(copy, original);
+  if(!g_file_test(copy, G_FILE_TEST_EXISTS)) return TRUE;
+  // the copy started as the original's sidecar: what is there already needs
+  // no second place
+  gboolean listed = FALSE;
+  GList *entries = _zip_list(copy, &listed);
+  GList *have = dt_dtdata_file_list_entries(original);
+  gboolean missing = !listed;
+  for(const GList *l = entries; l && !missing; l = g_list_next(l))
+    missing = !g_list_find_custom(have, l->data, (GCompareFunc)g_strcmp0);
+  g_list_free_full(entries, g_free);
+  g_list_free_full(have, g_free);
+  if(!missing) return TRUE;
+  char private[PATH_MAX] = { 0 };
+  dt_dtdata_write_path(imgid, private, sizeof(private));
+  return private[0] && dt_dtdata_file_merge(copy, private);
 }
 
 // clang-format off

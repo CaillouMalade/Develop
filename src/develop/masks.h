@@ -923,7 +923,7 @@ typedef struct dt_masks_object_creation_params_t
 {
   gboolean editing;         // a committed object reopened, not a new one
   gboolean as_paths;        // the "apply as paths" switch
-  gboolean as_paths_locked; // on, and fixed, without sidecar files
+  gboolean as_paths_locked; // on, and fixed, with nowhere to keep pixels
   gboolean traced;          // a commit traces paths: smoothing and cleanup apply
   gboolean refine;          // "refine mask boundary"
   float smoothing;

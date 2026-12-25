@@ -62,9 +62,32 @@ typedef struct dt_dtdata_ref_t
   char producer[DT_DTDATA_PRODUCER_LEN];  // model id and version for regenerable entries
 } dt_dtdata_ref_t;
 
-/** FALSE when sidecar writing is set to "never": the feature is then
-    unavailable rather than falling back to the database */
+/** FALSE when sidecar writing is set to "never" */
 gboolean dt_dtdata_enabled(void);
+
+/** can a mask be stored for a photo of the open library? With sidecar writing
+    set to "never" its pixels go to a private file in the library's assets
+    (common/assets.h), or in a temporary folder for an in-memory library.
+    FALSE when that folder cannot be created */
+gboolean dt_dtdata_writable(void);
+
+/** the file a new entry of this image goes to: the sidecar, or the private
+    one. Empty when private storage is unavailable: the write must then fail,
+    never go beside the photo */
+void dt_dtdata_write_path(const dt_imgid_t imgid, char *path, const size_t len);
+
+/** move the private entries of an image into its sidecar, now that sidecars
+    are written. The private file only goes once every entry reads back */
+gboolean dt_dtdata_publish(const dt_imgid_t imgid);
+
+/** does the image have entries that only this library can see? */
+gboolean dt_dtdata_is_private(const dt_imgid_t imgid);
+
+/** drop the private entries of an image that leaves the library */
+void dt_dtdata_remove_private(const dt_imgid_t imgid);
+
+/** delete the temporary folder of an in-memory library */
+void dt_dtdata_cleanup(void);
 
 /** a count of sidecar changes in this session, moved by every write, merge
     or removal, so a caller caching a failed read can retry when it moves
@@ -111,7 +134,7 @@ float *dt_dtdata_read_gray_from(const dt_imgid_t imgid,
                                 char *from,
                                 const size_t len);
 
-/** entry names in the image's sidecar, without "version". a GList of
+/** entry names in the image's sidecar and private file, without "version". a GList of
     strings, free with g_list_free_full(list, g_free) */
 GList *dt_dtdata_list_entries(const dt_imgid_t imgid);
 
@@ -123,6 +146,10 @@ int dt_dtdata_entry_kind(const char *entry);
     images, since references are copied verbatim with it. a missing
     source is not an error */
 gboolean dt_dtdata_merge(const dt_imgid_t src_imgid, const dt_imgid_t dst_imgid);
+
+/** keep the entries that only the sidecar of a local copy has, before it is
+    deleted: beside the original, or privately when sidecars are off */
+gboolean dt_dtdata_merge_local_copy(const dt_imgid_t imgid, const char *copy, const char *original);
 
 /** a producer's params reader for the sweep: 1 and *entry filled when
     the blob references an entry, 0 when it does not, -1 when the blob

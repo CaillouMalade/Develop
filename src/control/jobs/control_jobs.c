@@ -380,9 +380,12 @@ static int32_t _control_write_sidecar_files_job_run(dt_job_t *job)
 
   size_t count = 0;
   double prev_time = 0;
+  gboolean private = FALSE;
   for(GList *t = params->index ; t && !_job_cancelled(job) ; t = g_list_next(t))
   {
     const dt_imgid_t imgid = GPOINTER_TO_INT(t->data);
+    dt_dtdata_publish(imgid);
+    private |= dt_dtdata_is_private(imgid);
     const dt_image_t *img = dt_image_cache_get(imgid, 'r');
     if(img)
     {
@@ -404,6 +407,9 @@ static int32_t _control_write_sidecar_files_job_run(dt_job_t *job)
     const double fraction = ++count / (double)nb_imgs;
     _update_progress(job, fraction, &prev_time);
   }
+  if(private)
+    dt_control_log(_("some masks are kept in this library only and are not in the sidecar files:"
+                     " see preferences > storage > create XMP files"));
   return 0;
 }
 

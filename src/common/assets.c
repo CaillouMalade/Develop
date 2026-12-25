@@ -33,6 +33,39 @@ static gboolean _info_set(const char *key, const char *value)
   return ok;
 }
 
+// what a copied library refers to by image: linked edit journals are left out,
+// as the original library still has them to finish
+static void _copy_assets(const char *from, const char *to)
+{
+  static const char *kinds[] = { "masks" };
+  char config[PATH_MAX] = { 0 };
+  dt_loc_get_user_config_dir(config, sizeof(config));
+  GQueue dirs = G_QUEUE_INIT;
+  for(int i = 0; i < G_N_ELEMENTS(kinds); i++) g_queue_push_tail(&dirs, g_strdup(kinds[i]));
+  for(gchar *dir; (dir = g_queue_pop_head(&dirs)); g_free(dir))
+  {
+    g_autofree gchar *src = g_build_filename(config, "assets", from, dir, NULL);
+    g_autofree gchar *dst = g_build_filename(config, "assets", to, dir, NULL);
+    GDir *d = g_dir_open(src, 0, NULL);
+    if(!d) continue;
+    g_mkdir_with_parents(dst, 0700);
+    for(const char *name; (name = g_dir_read_name(d));)
+    {
+      g_autofree gchar *file = g_build_filename(src, name, NULL);
+      if(g_file_test(file, G_FILE_TEST_IS_DIR))
+      {
+        g_queue_push_tail(&dirs, g_build_filename(dir, name, NULL));
+        continue;
+      }
+      g_autoptr(GFile) in = g_file_new_for_path(file);
+      g_autoptr(GFile) out = g_file_new_build_filename(dst, name, NULL);
+      if(!g_file_copy(in, out, G_FILE_COPY_NONE, NULL, NULL, NULL, NULL))
+        dt_print(DT_DEBUG_ALWAYS, "[assets] could not copy '%s' for the copied library", file);
+    }
+    g_dir_close(d);
+  }
+}
+
 static gchar *_library_id(void)
 {
   const char *file = dt_database_get_path(darktable.db);
@@ -47,9 +80,11 @@ static gchar *_library_id(void)
   const gboolean valid = id && g_uuid_string_is_valid(id);
   if(!valid || (!same && known && g_file_test(known, G_FILE_TEST_EXISTS)))
   {
+    g_autofree gchar *original = valid ? g_strdup(id) : NULL;
     g_free(id);
     id = g_uuid_string_random();
     if(!_info_set("library_uuid", id)) g_clear_pointer(&id, g_free);
+    else if(original) _copy_assets(original, id);
   }
   if(id && !same) _info_set("library_path", path);
   return id;

@@ -1996,6 +1996,7 @@ void dt_image_remove(const dt_imgid_t imgid)
 
   // also clear all thumbnails in mipmap_cache.
   dt_mipmap_cache_remove(imgid);
+  dt_dtdata_remove_private(imgid);
 
   DT_CONTROL_SIGNAL_RAISE(DT_SIGNAL_IMAGE_REMOVED, imgid, 0);
 }
@@ -3409,7 +3410,7 @@ gboolean dt_image_local_copy_reset(const dt_imgid_t imgid)
     dt_image_path_append_version(imgid, origbase, sizeof(origbase));
     dt_dtdata_path_for_image(locbase, locdata, sizeof(locdata));
     dt_dtdata_path_for_image(origbase, origdata, sizeof(origdata));
-    if(!dt_dtdata_file_merge(locdata, origdata))
+    if(!dt_dtdata_merge_local_copy(imgid, locdata, origdata))
     {
       dt_print(DT_DEBUG_ALWAYS, "[dt_image_local_copy_reset] cannot merge '%s' into '%s'",
                locdata, origdata);
@@ -3520,6 +3521,8 @@ gboolean dt_image_write_sidecar_file(const dt_imgid_t imgid)
   if((xmp_mode == DT_WRITE_XMP_ALWAYS)
      || ((xmp_mode == DT_WRITE_XMP_LAZY) && _any_altered_data(imgid)))
   {
+    // the xmp refers to masks by name: they have to be beside it first
+    dt_dtdata_publish(imgid);
     error = dt_exif_xmp_write(imgid, filename, FALSE);
   }
   else if(xmp_mode == DT_WRITE_XMP_LAZY)

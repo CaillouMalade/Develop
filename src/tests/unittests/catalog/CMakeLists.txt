@@ -30,3 +30,14 @@ target_compile_definitions(test_file_safety PRIVATE
 if(WIN32)
   _copy_required_library(test_file_safety lib_darktable)
 endif(WIN32)
+
+# with a library file and, in a second process, :memory:
+add_cmocka_test(test_private_masks
+                SOURCES test_private_masks.c
+                LINK_LIBRARIES lib_darktable cmocka)
+target_compile_definitions(test_private_masks PRIVATE
+  DT_TEST_DATADIR="${CMAKE_BINARY_DIR}/share/darktable"
+  DT_TEST_MODULEDIR="${CMAKE_BINARY_DIR}/${CMAKE_INSTALL_LIBDIR}/darktable")
+if(WIN32)
+  _copy_required_library(test_private_masks lib_darktable)
+endif(WIN32)
