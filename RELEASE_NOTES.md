@@ -165,6 +165,10 @@ changes (where available).
   tool's copy button to choose individual sliders. Export now asks you
   to wait if a selected photo still has a linked edit pending.
 
+- In the Studio adjustments clipboard, expand a tool to choose individual
+  sliders. Copy starts with changed adjustments selected. Use the arrow
+  keys to browse and Space to change the selection.
+
 - Develop now moves between its states with short animations. Tool
   sections slide open and shut, the tool tabs, drawers, browser and
   review panels fade in, and buttons, check marks and thumbnails ease
