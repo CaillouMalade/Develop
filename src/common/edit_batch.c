@@ -29,13 +29,15 @@ typedef struct _field_t
   gchar *name;  // as in the introspection of the module
   int index;    // element of an array, or -1 for the whole field
   gsize size;
+  float delta;
   guint8 *value;
 } _field_t;
 
 typedef struct _change_t
 {
   gchar *op, *name;
-  int version, priority;
+  int version, priority, layer;
+  float opacity_delta;
   int enabled;    // -1 leaves the on/off state alone
   float opacity;  // negative leaves the blending alone
   GList *fields;
@@ -53,7 +55,8 @@ struct dt_edit_patch_t
 {
   dt_imgid_t source;
   gchar *maker, *model, *lens;
-  gboolean raw;
+  gboolean raw, relative;
+  float kelvin, tint;
   GList *changes;
 };
 
@@ -62,6 +65,7 @@ typedef struct _target_t
   dt_imgid_t imgid;
   dt_edit_status_t status;
   gchar *file;
+  gchar *result;
   gchar *expected;    // history hash when the edit was submitted
   gboolean pristine;  // it had automatic adjustments at most
   gboolean undone;    // canceled by undo: redo queues it again
@@ -93,6 +97,18 @@ static struct
 } _state = { 0 };
 
 static void _schedule(guint delay);
+static dt_edit_balance_t _balance;
+
+void dt_edit_batch_set_balance(dt_edit_balance_t convert)
+{
+  _balance = convert;
+}
+
+void dt_edit_patch_balance(dt_edit_patch_t *patch, float kelvin, float tint)
+{
+  patch->kelvin = kelvin;
+  patch->tint = tint;
+}
 
 /* patches */
 
@@ -151,10 +167,11 @@ static void _free_change(gpointer data)
   g_free(c);
 }
 
-dt_edit_patch_t *dt_edit_patch_new(const dt_imgid_t source)
+dt_edit_patch_t *dt_edit_patch_new(dt_imgid_t source, gboolean relative)
 {
   dt_edit_patch_t *patch = g_new0(dt_edit_patch_t, 1);
   patch->source = source;
+  patch->relative = relative;
   const dt_image_t *img = dt_image_cache_get(source, 'r');
   if(img)
   {
@@ -216,10 +233,58 @@ static void _add_field(_change_t *c, const dt_introspection_field_t *f, const in
   c->fields = g_list_append(c->fields, field);
 }
 
+static int _layer_number(const dt_iop_module_t *module)
+{
+  if(strcmp(module->op, "developlayer") || module->iop_order == INT_MAX) return 0;
+  const int *number = module->get_p(module->params, "number");
+  return number ? *number : 0;
+}
+
+gboolean dt_edit_patch_slider(dt_edit_patch_t *patch, const dt_iop_module_t *module,
+                              const void *value)
+{
+  if(!module || !value || !dt_edit_op_links(module->op)) return FALSE;
+  if(!strcmp(module->op, "developlayer") && !_layer_number(module)) return FALSE;
+  for(const dt_introspection_field_t *f = _fields(module);
+      f && f->header.type != DT_INTROSPECTION_TYPE_NONE; f++)
+  {
+    if(f->header.type != DT_INTROSPECTION_TYPE_FLOAT || strstr(f->header.name, "[0]")
+       || f->header.offset + sizeof(float) > module->params_size
+       || (const char *)module->params + f->header.offset != value) continue;
+    if(!patch) return TRUE;
+    _change_t *c = NULL;
+    for(GList *it = patch->changes; it; it = it->next)
+    {
+      _change_t *item = it->data;
+      if(!strcmp(item->op, module->op) && item->priority == module->multi_priority) c = item;
+    }
+    if(!c)
+    {
+      c = g_new0(_change_t, 1);
+      c->op = g_strdup(module->op);
+      c->name = g_strdup(module->multi_name);
+      c->version = module->version();
+      c->priority = module->multi_priority;
+      c->layer = _layer_number(module);
+      c->enabled = module->enabled ? 1 : -1;
+      c->opacity = -1.f;
+      patch->changes = g_list_append(patch->changes, c);
+    }
+    _add_field(c, f, -1, sizeof(float), value);
+    return TRUE;
+  }
+  return FALSE;
+}
+
 gboolean dt_edit_patch_add(dt_edit_patch_t *patch, const dt_iop_module_t *module,
                            const dt_edit_state_t *before, const dt_edit_state_t *after)
 {
   if(!dt_edit_op_links(module->op)) return FALSE;
+  if(!strcmp(module->op, "developlayer"))
+  {
+    const int *number = module->get_p(before->params, "number");
+    if(!number || !*number || *number != _layer_number(module)) return FALSE;
+  }
   _change_t *c = g_new0(_change_t, 1);
   const char *old = before->params, *now = after->params;
   for(const dt_introspection_field_t *f = _fields(module);
@@ -232,13 +297,25 @@ gboolean dt_edit_patch_add(dt_edit_patch_t *patch, const dt_iop_module_t *module
       continue;
     const gsize offset = f->header.offset, element = _element_size(f);
     if(!memcmp(old + offset, now + offset, f->header.size)) continue;
-    if(!element) _add_field(c, f, -1, f->header.size, now + offset);
+    if(!element)
+    {
+      _add_field(c, f, -1, f->header.size, now + offset);
+      if(patch->relative && f->header.type == DT_INTROSPECTION_TYPE_FLOAT
+         && (!strcmp(module->op, "developlayer")
+             || (!strcmp(module->op, "exposure") && !strcmp(f->header.name, "exposure"))))
+      {
+        _field_t *field = g_list_last(c->fields)->data;
+        field->delta = *(const float *)(now + offset) - *(const float *)(old + offset);
+      }
+    }
     else
       for(gsize i = 0; i < f->Array.count; i++)
         if(memcmp(old + offset + i * element, now + offset + i * element, element))
           _add_field(c, f, i, element, now + offset + i * element);
   }
   c->opacity = after->opacity != before->opacity ? after->opacity : -1.f;
+  if(patch->relative && !strcmp(module->op, "developlayer"))
+    c->opacity_delta = after->opacity - before->opacity;
   if(!c->fields && c->opacity < 0.f && before->enabled == after->enabled)
   {
     _free_change(c);
@@ -250,6 +327,7 @@ gboolean dt_edit_patch_add(dt_edit_patch_t *patch, const dt_iop_module_t *module
   c->name = g_strdup(before->name);
   c->version = module->version();
   c->priority = module->multi_priority;
+  c->layer = _layer_number(module);
   patch->changes = g_list_append(patch->changes, c);
   return TRUE;
 }
@@ -298,8 +376,10 @@ static gchar *_history_state(const dt_imgid_t imgid, gboolean *pristine)
   gchar *state = _hex(hash.current, hash.current_len);
   if(pristine)
   {
-    const dt_history_hash_t status = dt_history_hash_get_status(imgid);
-    *pristine = !hash.current || status == DT_HISTORY_HASH_BASIC || status == DT_HISTORY_HASH_AUTO;
+    *pristine = !hash.current
+      || (hash.basic && hash.basic_len == hash.current_len && !memcmp(hash.basic, hash.current, hash.current_len))
+      || (hash.auto_apply && hash.auto_apply_len == hash.current_len
+          && !memcmp(hash.auto_apply, hash.current, hash.current_len));
   }
   dt_history_hash_free(&hash);
   return state;
@@ -383,6 +463,7 @@ static void _free_target(gpointer data)
   _target_t *t = data;
   _forget(t);
   g_free(t->file);
+  g_free(t->result);
   g_free(t->expected);
   g_free(t);
 }
@@ -423,18 +504,19 @@ static _target_t *_pending(const _batch_t *b, const dt_imgid_t imgid)
 
 static void _expect(_target_t *t)
 {
+  g_clear_pointer(&t->result, g_free);
   g_free(t->expected);
   t->expected = _history_state(t->imgid, &t->pristine);
 }
 
 /* journal */
 
-static void _write_journal(_batch_t *b)
+static gboolean _write_journal(_batch_t *b)
 {
   if(!b->journal)
   {
     char dir[PATH_MAX] = { 0 };
-    if(!dt_assets_dir("batches", dir, sizeof(dir))) return;
+    if(!dt_assets_dir("batches", dir, sizeof(dir))) return FALSE;
     // batches are recovered in the order of their names
     g_autofree gchar *id = g_uuid_string_random();
     g_autofree gchar *name = g_strdup_printf("%016" G_GINT64_MODIFIER "x-%s.json", g_get_real_time(), id);
@@ -445,7 +527,10 @@ static void _write_journal(_batch_t *b)
   json_builder_set_member_name(json, name); \
   json_builder_add_##type##_value(json, value)
   json_builder_begin_object(json);
-  MEMBER("schema", int, JOURNAL_SCHEMA);
+  MEMBER("schema", int, b->patch->relative || b->patch->kelvin || b->patch->tint ? 2 : JOURNAL_SCHEMA);
+  MEMBER("relative", boolean, b->patch->relative);
+  MEMBER("kelvin", double, b->patch->kelvin);
+  MEMBER("tint", double, b->patch->tint);
   MEMBER("source", int, b->patch->source);
   MEMBER("maker", string, b->patch->maker ? b->patch->maker : "");
   MEMBER("model", string, b->patch->model ? b->patch->model : "");
@@ -461,8 +546,10 @@ static void _write_journal(_batch_t *b)
     MEMBER("name", string, c->name);
     MEMBER("version", int, c->version);
     MEMBER("priority", int, c->priority);
+    MEMBER("layer", int, c->layer);
     MEMBER("enabled", int, c->enabled);
     MEMBER("opacity", double, c->opacity);
+    MEMBER("opacity_delta", double, c->opacity_delta);
     json_builder_set_member_name(json, "fields");
     json_builder_begin_array(json);
     for(GList *l = c->fields; l; l = l->next)
@@ -473,6 +560,7 @@ static void _write_journal(_batch_t *b)
       MEMBER("name", string, f->name);
       MEMBER("index", int, f->index);
       MEMBER("value", string, value);
+      MEMBER("delta", double, f->delta);
       json_builder_end_object(json);
     }
     json_builder_end_array(json);
@@ -490,6 +578,10 @@ static void _write_journal(_batch_t *b)
     MEMBER("file", string, t->file ? t->file : "");
     MEMBER("expected", string, t->expected ? t->expected : "");
     MEMBER("pristine", boolean, t->pristine);
+    if(t->result)
+    {
+      MEMBER("result", string, t->result);
+    }
     json_builder_end_object(json);
   }
   json_builder_end_array(json);
@@ -501,16 +593,17 @@ static void _write_journal(_batch_t *b)
   gsize len = 0;
   g_autofree gchar *text = json_generator_to_data(generator, &len);
   GError *error = NULL;
-  if(!g_file_set_contents(b->journal, text, len, &error))
+  const gboolean ok = g_file_set_contents(b->journal, text, len, &error);
+  if(!ok)
   {
-    // the edit itself does not depend on it, only resuming after a crash
     dt_print(DT_DEBUG_ALWAYS, "[edit_batch] cannot write the journal: %s", error->message);
     g_error_free(error);
   }
   json_node_free(root);
   g_object_unref(generator);
   g_object_unref(json);
-  b->stale = FALSE;
+  b->stale = !ok;
+  return ok;
 }
 
 static void _remove_journal(_batch_t *b)
@@ -538,11 +631,18 @@ static _batch_t *_read_journal(const char *path)
   if(!json_parser_load_from_file(parser, path, NULL)) goto end;
   JsonNode *root = json_parser_get_root(parser);
   JsonObject *top = root && JSON_NODE_HOLDS_OBJECT(root) ? json_node_get_object(root) : NULL;
-  if(!top || json_object_get_int_member_with_default(top, "schema", 0) != JOURNAL_SCHEMA) goto end;
+  const int schema = top ? json_object_get_int_member_with_default(top, "schema", 0) : 0;
+  if(schema != JOURNAL_SCHEMA && schema != 2) goto end;
   JsonArray *changes = _array_of(top, "changes"), *photos = _array_of(top, "photos");
   if(!changes || !photos) goto end;
 
   dt_edit_patch_t *patch = g_new0(dt_edit_patch_t, 1);
+  if(schema == 2)
+  {
+    patch->relative = json_object_get_boolean_member_with_default(top, "relative", FALSE);
+    patch->kelvin = json_object_get_double_member_with_default(top, "kelvin", 0.);
+    patch->tint = json_object_get_double_member_with_default(top, "tint", 0.);
+  }
   patch->source = json_object_get_int_member_with_default(top, "source", NO_IMGID);
   patch->maker = g_strdup(json_object_get_string_member_with_default(top, "maker", ""));
   patch->model = g_strdup(json_object_get_string_member_with_default(top, "model", ""));
@@ -557,8 +657,10 @@ static _batch_t *_read_journal(const char *path)
     c->name = g_strdup(json_object_get_string_member_with_default(o, "name", ""));
     c->version = json_object_get_int_member_with_default(o, "version", 0);
     c->priority = json_object_get_int_member_with_default(o, "priority", 0);
+    c->layer = json_object_get_int_member_with_default(o, "layer", 0);
     c->enabled = json_object_get_int_member_with_default(o, "enabled", -1);
     c->opacity = json_object_get_double_member_with_default(o, "opacity", -1.);
+    if(patch->relative) c->opacity_delta = json_object_get_double_member_with_default(o, "opacity_delta", 0.);
     JsonArray *fields = _array_of(o, "fields");
     for(guint k = 0; fields && k < json_array_get_length(fields); k++)
     {
@@ -567,6 +669,7 @@ static _batch_t *_read_journal(const char *path)
       _field_t *f = g_new0(_field_t, 1);
       f->name = g_strdup(json_object_get_string_member_with_default(v, "name", ""));
       f->index = json_object_get_int_member_with_default(v, "index", -1);
+      if(patch->relative) f->delta = json_object_get_double_member_with_default(v, "delta", 0.);
       f->value = g_base64_decode(json_object_get_string_member_with_default(v, "value", ""), &f->size);
       c->fields = g_list_append(c->fields, f);
     }
@@ -583,9 +686,16 @@ static _batch_t *_read_journal(const char *path)
     // an identifier can be used again after its photo left the library
     g_autofree gchar *file = _file(id);
     if(!file || g_strcmp0(file, json_object_get_string_member_with_default(o, "file", ""))) continue;
+    const gchar *result = json_object_get_string_member_with_default(o, "result", NULL);
+    if(result)
+    {
+      g_autofree gchar *current = _history_state(id, NULL);
+      if(!g_strcmp0(result, current)) continue;
+    }
     _target_t *t = g_new0(_target_t, 1);
     t->imgid = id;
     t->file = g_steal_pointer(&file);
+    t->result = g_strdup(result);
     t->expected = g_strdup(json_object_get_string_member_with_default(o, "expected", ""));
     t->pristine = json_object_get_boolean_member_with_default(o, "pristine", FALSE);
     g_ptr_array_add(b->targets, t);
@@ -607,13 +717,21 @@ static dt_iop_module_t *_find(const dt_develop_t *dev, const _change_t *c)
   {
     dt_iop_module_t *module = it->data;
     if(strcmp(module->op, c->op)) continue;
+    if(!strcmp(c->op, "developlayer"))
+    {
+      const int number = _layer_number(module);
+      if(number && !strcmp(module->multi_name, c->name))
+      {
+        count++;
+        if(number == c->layer) match = module;
+      }
+      continue;
+    }
     if(!c->priority)
     {
       if(!module->multi_priority) return module;
       continue;
     }
-    // layers correspond by name. Their number only decides between two of
-    // the same name, as it depends on the order they were created in
     if(!module->multi_priority || strcmp(module->multi_name, c->name)) continue;
     if(module->multi_priority == c->priority) return module;
     match = module;
@@ -629,7 +747,9 @@ static dt_edit_status_t _patch(dt_develop_t *dev, const dt_edit_patch_t *patch, 
   {
     const _change_t *c = it->data;
     const dt_image_t *img = &dev->image_storage;
-    const gboolean camera = !strcmp(c->op, "temperature") || !strcmp(c->op, "rawprepare");
+    const gboolean balance = !strcmp(c->op, "temperature") && (patch->kelvin || patch->tint);
+    if(balance && dt_image_is_raw(img) != patch->raw) return DT_EDIT_SKIPPED_CAMERA;
+    const gboolean camera = (!balance && !strcmp(c->op, "temperature")) || !strcmp(c->op, "rawprepare");
     const gboolean lens = !strcmp(c->op, "lens");
     if((camera || lens)
        && (g_strcmp0(img->camera_maker, patch->maker) || g_strcmp0(img->camera_model, patch->model)
@@ -637,22 +757,43 @@ static dt_edit_status_t _patch(dt_develop_t *dev, const dt_edit_patch_t *patch, 
            || (lens && g_strcmp0(img->exif_lens, patch->lens))))
       return DT_EDIT_SKIPPED_CAMERA;
     dt_iop_module_t *module = _find(dev, c);
-    if(!module) return c->priority ? DT_EDIT_SKIPPED_LAYER : DT_EDIT_FAILED;
+    if(!module)
+      return c->priority || !strcmp(c->op, "developlayer") ? DT_EDIT_SKIPPED_LAYER : DT_EDIT_FAILED;
     if(module->hide_enable_button && !module->default_enabled) return DT_EDIT_SKIPPED_INPUT;
     if(module->version() != c->version) return DT_EDIT_FAILED;
     gboolean differs = FALSE;
-    for(GList *l = c->fields; l; l = l->next)
+    if(balance)
+    {
+      if(!_balance) return DT_EDIT_SKIPPED_INPUT;
+      const dt_edit_status_t status = _balance(module, patch->kelvin, patch->tint);
+      if(status != DT_EDIT_APPLIED && status != DT_EDIT_UNCHANGED) return status;
+      differs = status == DT_EDIT_APPLIED;
+    }
+    for(GList *l = balance ? NULL : c->fields; l; l = l->next)
     {
       const _field_t *f = l->data;
       char *field = _locate(module, f);
       if(!field) return DT_EDIT_FAILED;
-      differs |= memcmp(field, f->value, f->size) != 0;
-      memcpy(field, f->value, f->size);
+      float adjusted;
+      const void *value = f->value;
+      if(f->delta)
+      {
+        const dt_introspection_field_t *desc = module->so->get_f(f->name);
+        if(!desc || desc->header.type != DT_INTROSPECTION_TYPE_FLOAT || f->size != sizeof(float)
+           || !isfinite(f->delta)) return DT_EDIT_FAILED;
+        adjusted = CLAMP(*(float *)field + f->delta, desc->Float.Min, desc->Float.Max);
+        value = &adjusted;
+      }
+      differs |= memcmp(field, value, f->size) != 0;
+      memcpy(field, value, f->size);
     }
     if(c->opacity >= 0.f)
     {
-      differs |= module->blend_params->opacity != c->opacity;
-      module->blend_params->opacity = c->opacity;
+      const float opacity = c->opacity_delta
+                              ? CLAMP(module->blend_params->opacity + c->opacity_delta, 0.f, 100.f)
+                              : c->opacity;
+      differs |= module->blend_params->opacity != opacity;
+      module->blend_params->opacity = opacity;
     }
     if(c->enabled >= 0 && !module->hide_enable_button)
     {
@@ -720,15 +861,18 @@ static void _load(dt_develop_t *dev, const dt_edit_patch_t *patch, const dt_imgi
   dt_pthread_mutex_unlock(&darktable.dev_threadsafe);
 }
 
-static dt_edit_status_t _edit(const _batch_t *b, _target_t *t)
+static dt_edit_status_t _edit(_batch_t *b, _target_t *t)
 {
   const dt_imgid_t imgid = t->imgid;
   gboolean pristine = FALSE;
   g_autofree gchar *state = _history_state(imgid, &pristine);
   const gboolean conflict = g_strcmp0(state, t->expected) && !(pristine && t->pristine);
 
+  // a newer edit may already include the delta from an interrupted commit
+  if(t->result && !g_strcmp0(state, t->result)) return DT_EDIT_UNCHANGED;
+  if(conflict && t->result) return DT_EDIT_UNCERTAIN;
   // loading it would set it up again, on top of what was done elsewhere
-  if(conflict && !_initialized(imgid)) return DT_EDIT_CONFLICT;
+  if(conflict && (b->patch->relative || !_initialized(imgid))) return DT_EDIT_CONFLICT;
 
   dt_develop_t dev;
   if(!_initialized(imgid))
@@ -763,6 +907,13 @@ static dt_edit_status_t _edit(const _batch_t *b, _target_t *t)
     dt_dev_write_history_ext(&dev, imgid);
   }
   gboolean ok = _written(&dev, imgid, apply ? changed : NULL);
+  // a crash after commit must not add the same delta a second time
+  if(ok && apply && b->patch->relative)
+  {
+    g_free(t->result);
+    t->result = _history_state(imgid, NULL);
+    ok = *t->result && _write_journal(b);
+  }
   if(ok) dt_database_release_transaction(darktable.db);
   else dt_database_rollback_transaction(darktable.db);
   // a full disk only shows when the transaction is committed
@@ -981,7 +1132,7 @@ static void _undo(gpointer user_data, const dt_undo_type_t type, dt_undo_data_t 
     }
     else if(t->saved && t->status == (undo ? DT_EDIT_APPLIED : DT_EDIT_REVERTED))
     {
-      if(!_swap(t, undo)) t->status = DT_EDIT_CONFLICT;
+      if(!_swap(t, undo)) t->status = b->patch->relative ? DT_EDIT_UNCERTAIN : DT_EDIT_CONFLICT;
       else
       {
         t->status = undo ? DT_EDIT_REVERTED : DT_EDIT_APPLIED;
@@ -1003,16 +1154,29 @@ static void _undo(gpointer user_data, const dt_undo_type_t type, dt_undo_data_t 
 gboolean dt_edit_batch_submit(dt_edit_patch_t *patch, GList *targets, const gboolean join_undo)
 {
   _batch_t *b = _new_batch(patch);
+  sqlite3_stmt *stmt;
+  DT_DEBUG_SQLITE3_PREPARE_V2(dt_database_get(darktable.db),
+                              "SELECT filename, lower(hex(current_hash)),"
+                              " current_hash IS NULL OR current_hash = basic_hash OR current_hash = auto_hash"
+                              " FROM main.images LEFT JOIN main.history_hash ON imgid = id WHERE id = ?1",
+                              -1, &stmt, NULL);
   for(GList *it = targets; it && patch->changes; it = it->next)
   {
     const dt_imgid_t id = GPOINTER_TO_INT(it->data);
     if(id == patch->source || _pending(b, id)) continue;
     _target_t *t = g_new0(_target_t, 1);
     t->imgid = id;
-    t->file = _file(id);
-    _expect(t);
+    DT_DEBUG_SQLITE3_BIND_INT(stmt, 1, id);
+    if(sqlite3_step(stmt) == SQLITE_ROW)
+    {
+      t->file = g_strdup((const char *)sqlite3_column_text(stmt, 0));
+      t->expected = g_strdup((const char *)sqlite3_column_text(stmt, 1));
+      t->pristine = sqlite3_column_int(stmt, 2);
+    }
+    sqlite3_reset(stmt);
     g_ptr_array_add(b->targets, t);
   }
+  sqlite3_finalize(stmt);
   g_list_free(targets);
   _ref(b);
   const gboolean any = b->targets->len > 0;
@@ -1139,7 +1303,8 @@ static const char *_reason(const dt_edit_status_t status)
   {
     case DT_EDIT_SKIPPED_INPUT: return _("not available for this file type");
     case DT_EDIT_SKIPPED_CAMERA: return _("different camera or lens");
-    case DT_EDIT_SKIPPED_LAYER: return _("no matching layer");
+    case DT_EDIT_SKIPPED_LAYER: return _("missing or ambiguous layer");
+    case DT_EDIT_UNCERTAIN: return _("edited since the adjustment, check history before applying again");
     case DT_EDIT_CONFLICT: return _("edited in the meantime");
     case DT_EDIT_OPEN: return _("open in the editor");
     case DT_EDIT_MISSING: return _("original unavailable");
@@ -1178,7 +1343,12 @@ int dt_edit_batch_interrupted(void)
     {
       g_autofree gchar *file = g_build_filename(path, it->data, NULL);
       _batch_t *b = _read_journal(file);
-      if(b) _state.interrupted = g_list_append(_state.interrupted, b);
+      if(b && b->targets->len) _state.interrupted = g_list_append(_state.interrupted, b);
+      else if(b)
+      {
+        _remove_journal(b);
+        _unref(b);
+      }
     }
     g_list_free_full(names, g_free);
   }

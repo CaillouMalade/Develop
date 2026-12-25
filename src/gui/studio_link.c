@@ -25,6 +25,7 @@ static struct
   dt_imgid_t source;
   guint timer;
   gboolean paused;
+  float kelvin, tint;
 } _edit = { 0 };
 
 static void _free_touched(gpointer data)
@@ -41,6 +42,7 @@ static void _drop(void)
   g_list_free_full(_edit.touched, _free_touched);
   g_list_free(_edit.targets);
   _edit.touched = _edit.targets = NULL;
+  _edit.kelvin = _edit.tint = 0.f;
   dt_edit_batch_hold(FALSE);
 }
 
@@ -79,13 +81,21 @@ void dt_studio_link_touch(const dt_develop_t *dev, const dt_iop_module_t *module
   _edit.timer = g_timeout_add(SETTLE_MS, _settled, NULL);
 }
 
+void dt_studio_link_balance(const char *field, float value)
+{
+  if(!_edit.touched || _edit.paused) return;
+  if(!strcmp(field, "temperature")) _edit.kelvin = value;
+  if(!strcmp(field, "tint")) _edit.tint = value;
+}
+
 void dt_studio_link_commit(void)
 {
   if(!_edit.touched) return;
   const dt_develop_t *dev = darktable.develop;
   if(dev->image_storage.id == _edit.source)
   {
-    dt_edit_patch_t *patch = dt_edit_patch_new(_edit.source);
+    dt_edit_patch_t *patch = dt_edit_patch_new(_edit.source, dt_studio_instance()->relative);
+    dt_edit_patch_balance(patch, _edit.kelvin, _edit.tint);
     gboolean any = FALSE;
     for(GList *it = _edit.touched; it; it = it->next)
     {
@@ -117,6 +127,15 @@ static void _set_linked(dt_studio_t *s, const gboolean linked)
   dt_studio_link_commit();
   s->linked = linked;
   dt_studio_refresh();
+}
+
+static void _relative(GtkButton *button, dt_studio_t *s)
+{
+  dt_studio_focus();
+  s->relative = !s->relative;
+  g_autofree gchar *label = dt_studio_title(s->relative ? _("relative") : _("set"));
+  gtk_button_set_label(button, label);
+  dt_studio_link_update(s);
 }
 
 static void _toggle(GtkButton *button, dt_studio_t *s)
@@ -214,6 +233,8 @@ static void _details(GtkButton *button, dt_studio_t *s)
 
 void dt_studio_link_update(dt_studio_t *s)
 {
+  gtk_widget_set_visible(s->link_relative, s->linked);
+  dt_studio_mark(s->link_relative, "ds-on", s->relative);
   dt_studio_mark(s->link, "ds-on", s->linked);
   atk_object_set_name(gtk_widget_get_accessible(s->link),
                       s->linked ? _("edit selected images together, on")
@@ -256,6 +277,13 @@ GtkWidget *dt_studio_link_new(dt_studio_t *s)
                              _("edit selected images together\n"
                                "a change to one control is applied to every selected image"),
                              G_CALLBACK(_toggle), s);
+  s->link_relative = dt_studio_text_button(_("set"),
+    _("set uses the same value for every image\n"
+      "relative adds the change to each image's own exposure or layer slider value\n"
+      "other controls always use the same value"), G_CALLBACK(_relative), s);
+  gtk_widget_set_margin_start(s->link_relative, DT_PIXEL_APPLY_DPI(5));
+  gtk_widget_set_margin_end(s->link_relative, DT_PIXEL_APPLY_DPI(5));
+  gtk_widget_set_no_show_all(s->link_relative, TRUE);
   s->link_pill = dt_studio_text_button("", NULL, G_CALLBACK(_details), s);
   gtk_widget_set_name(s->link_pill, "studio-link-status");
   gtk_label_set_ellipsize(GTK_LABEL(gtk_bin_get_child(GTK_BIN(s->link_pill))), PANGO_ELLIPSIZE_END);
@@ -263,7 +291,7 @@ GtkWidget *dt_studio_link_new(dt_studio_t *s)
   dt_action_register(&darktable.control->actions_global, N_("edit selected images together"),
                      _toggle_action, 0, 0);
   DT_CONTROL_SIGNAL_CONNECT(DT_SIGNAL_EDIT_BATCH_CHANGED, _batch_changed, s);
-  return dt_gui_hbox(s->link, s->link_pill);
+  return dt_gui_hbox(s->link, s->link_relative, s->link_pill);
 }
 
 void dt_studio_link_cleanup(dt_studio_t *s)

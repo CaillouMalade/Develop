@@ -579,6 +579,7 @@ static void _row_write(dt_studio_row_t *row, const double value, const dt_studio
     dt_bauhaus_slider_set_val(row->source, _module_units(p, value));
   else dt_bauhaus_slider_set(row->source, value);
   darktable.develop->gui_gesture = previous;
+  if(!strcmp(p->op, "temperature")) dt_studio_link_balance(p->field, dt_bauhaus_slider_get(row->source));
   row->last_write = g_get_monotonic_time();
   _row_read(row, TRUE);
   // if release goes straight to the full render, don't queue a competing preview
@@ -1973,8 +1974,35 @@ static void _section_copy_button(GtkButton *button, dt_studio_section_t *section
 
 static void _menu_action(GtkButton *button, dt_studio_section_t *section);
 
-// the header keeps copy and apply on its primary click, as the reference
-// does; the secondary menu keeps the full tool one click away
+static gboolean _copy_slider(dt_studio_row_t *row, dt_edit_patch_t *patch)
+{
+  if(row->spec->setting || !_can_write(row)) return FALSE;
+  dt_iop_module_t *module = dt_bauhaus_widget_get_module(row->source);
+  DT_IOP_SECTION_FOR_PARAMS_UNWIND(module);
+  return dt_edit_patch_slider(patch, module, dt_bauhaus_widget_get_field(row->source));
+}
+
+static void _apply_sliders(GtkButton *button, dt_studio_section_t *section)
+{
+  if(!dt_studio_can_edit()) return;
+  dt_studio_focus();
+  dt_studio_link_commit();
+  GtkContainer *menu = GTK_CONTAINER(gtk_widget_get_parent(GTK_WIDGET(button)));
+  dt_edit_patch_t *patch = dt_edit_patch_new(section->s->primary, FALSE);
+  for(int i = 0; i < dt_gui_container_num_children(menu); i++)
+  {
+    GtkWidget *check = dt_gui_container_nth_child(menu, i);
+    dt_studio_row_t *row = g_object_get_data(G_OBJECT(check), "studio-copy-row");
+    if(row && gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(check))) _copy_slider(row, patch);
+  }
+  if(!dt_edit_batch_submit(patch, dt_studio_targets(), FALSE))
+  {
+    dt_control_log(_("select sliders and other images to apply them to"));
+    return;
+  }
+  gtk_popover_popdown(GTK_POPOVER(gtk_widget_get_ancestor(GTK_WIDGET(button), GTK_TYPE_POPOVER)));
+}
+
 static void _copy_options(GtkWidget *button, dt_studio_section_t *section)
 {
   if(!dt_studio_can_edit()) return;
@@ -1984,8 +2012,27 @@ static void _copy_options(GtkWidget *button, dt_studio_section_t *section)
   GtkWidget *menu = dt_gui_vbox();
   GtkWidget *item = dt_studio_text_button(apply, NULL, G_CALLBACK(_section_copy_button), section);
   gtk_widget_set_sensitive(item, n > 0);
-  dt_gui_box_add(menu, item,
-                 dt_studio_text_button(_("show full tool"), NULL, G_CALLBACK(_menu_action), section));
+  dt_gui_box_add(menu, item);
+  gboolean sliders = FALSE;
+  for(int i = 0; n && i < section->n; i++)
+  {
+    dt_studio_row_t *row = &section->rows[i];
+    if(!_copy_slider(row, NULL)) continue;
+    g_autofree gchar *label = dt_studio_title(_(row->spec->label));
+    GtkWidget *check = dt_studio_check_new(label);
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(check), _adjusted(row));
+    g_object_set_data(G_OBJECT(check), "studio-copy-row", row);
+    dt_gui_box_add(menu, check);
+    sliders = TRUE;
+  }
+  if(sliders)
+  {
+    GtkWidget *apply_sliders = dt_studio_text_button(_("apply selected sliders"), NULL,
+                                                     G_CALLBACK(_apply_sliders), section);
+    gtk_widget_set_name(apply_sliders, "studio-apply-sliders");
+    dt_gui_box_add(menu, apply_sliders);
+  }
+  dt_gui_box_add(menu, dt_studio_text_button(_("show full tool"), NULL, G_CALLBACK(_menu_action), section));
   dt_studio_popover(button, menu);
 }
 
@@ -3465,7 +3512,12 @@ void dt_studio_tools_update(dt_studio_t *s, const gboolean changed)
   {
     dt_studio_section_t *section = &t->sections[i];
     _sync_editor(section);
-    if(section->linked) gtk_widget_set_visible(section->linked, s->linked && s->selected > 1);
+    if(section->linked)
+    {
+      const gboolean linking = s->linked && s->selected > 1;
+      gtk_widget_set_visible(section->linked, linking);
+      if(section->expand) gtk_widget_set_opacity(section->expand, linking ? .5 : 1.);
+    }
     if(section->def->tab != s->tab && !changed) continue;
     if(section->def->op)
     {

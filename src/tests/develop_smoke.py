@@ -451,6 +451,13 @@ def studio_test(executable, root, *, render=None, audit_scale=0):
     phases = ("editor", "editor-reopen") if render else ("first", "reopen", "linked", "linked-reopen", "motion", "preview")
     if audit_scale:
         phases = ("controls-2x" if audit_scale == 2 else "controls",)
+    if not render and not audit_scale:
+        large = root / "large-card"
+        large.mkdir()
+        for i in range(201):
+            write_png(large / f"large-{i:03d}.png", scene=i, burst=True)
+        originals = fingerprints(large)
+        phases += ("large", "large-reopen")
     for phase in phases:
         if phase == "preview":
             # Use a copy so the unmodified profile also gets a normal second launch.
@@ -475,6 +482,9 @@ def studio_test(executable, root, *, render=None, audit_scale=0):
                 raise RuntimeError("the preview upgrade lost a custom shortcut")
         if fingerprints(card) != original or fingerprints(root / "Session") != original:
             raise RuntimeError("studio changed a source, import copy or sidecar")
+        if phase.startswith("large") and (fingerprints(large) != originals
+                                          or fingerprints(root / "large-session") != originals):
+            raise RuntimeError("linked editing changed a source, import copy or sidecar")
         if render or audit_scale:
             continue
         outputs = sorted((root / "Web").iterdir())

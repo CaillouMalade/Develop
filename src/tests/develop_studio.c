@@ -4125,11 +4125,302 @@ static gboolean _linked(gpointer reopen)
   return G_SOURCE_CONTINUE;
 }
 
+static gint64 last_dispatch, longest_gap;
+
+static gboolean _heartbeat(gpointer data)
+{
+  const gint64 now = g_get_monotonic_time();
+  if(now - last_dispatch >= 40000)
+    g_print("GUI gap %.2f ms at target %d\n", (now - last_dispatch) / 1000., _progress().done);
+  longest_gap = MAX(longest_gap, now - last_dispatch);
+  last_dispatch = now;
+  return G_SOURCE_CONTINUE;
+}
+
+static void _interrupt_batch(gpointer instance, gpointer data)
+{
+  if(_progress().done != 9) return;
+  g_print("interrupted after the source and nine targets\n");
+  fflush(NULL);
+  _exit(EXIT_SUCCESS);
+}
+
+static GBytes *_current_hash(dt_imgid_t id)
+{
+  dt_history_hash_values_t hash;
+  dt_history_hash_read(id, &hash);
+  GBytes *bytes = g_bytes_new(hash.current, hash.current_len);
+  dt_history_hash_free(&hash);
+  return bytes;
+}
+
+static gboolean _large_batch(gpointer reopen)
+{
+  static dt_imgid_t ids[201];
+  static GBytes *before[40], *after[40], *params[40];
+  static gchar *other[40];
+  static guint timer;
+  static gint64 start;
+  dt_studio_t *s = dt_studio_instance();
+  const char *exposure = "studio-exposure-exposure";
+  CHECK(s && dt_studio_active());
+  _activate(s->window);
+  switch(step++)
+  {
+    case 0:
+    {
+      if(reopen) break;
+      const char *root = g_getenv("DEVELOP_TEST_ROOT");
+      g_autofree gchar *dest = g_build_filename(root, "large-session", NULL);
+      dt_conf_set_string("session/base_directory_pattern", dest);
+      GList *files = NULL;
+      for(int i = 200; i >= 0; i--)
+      {
+        g_autofree gchar *name = g_strdup_printf("large-%03d.png", i);
+        files = g_list_prepend(files, g_build_filename(root, "large-card", name, NULL));
+      }
+      dt_control_import(files, NULL, FALSE);
+      break;
+    }
+    case 1:
+    {
+      WAIT(s->count == 201 && s->ready);
+      GList *order = dt_studio_browser_order(s);
+      CHECK(g_list_length(order) == 201);
+      int n = 0;
+      for(GList *it = order; it; it = it->next) ids[n++] = GPOINTER_TO_INT(it->data);
+      g_list_free(order);
+      dt_studio_select(ids[0], 0);
+      break;
+    }
+    case 2:
+      WAIT(_ready(s, ids[0]) && _settled(s));
+      if(reopen)
+      {
+        CHECK(dt_edit_batch_interrupted() == 30);
+        CHECK(_pill_choice(s, "studio-link-finish"));
+        step = 10;
+        break;
+      }
+      dt_studio_tab(DS_TAB_ADJUST);
+      CHECK(_open_section(s, "studio-section-exposure"));
+      _select_first(ids, 201);
+      gtk_button_clicked(GTK_BUTTON(s->link));
+      break;
+    case 3:
+      WAIT(s->selected == 201 && _ready(s, ids[0]) && _settled(s));
+      start = last_dispatch = g_get_monotonic_time();
+      timer = g_timeout_add(1, _heartbeat, NULL);
+      CHECK(s->linked);
+      gtk_widget_grab_focus(_child(_find(s->sidebar, exposure), 2));
+      _key(GDK_KEY_Up, 0);
+      CHECK(dt_studio_link_waiting() && !dt_edit_batch_can_export(&(GList){ .data = GINT_TO_POINTER(ids[1]) }));
+      step = 22;
+      break;
+    case 22:
+      WAIT(!dt_studio_link_waiting() && !_progress().running && _rendered(s));
+      CHECK(!_progress().issues && _progress().done == 200 && !_journals());
+      g_print("first edit of 200 targets in %.1f ms, longest GUI dispatch gap %.2f ms\n",
+              (g_get_monotonic_time() - start) / 1000., longest_gap / 1000.);
+      _key(GDK_KEY_Return, 0);
+      gtk_button_clicked(GTK_BUTTON(s->link_relative));
+      step = 23;
+      break;
+    case 23:
+      WAIT(s->linked && s->relative && _settled(s) && _rendered(s));
+      longest_gap = 0;
+      start = last_dispatch = g_get_monotonic_time();
+      CHECK(_edit(s, exposure, "0.50"));
+      step = 4;
+      dt_studio_link_commit();
+      g_print("submitted 200 in %.2f ms\n", (g_get_monotonic_time() - start) / 1000.);
+      CHECK(_progress().total == 200);
+      break;
+    case 4:
+      WAIT(!_progress().running);
+      g_source_remove(timer);
+      g_print("relative edit of 200 targets in %.1f ms, longest GUI dispatch gap %.2f ms\n",
+              (g_get_monotonic_time() - start) / 1000., longest_gap / 1000.);
+      CHECK(!_progress().issues && _progress().done == 200);
+      for(int i = 1; i < 201; i++)
+        CHECK(fabs(_value(ids[i], "exposure", "exposure") - .5f) < .001);
+      gtk_button_clicked(GTK_BUTTON(s->link_relative));
+      gtk_button_clicked(GTK_BUTTON(s->link));
+      _select_first(ids, 40);
+      break;
+    case 5:
+      WAIT(s->selected == 40 && !s->linked && _ready(s, ids[0]));
+      CHECK(_edit(s, exposure, "1.00"));
+      break;
+    case 6:
+      WAIT(fabs(_exposure() - 1.) < .001 && _rendered(s));
+      dt_dev_write_history(darktable.develop);
+      for(int i = 0; i < 40; i++)
+      {
+        before[i] = _current_hash(ids[i]);
+        other[i] = _stored(ids[i], "exposure");
+        CHECK(g_bytes_get_size(before[i]) && _params(ids[i], "exposure", &params[i]));
+      }
+      gtk_button_clicked(GTK_BUTTON(s->link));
+      gtk_button_clicked(GTK_BUTTON(s->link_relative));
+      CHECK(_marked(s->link_relative));
+      CHECK(_edit(s, exposure, "1.25"));
+      dt_studio_link_commit();
+      CHECK(_progress().total == 39);
+      break;
+    case 7:
+      WAIT(!_progress().running && _rendered(s));
+      CHECK(!_progress().issues && _capture(s->window, "relative.png"));
+      dt_dev_write_history(darktable.develop);
+      for(int i = 0; i < 40; i++)
+      {
+        CHECK(_only(ids[i], "exposure", "exposure", params[i]));
+        CHECK(fabs(_value(ids[i], "exposure", "exposure") - (i ? .75 : 1.25)) < .001);
+        g_autofree gchar *unchanged = _stored(ids[i], "exposure");
+        CHECK(!strcmp(unchanged, other[i]));
+        g_free(other[i]);
+        after[i] = _current_hash(ids[i]);
+        CHECK(!g_bytes_equal(before[i], after[i]));
+        g_bytes_unref(params[i]);
+      }
+      _key(GDK_KEY_z, GDK_CONTROL_MASK);
+      break;
+    case 8:
+      WAIT(fabs(_exposure() - 1.) < .001 && _rendered(s));
+      dt_dev_write_history(darktable.develop);
+      for(int i = 0; i < 40; i++)
+      {
+        g_autoptr(GBytes) now = _current_hash(ids[i]);
+        CHECK(g_bytes_equal(now, before[i]));
+        g_bytes_unref(before[i]);
+      }
+      _key(GDK_KEY_y, GDK_CONTROL_MASK);
+      break;
+    case 9:
+      WAIT(fabs(_exposure() - 1.25) < .001 && _rendered(s));
+      dt_dev_write_history(darktable.develop);
+      for(int i = 0; i < 40; i++)
+      {
+        g_autoptr(GBytes) now = _current_hash(ids[i]);
+        CHECK(g_bytes_equal(now, after[i]));
+        g_bytes_unref(after[i]);
+      }
+      g_print("40 photos passed relative field isolation, undo and redo hashes\n");
+      CHECK(_edit(s, exposure, "1.50"));
+      dt_studio_link_commit();
+      dt_dev_write_history(darktable.develop);
+      DT_CONTROL_SIGNAL_CONNECT(DT_SIGNAL_EDIT_BATCH_CHANGED, _interrupt_batch, NULL);
+      step = 11;
+      break;
+    case 10:
+    {
+      WAIT(!_progress().running && _progress().done == 30);
+      CHECK(!_progress().issues && !_journals());
+      int rows = 0;
+      for(int i = 0; i < 40; i++)
+      {
+        CHECK(fabs(_value(ids[i], "exposure", "exposure") - (i ? 1. : 1.5)) < .001);
+        if(!i) continue;
+        g_autoptr(GBytes) now = NULL;
+        const int n = _params(ids[i], "exposure", &now);
+        if(i == 1) rows = n;
+        CHECK(n == rows);
+      }
+      g_print("40 photos finished after interruption without duplicate exposure steps\n");
+      dt_studio_tab(DS_TAB_ADJUST);
+      CHECK(_open_section(s, "studio-section-exposure"));
+      _select_first(ids, 2);
+      step = 12;
+      break;
+    }
+    case 11:
+      WAIT(!_progress().running);
+      return _fail("missed interruption", __LINE__);
+    case 12:
+    {
+      WAIT(s->selected == 2 && _ready(s, ids[0]) && _settled(s));
+      GtkWidget *section = _find(s->sidebar, "studio-section-exposure");
+      GtkWidget *copy = _child(_child(section, 0), 3);
+      CHECK(copy && gtk_widget_get_mapped(copy));
+      gtk_widget_grab_focus(copy);
+      _key(GDK_KEY_F10, GDK_SHIFT_MASK);
+      break;
+    }
+    case 13:
+    {
+      GtkWidget *focus = gtk_window_get_focus(GTK_WINDOW(s->window));
+      GtkWidget *popup = focus ? gtk_widget_get_ancestor(focus, GTK_TYPE_POPOVER) : NULL;
+      GtkWidget *apply = popup ? _find(popup, "studio-apply-sliders") : NULL;
+      CHECK(apply);
+      GtkWidget *menu = gtk_widget_get_parent(apply);
+      CHECK(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(_child(menu, 1))));
+      CHECK(!gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(_child(menu, 2))));
+      CHECK(_capture(s->window, "copy-sliders.png"));
+      gtk_button_clicked(GTK_BUTTON(apply));
+      break;
+    }
+    case 14:
+      WAIT(!_progress().running && _progress().done == 1);
+      CHECK(fabs(_value(ids[1], "exposure", "exposure") - 1.5) < .001);
+      g_print("selected slider copy passed with only exposure checked\n");
+      CHECK(_open_section(s, "studio-section-balance"));
+      gtk_button_clicked(GTK_BUTTON(s->link));
+      CHECK(_edit(s, "studio-temperature-temperature", "5200"));
+      dt_studio_link_commit();
+      break;
+    case 15:
+      WAIT(!_progress().running && _progress().done == 1);
+      CHECK(!_progress().issues && isfinite(_value(ids[1], "temperature", "red")));
+      gtk_button_clicked(GTK_BUTTON(s->link));
+      dt_studio_select(ids[1], 0);
+      break;
+    case 16:
+      WAIT(_ready(s, ids[1]) && _settled(s));
+      CHECK(_shows(s, "studio-temperature-temperature", "5200"));
+      g_print("linked Kelvin survived navigation\n");
+      dt_studio_layer_new(s, TRUE);
+      break;
+    case 17:
+      WAIT(dt_studio_layer_current(s) && _settled(s));
+      CHECK(_edit(s, "studio-developlayer-exposure", "0.75"));
+      dt_studio_select(ids[0], 0);
+      break;
+    case 18:
+      WAIT(_ready(s, ids[0]) && _settled(s));
+      dt_studio_layer_new(s, TRUE);
+      break;
+    case 19:
+      WAIT(dt_studio_layer_current(s) && _settled(s));
+      _select_first(ids, 3);
+      break;
+    case 20:
+      WAIT(s->selected == 3 && _ready(s, ids[0]) && dt_studio_layer_current(s));
+      gtk_button_clicked(GTK_BUTTON(s->link));
+      if(!s->relative) gtk_button_clicked(GTK_BUTTON(s->link_relative));
+      CHECK(_edit(s, "studio-developlayer-exposure", "0.50"));
+      dt_studio_link_commit();
+      CHECK(_progress().total == 2);
+      break;
+    case 21:
+      WAIT(!_progress().running);
+      CHECK(_progress().issues == 1 && !_progress().retry);
+      CHECK(fabs(_value(ids[1], "developlayer", "exposure") - 1.25) < .001);
+      CHECK(fabs(_value(ids[1], "exposure", "exposure") - 1.5) < .001);
+      CHECK(!_params(ids[2], "developlayer", &params[2]));
+      g_bytes_unref(params[2]);
+      g_print("relative layer exposure preserved global exposure and skipped a missing layer\n");
+      return _end();
+  }
+  deadline = g_get_monotonic_time() + 100 * G_USEC_PER_SEC;
+  return G_SOURCE_CONTINUE;
+}
+
 int main(int argc, char **argv)
 {
   gchar *root = g_get_current_dir();
   if(argc != 2 || g_strcmp0(root, g_getenv("DEVELOP_TEST_ROOT"))
      || (strcmp(argv[1], "first") && strcmp(argv[1], "reopen") && strcmp(argv[1], "preview")
+         && strcmp(argv[1], "large") && strcmp(argv[1], "large-reopen")
          && strcmp(argv[1], "motion") && strcmp(argv[1], "linked") && strcmp(argv[1], "linked-reopen")
          && strcmp(argv[1], "editor") && strcmp(argv[1], "editor-reopen")
          && strcmp(argv[1], "controls") && strcmp(argv[1], "controls-2x"))
@@ -4141,8 +4432,9 @@ int main(int argc, char **argv)
   editor_test = g_str_has_prefix(argv[1], "editor");
   const gboolean motion = !strcmp(argv[1], "motion");
   const gboolean linked = g_str_has_prefix(argv[1], "linked");
-  const gboolean reopen = preview || motion || linked || !strcmp(argv[1], "reopen") || !strcmp(argv[1], "editor-reopen");
-  gchar *config = g_build_filename(root, preview ? "preview" : linked ? "linked" : "studio", NULL);
+  const gboolean large = g_str_has_prefix(argv[1], "large");
+  const gboolean reopen = !strcmp(argv[1], "large-reopen") || preview || motion || linked || !strcmp(argv[1], "reopen") || !strcmp(argv[1], "editor-reopen");
+  gchar *config = g_build_filename(root, large ? "large" : preview ? "preview" : linked ? "linked" : "studio", NULL);
   gchar *db = g_build_filename(config, "disposable.db", NULL);
   gchar *cache = g_build_filename(root, "cache", NULL);
   gchar *temp = g_build_filename(root, "tmp", NULL);
@@ -4153,7 +4445,8 @@ int main(int argc, char **argv)
                    "--library", db, "--disable-opencl", "-t", "4", "--conf",
                    audit_scale == 2 ? TEST_DPI_2X : TEST_DPI, NULL };
   if(dt_init(g_strv_length(args), args, TRUE, TRUE, NULL)) return EXIT_FAILURE;
-  if(linked) g_timeout_add(200, _linked, GINT_TO_POINTER(!strcmp(argv[1], "linked-reopen")));
+  if(large) g_timeout_add(200, _large_batch, GINT_TO_POINTER(reopen));
+  else if(linked) g_timeout_add(200, _linked, GINT_TO_POINTER(!strcmp(argv[1], "linked-reopen")));
   else g_timeout_add(200, motion ? _motion : preview ? _upgrade : _exercise, GINT_TO_POINTER(reopen));
   dt_gui_gtk_run(darktable.gui);
   dt_cleanup();

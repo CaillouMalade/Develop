@@ -24,6 +24,7 @@
 #include "bauhaus/bauhaus.h"
 #include "common/colorspaces_inline_conversions.h"
 #include "common/darktable.h"
+#include "common/edit_batch.h"
 #include "common/opencl.h"
 #include "common/wb_presets.h"
 #include "control/control.h"
@@ -1789,8 +1790,49 @@ void reload_defaults(dt_iop_module_t *self)
   }
 }
 
+static dt_edit_status_t _linked_balance(dt_iop_module_t *module, float kelvin, float tint)
+{
+  dt_image_t *img = &module->dev->image_storage;
+  dt_iop_temperature_gui_data_t matrices = { 0 };
+  dt_iop_module_t local = { .dev = module->dev, .gui_data = &matrices };
+  if(dt_image_is_raw(img))
+  {
+    if(!dt_colorspaces_conversion_matrices_xyz(img->adobe_XYZ_to_CAM, img->d65_color_matrix,
+                                               matrices.XYZ_to_CAM, matrices.CAM_to_XYZ))
+      return DT_EDIT_SKIPPED_CAMERA;
+  }
+  else _prepare_matrices(&local);
+
+  dt_iop_temperature_params_t *p = module->params;
+  float old_k, old_tint;
+  _mul2temp(&local, p, &old_k, &old_tint);
+  if(!kelvin) kelvin = old_k;
+  if(!tint) tint = old_tint;
+  if(!isfinite(kelvin) || !isfinite(tint) || kelvin < DT_IOP_LOWEST_TEMPERATURE
+     || kelvin > DT_IOP_HIGHEST_TEMPERATURE || tint < DT_IOP_LOWEST_TINT || tint > DT_IOP_HIGHEST_TINT)
+    return DT_EDIT_SKIPPED_INPUT;
+
+  double coeffs[4];
+  _temp2mul(&local, kelvin, tint, coeffs);
+  const double green = coeffs[1];
+  const int channels = img->flags & DT_IMAGE_4BAYER ? 4 : 3;
+  for(int i = 0; i < channels; i++)
+  {
+    coeffs[i] /= green;
+    if(!isfinite(coeffs[i]) || coeffs[i] <= 0. || coeffs[i] > 8.) return DT_EDIT_SKIPPED_CAMERA;
+  }
+  if(channels == 3) coeffs[3] = p->various;
+  dt_iop_temperature_params_t next = *p;
+  _temp_params_from_array(&next, coeffs);
+  next.preset = DT_IOP_TEMP_USER;
+  if(!memcmp(p, &next, sizeof(next))) return DT_EDIT_UNCHANGED;
+  *p = next;
+  return DT_EDIT_APPLIED;
+}
+
 void init_global(dt_iop_module_so_t *self)
 {
+  dt_edit_batch_set_balance(_linked_balance);
   const int program = 2; // basic.cl, from programs.conf
   dt_iop_temperature_global_data_t *gd = malloc(sizeof(dt_iop_temperature_global_data_t));
   self->data = gd;
@@ -1802,6 +1844,7 @@ void init_global(dt_iop_module_so_t *self)
 
 void cleanup_global(dt_iop_module_so_t *self)
 {
+  dt_edit_batch_set_balance(NULL);
   dt_iop_temperature_global_data_t *gd = self->data;
   dt_opencl_free_kernel(gd->kernel_whitebalance_4f);
   dt_opencl_free_kernel(gd->kernel_whitebalance_1f);

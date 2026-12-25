@@ -26,6 +26,7 @@ typedef enum dt_edit_status_t
   DT_EDIT_SKIPPED_INPUT,  // the tool does not work on this type of file
   DT_EDIT_SKIPPED_CAMERA, // values are only valid for one camera or lens
   DT_EDIT_SKIPPED_LAYER,  // no such layer, or more than one
+  DT_EDIT_UNCERTAIN,     // a relative edit may already be included
   DT_EDIT_CONFLICT,       // edited since the batch was submitted
   DT_EDIT_OPEN,           // open in the editor
   DT_EDIT_MISSING,        // original needed for its first edit but unavailable
@@ -47,8 +48,13 @@ gboolean dt_edit_op_links(const char *op);
 dt_edit_state_t *dt_edit_state_new(const struct dt_develop_t *dev, const struct dt_iop_module_t *module);
 void dt_edit_state_free(dt_edit_state_t *state);
 
-dt_edit_patch_t *dt_edit_patch_new(dt_imgid_t source);
+dt_edit_patch_t *dt_edit_patch_new(dt_imgid_t source, gboolean relative);
 void dt_edit_patch_free(dt_edit_patch_t *patch);
+void dt_edit_patch_balance(dt_edit_patch_t *patch, float kelvin, float tint);
+typedef dt_edit_status_t (*dt_edit_balance_t)(struct dt_iop_module_t *, float, float);
+void dt_edit_batch_set_balance(dt_edit_balance_t convert);
+gboolean dt_edit_patch_slider(dt_edit_patch_t *patch, const struct dt_iop_module_t *module,
+                              const void *value);
 /** add what differs between two states. FALSE if nothing does */
 gboolean dt_edit_patch_add(dt_edit_patch_t *patch, const struct dt_iop_module_t *module,
                            const dt_edit_state_t *before, const dt_edit_state_t *after);
