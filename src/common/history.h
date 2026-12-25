@@ -62,6 +62,8 @@ typedef enum dt_history_copy_mode_t
 typedef struct dt_history_copy_item_t
 {
   GList *selops;
+  GPtrArray *sliders;
+  GList *fields;  // selected patches owned by sliders
   GtkTreeView *items;
   dt_imgid_t copied_imageid;
   gboolean full_copy; // bypass some IOP flags like IOP_FLAGS_UNSAFE_COPY

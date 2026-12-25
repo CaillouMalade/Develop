@@ -49,6 +49,7 @@ dt_edit_state_t *dt_edit_state_new(const struct dt_develop_t *dev, const struct 
 void dt_edit_state_free(dt_edit_state_t *state);
 
 dt_edit_patch_t *dt_edit_patch_new(dt_imgid_t source, gboolean relative);
+void dt_edit_apply_sliders(struct dt_develop_t *dev, const GList *fields);
 void dt_edit_patch_free(dt_edit_patch_t *patch);
 void dt_edit_patch_balance(dt_edit_patch_t *patch, float kelvin, float tint);
 typedef dt_edit_status_t (*dt_edit_balance_t)(struct dt_iop_module_t *, float, float);

@@ -18,6 +18,7 @@
 
 #include "common/dtdata.h"
 #include "common/history.h"
+#include "common/edit_batch.h"
 #include "common/collection.h"
 #include "common/darktable.h"
 #include "common/debug.h"
@@ -836,7 +837,8 @@ static gboolean _history_copy_and_paste_on_image_merge(const dt_imgid_t imgid,
                                                        GList *ops,
                                                        const gboolean copy_iop_order,
                                                        const gboolean copy_full,
-                                                       dt_develop_t *dev_locked)
+                                                       dt_develop_t *dev_locked,
+                                                       const GList *fields)
 {
   GList *modules_used = NULL;
 
@@ -874,7 +876,7 @@ static gboolean _history_copy_and_paste_on_image_merge(const dt_imgid_t imgid,
   GList *mod_list = NULL;
   GList *autoinit_list = NULL;
 
-  if(ops)
+  if(ops || fields)
   {
     dt_print(DT_DEBUG_IOPORDER,
              "[history_copy_and_paste_on_image_merge] selected modules");
@@ -984,6 +986,7 @@ static gboolean _history_copy_and_paste_on_image_merge(const dt_imgid_t imgid,
   dt_ioppr_check_iop_order(dev_dest, dest_imgid,
                            "_history_copy_and_paste_on_image_merge 2");
 
+  if(fields) dt_edit_apply_sliders(dev_dest, fields);
   if(dev_locked) _locked_masks_restore(dev_dest, dev_locked, modules_used);
 
   // write history and forms to db
@@ -1188,7 +1191,7 @@ static gboolean _history_copy_and_paste_on_image_overwrite(const dt_imgid_t imgi
   {
     // since the history and masks where deleted we can do a merge
     const gboolean ret = _history_copy_and_paste_on_image_merge
-      (imgid, dest_imgid, ops, copy_iop_order, copy_full, dev_locked);
+      (imgid, dest_imgid, ops, copy_iop_order, copy_full, dev_locked, NULL);
     if(dev_locked)
     {
       dt_dev_cleanup(dev_locked);
@@ -1198,13 +1201,14 @@ static gboolean _history_copy_and_paste_on_image_overwrite(const dt_imgid_t imgi
   }
 }
 
-gboolean dt_history_copy_and_paste_on_image(const dt_imgid_t imgid,
-                                            const dt_imgid_t dest_imgid,
-                                            const gboolean merge,
-                                            GList *ops,
-                                            const gboolean copy_iop_order,
-                                            const gboolean copy_full,
-                                            const gboolean sync)
+static gboolean _copy_and_paste(const dt_imgid_t imgid,
+                                const dt_imgid_t dest_imgid,
+                                const gboolean merge,
+                                GList *ops,
+                                const gboolean copy_iop_order,
+                                const gboolean copy_full,
+                                const gboolean sync,
+                                const GList *fields)
 {
   if(imgid == dest_imgid) return FALSE; // not pasted
 
@@ -1223,7 +1227,7 @@ gboolean dt_history_copy_and_paste_on_image(const dt_imgid_t imgid,
 
   // params reference the raster entries by name. Leave the destination
   // history and processing order alone if the entries cannot be transferred
-  if(!dt_workflow_transfer_masks(imgid, dest_imgid, ops))
+  if((ops || !fields) && !dt_workflow_transfer_masks(imgid, dest_imgid, ops))
   {
     dt_print(DT_DEBUG_ALWAYS, "[dt_history_copy_and_paste_on_image] adjustments or masks of image %d"
              " could not be copied to image %d", imgid, dest_imgid);
@@ -1260,7 +1264,7 @@ gboolean dt_history_copy_and_paste_on_image(const dt_imgid_t imgid,
 
   const gboolean ret_val = merge
     ? _history_copy_and_paste_on_image_merge(imgid, dest_imgid, ops, copy_iop_order,
-                                             copy_full, NULL)
+                                             copy_full, NULL, fields)
     : _history_copy_and_paste_on_image_overwrite(imgid, dest_imgid, ops, copy_iop_order, copy_full);
 
   if(iop_list)
@@ -1313,6 +1317,17 @@ gboolean dt_history_copy_and_paste_on_image(const dt_imgid_t imgid,
   dt_unlock_image_pair(imgid, dest_imgid);
 
   return !ret_val;
+}
+
+gboolean dt_history_copy_and_paste_on_image(const dt_imgid_t imgid,
+                                            const dt_imgid_t dest_imgid,
+                                            const gboolean merge,
+                                            GList *ops,
+                                            const gboolean copy_iop_order,
+                                            const gboolean copy_full,
+                                            const gboolean sync)
+{
+  return _copy_and_paste(imgid, dest_imgid, merge, ops, copy_iop_order, copy_full, sync, NULL);
 }
 
 static char *_history_item_as_string(const char *name, const gboolean enabled)
@@ -2280,6 +2295,8 @@ gboolean dt_history_copy(const dt_imgid_t imgid)
   // in full copy mode, we also copy the module iop order
   darktable.view_manager->copy_paste.copy_iop_order = TRUE;
 
+  g_clear_pointer(&darktable.view_manager->copy_paste.fields, g_list_free);
+  g_clear_pointer(&darktable.view_manager->copy_paste.sliders, g_ptr_array_unref);
   if(darktable.view_manager->copy_paste.selops)
   {
     g_list_free(darktable.view_manager->copy_paste.selops);
@@ -2305,6 +2322,8 @@ gboolean dt_history_copy_parts(const dt_imgid_t imgid)
     return FALSE;
 
   g_list_free(darktable.view_manager->copy_paste.selops);
+  g_list_free(darktable.view_manager->copy_paste.fields);
+  g_clear_pointer(&darktable.view_manager->copy_paste.sliders, g_ptr_array_unref);
   darktable.view_manager->copy_paste = selection;
   return TRUE;
 }
@@ -2313,13 +2332,10 @@ gboolean dt_history_paste(const dt_imgid_t imgid,
                           const gboolean merge,
                           const gboolean sync)
 {
-  gboolean res =
-    dt_history_copy_and_paste_on_image(darktable.view_manager->copy_paste.copied_imageid,
-                                       imgid, merge,
-                                       darktable.view_manager->copy_paste.selops,
-                                       darktable.view_manager->copy_paste.copy_iop_order,
-                                       darktable.view_manager->copy_paste.full_copy,
-                                       sync);
+  const dt_history_copy_item_t *copy = &darktable.view_manager->copy_paste;
+  const gboolean res = _copy_and_paste(copy->copied_imageid, imgid, merge || copy->fields,
+                                       copy->selops, copy->copy_iop_order, copy->full_copy,
+                                       sync, copy->fields);
   // indicate whether caller needs to ensure that the sidecar is synched
   return !sync && res;
 }

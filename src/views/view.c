@@ -94,6 +94,9 @@ void dt_view_manager_cleanup(dt_view_manager_t *vm)
       iter = g_list_next(iter))
     dt_view_unload_module((dt_view_t *)iter->data);
 
+  g_list_free(vm->copy_paste.selops);
+  g_list_free(vm->copy_paste.fields);
+  g_clear_pointer(&vm->copy_paste.sliders, g_ptr_array_unref);
   g_list_free_full(vm->views, free);
   vm->views = NULL;
 }

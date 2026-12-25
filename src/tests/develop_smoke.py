@@ -12,7 +12,7 @@ from xml.etree import ElementTree
 import zlib
 
 
-def write_dng(path, width=512, height=384, *, optics=False):
+def write_dng(path, width=512, height=384, *, optics=False, alternate=False):
     entries = {}
 
     def tag(key, fmt, values):
@@ -31,7 +31,8 @@ def write_dng(path, width=512, height=384, *, optics=False):
     tag(259, 3, [1])
     tag(262, 3, [32803])
     tag(271, 2, b"Develop\0")
-    tag(272, 2, b"Fixture\0")
+    model = b"Fixture B\0" if alternate else b"Fixture\0"
+    tag(272, 2, model)
     tag(273, 4, [0])
     tag(274, 3, [1])
     tag(277, 3, [1])
@@ -42,12 +43,12 @@ def write_dng(path, width=512, height=384, *, optics=False):
     tag(33422, 1, [0, 1, 1, 2])
     tag(50706, 1, [1, 4, 0, 0])
     tag(50707, 1, [1, 1, 0, 0])
-    tag(50708, 2, b"Develop Fixture\0")
+    tag(50708, 2, b"Develop " + model)
     tag(50710, 1, [0, 1, 2])
     tag(50711, 3, [1])
     tag(50714, 3, [64])
     tag(50717, 4, [16383])
-    tag(50721, 10, [1, 1, 0, 1, 0, 1, 0, 1, 1, 1, 0, 1, 0, 1, 0, 1, 1, 1])
+    tag(50721, 10, [11 if alternate else 1, 10 if alternate else 1, 0, 1, 0, 1, 0, 1, 1, 1, 0, 1, 0, 1, 0, 1, 1, 1])
     tag(50728, 5, [1, 2, 1, 1, 2, 3])
     tag(50778, 3, [21])
     if optics:
@@ -457,7 +458,12 @@ def studio_test(executable, root, *, render=None, audit_scale=0):
         for i in range(201):
             write_png(large / f"large-{i:03d}.png", scene=i, burst=True)
         originals = fingerprints(large)
-        phases += ("large", "large-reopen")
+        mixed = root / "mixed-card"
+        mixed.mkdir()
+        for i in range(2):
+            write_dng(mixed / f"mixed-{i}.dng", alternate=bool(i))
+        cameras = fingerprints(mixed)
+        phases += ("large", "large-reopen", "mixed")
     for phase in phases:
         if phase == "preview":
             # Use a copy so the unmodified profile also gets a normal second launch.
@@ -482,6 +488,9 @@ def studio_test(executable, root, *, render=None, audit_scale=0):
                 raise RuntimeError("the preview upgrade lost a custom shortcut")
         if fingerprints(card) != original or fingerprints(root / "Session") != original:
             raise RuntimeError("studio changed a source, import copy or sidecar")
+        if phase == "mixed" and (fingerprints(mixed) != cameras
+                                 or fingerprints(root / "mixed-session") != cameras):
+            raise RuntimeError("mixed camera edit changed a source or import copy")
         if phase.startswith("large") and (fingerprints(large) != originals
                                           or fingerprints(root / "large-session") != originals):
             raise RuntimeError("linked editing changed a source, import copy or sidecar")

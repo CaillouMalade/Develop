@@ -4131,7 +4131,7 @@ static gboolean _heartbeat(gpointer data)
 {
   const gint64 now = g_get_monotonic_time();
   if(now - last_dispatch >= 40000)
-    g_print("GUI gap %.2f ms at target %d\n", (now - last_dispatch) / 1000., _progress().done);
+    g_print("GUI gap at %.2f ms %.2f ms at target %d\n", (now - *(gint64 *)data)/1000., (now - last_dispatch) / 1000., _progress().done);
   longest_gap = MAX(longest_gap, now - last_dispatch);
   last_dispatch = now;
   return G_SOURCE_CONTINUE;
@@ -4154,8 +4154,84 @@ static GBytes *_current_hash(dt_imgid_t id)
   return bytes;
 }
 
-static gboolean _large_batch(gpointer reopen)
+static gboolean _capture_tree(gpointer dialog)
 {
+  const gboolean ok = _capture(dialog, "clipboard.png");
+  gtk_dialog_response(dialog, ok ? GTK_RESPONSE_OK : GTK_RESPONSE_CANCEL);
+  return G_SOURCE_REMOVE;
+}
+
+static gboolean _copy_tree(gpointer canceled)
+{
+  GList *windows = gtk_window_list_toplevels();
+  GtkWidget *dialog = NULL;
+  for(GList *l = windows; l; l = l->next)
+    if(!strcmp(gtk_widget_get_name(l->data), "studio-clipboard")) dialog = l->data;
+  g_list_free(windows);
+  if(!dialog) return G_SOURCE_CONTINUE;
+  GtkTreeView *tree = GTK_TREE_VIEW(_find(dialog, "studio-adjustments"));
+  GtkTreeModel *model = gtk_tree_view_get_model(tree);
+  GtkTreeIter row, child;
+  gboolean ok = FALSE;
+  if(gtk_tree_model_get_iter_first(model, &row))
+    do
+    {
+      g_autofree gchar *name = NULL;
+      gboolean active;
+      gtk_tree_model_get(model, &row, 0, &active, 3, &name, -1);
+      if(active) goto done;
+      if(!strstr(name, "exposure") || !gtk_tree_model_iter_children(model, &child, &row)) continue;
+      _activate(dialog);
+      gtk_widget_grab_focus(GTK_WIDGET(tree));
+      GtkTreePath *path = gtk_tree_model_get_path(model, &row);
+      gtk_tree_view_set_cursor(tree, path, NULL, FALSE);
+      _send(dialog, GDK_KEY_PRESS, 0, 0, 0, GDK_KEY_Right);
+      _send(dialog, GDK_KEY_RELEASE, 0, 0, 0, GDK_KEY_Right);
+      const gboolean expanded = gtk_tree_view_row_expanded(tree, path);
+      gtk_tree_path_free(path);
+      int checked = 0;
+      do
+      {
+        gtk_tree_model_get(model, &child, 0, &active, -1);
+        if(!active) continue;
+        checked++;
+        path = gtk_tree_model_get_path(model, &child);
+        gtk_tree_view_set_cursor(tree, path, NULL, FALSE);
+        gtk_tree_path_free(path);
+        for(int i = 0; i < 2; i++)
+        {
+          _send(dialog, GDK_KEY_PRESS, 0, 0, 0, GDK_KEY_space);
+          _send(dialog, GDK_KEY_RELEASE, 0, 0, 0, GDK_KEY_space);
+          gtk_tree_model_get(model, &child, 0, &active, -1);
+          if(active != i) goto done;
+        }
+      } while(gtk_tree_model_iter_next(model, &child));
+      ok = expanded && checked == 1;
+      if(canceled)
+      {
+        path = gtk_tree_model_get_path(model, &row);
+        gtk_tree_view_set_cursor(tree, path, NULL, FALSE);
+        gtk_tree_path_free(path);
+        _send(dialog, GDK_KEY_PRESS, 0, 0, 0, GDK_KEY_space);
+        _send(dialog, GDK_KEY_RELEASE, 0, 0, 0, GDK_KEY_space);
+        gtk_tree_model_get(model, &row, 0, &active, -1);
+        ok &= active;
+      }
+    } while(gtk_tree_model_iter_next(model, &row));
+done:
+  if(canceled) *(gboolean *)canceled = ok;
+  if(ok && !canceled) g_timeout_add(200, _capture_tree, dialog);
+  else gtk_dialog_response(GTK_DIALOG(dialog), GTK_RESPONSE_CANCEL);
+  return G_SOURCE_REMOVE;
+}
+
+static gboolean _large_batch(gpointer phase)
+{
+  const gboolean reopen = !strcmp(phase, "large-reopen");
+  const gboolean mixed = !strcmp(phase, "mixed");
+  const int count = mixed ? 2 : 201;
+  static char model[64];
+  static float matrix[9];
   static dt_imgid_t ids[201];
   static GBytes *before[40], *after[40], *params[40];
   static gchar *other[40];
@@ -4171,22 +4247,22 @@ static gboolean _large_batch(gpointer reopen)
     {
       if(reopen) break;
       const char *root = g_getenv("DEVELOP_TEST_ROOT");
-      g_autofree gchar *dest = g_build_filename(root, "large-session", NULL);
+      g_autofree gchar *dest = g_build_filename(root, mixed ? "mixed-session" : "large-session", NULL);
       dt_conf_set_string("session/base_directory_pattern", dest);
       GList *files = NULL;
-      for(int i = 200; i >= 0; i--)
+      for(int i = count - 1; i >= 0; i--)
       {
-        g_autofree gchar *name = g_strdup_printf("large-%03d.png", i);
-        files = g_list_prepend(files, g_build_filename(root, "large-card", name, NULL));
+        g_autofree gchar *name = g_strdup_printf(mixed ? "mixed-%d.dng" : "large-%03d.png", i);
+        files = g_list_prepend(files, g_build_filename(root, mixed ? "mixed-card" : "large-card", name, NULL));
       }
       dt_control_import(files, NULL, FALSE);
       break;
     }
     case 1:
     {
-      WAIT(s->count == 201 && s->ready);
+      WAIT(s->count == count && s->ready);
       GList *order = dt_studio_browser_order(s);
-      CHECK(g_list_length(order) == 201);
+      CHECK(g_list_length(order) == count);
       int n = 0;
       for(GList *it = order; it; it = it->next) ids[n++] = GPOINTER_TO_INT(it->data);
       g_list_free(order);
@@ -4203,6 +4279,16 @@ static gboolean _large_batch(gpointer reopen)
         break;
       }
       dt_studio_tab(DS_TAB_ADJUST);
+      if(mixed)
+      {
+        const dt_image_t *image = &darktable.develop->image_storage;
+        CHECK(dt_image_is_raw(image));
+        g_strlcpy(model, image->exif_model, sizeof(model));
+        memcpy(matrix, image->d65_color_matrix, sizeof(matrix));
+        _select_first(ids, 2);
+        step = 24;
+        break;
+      }
       CHECK(_open_section(s, "studio-section-exposure"));
       _select_first(ids, 201);
       gtk_button_clicked(GTK_BUTTON(s->link));
@@ -4210,7 +4296,7 @@ static gboolean _large_batch(gpointer reopen)
     case 3:
       WAIT(s->selected == 201 && _ready(s, ids[0]) && _settled(s));
       start = last_dispatch = g_get_monotonic_time();
-      timer = g_timeout_add(1, _heartbeat, NULL);
+      timer = g_timeout_add(1, _heartbeat, &start);
       CHECK(s->linked);
       gtk_widget_grab_focus(_child(_find(s->sidebar, exposure), 2));
       _key(GDK_KEY_Up, 0);
@@ -4363,10 +4449,48 @@ static gboolean _large_batch(gpointer reopen)
       WAIT(!_progress().running && _progress().done == 1);
       CHECK(fabs(_value(ids[1], "exposure", "exposure") - 1.5) < .001);
       g_print("selected slider copy passed with only exposure checked\n");
+      _select_first(ids, 3);
+      step = 25;
+      break;
+    case 25:
+      WAIT(s->selected == 3 && _ready(s, ids[0]));
+      {
+        g_timeout_add(150, _copy_tree, NULL);
+        dt_studio_copy(TRUE);
+        dt_history_copy_item_t *copy = &darktable.view_manager->copy_paste;
+        GList *fields = copy->fields;
+        CHECK(!copy->selops && g_list_length(fields) == 1);
+        gboolean canceled = FALSE;
+        g_timeout_add(150, _copy_tree, &canceled);
+        CHECK(!dt_history_copy_parts(ids[0]) && canceled && copy->fields == fields);
+        _params(ids[2], "exposure", &params[2]);
+        other[2] = _stored(ids[2], "exposure");
+        g_timeout_add(150, _copy_tree, NULL);
+        dt_studio_apply(TRUE);
+        CHECK(!copy->selops && g_list_length(copy->fields) == 1);
+      }
+      break;
+    case 26:
+      WAIT(fabs(_value(ids[2], "exposure", "exposure") - 1.5) < .001);
+      {
+        CHECK(_only(ids[2], "exposure", "exposure", params[2]));
+        g_bytes_unref(params[2]);
+        g_autofree gchar *current = _stored(ids[2], "exposure");
+        CHECK(!strcmp(other[2], current));
+        g_free(other[2]);
+        g_print("hierarchical copy and cancel passed\n");
+      }
+      _select_first(ids, 2);
+      step = 24;
+      break;
+    case 24:
+      WAIT(s->selected == 2 && _ready(s, ids[0]) && _settled(s));
+      CHECK(!s->linked);
       CHECK(_open_section(s, "studio-section-balance"));
       gtk_button_clicked(GTK_BUTTON(s->link));
       CHECK(_edit(s, "studio-temperature-temperature", "5200"));
       dt_studio_link_commit();
+      step = 15;
       break;
     case 15:
       WAIT(!_progress().running && _progress().done == 1);
@@ -4378,6 +4502,14 @@ static gboolean _large_batch(gpointer reopen)
       WAIT(_ready(s, ids[1]) && _settled(s));
       CHECK(_shows(s, "studio-temperature-temperature", "5200"));
       g_print("linked Kelvin survived navigation\n");
+      if(mixed)
+      {
+        const dt_image_t *image = &darktable.develop->image_storage;
+        CHECK(dt_image_is_raw(image) && strcmp(model, image->exif_model));
+        CHECK(memcmp(matrix, image->d65_color_matrix, sizeof(matrix)));
+        g_print("5200 K matched across %s and %s with different matrices\n", model, image->exif_model);
+        return _end();
+      }
       dt_studio_layer_new(s, TRUE);
       break;
     case 17:
@@ -4420,7 +4552,7 @@ int main(int argc, char **argv)
   gchar *root = g_get_current_dir();
   if(argc != 2 || g_strcmp0(root, g_getenv("DEVELOP_TEST_ROOT"))
      || (strcmp(argv[1], "first") && strcmp(argv[1], "reopen") && strcmp(argv[1], "preview")
-         && strcmp(argv[1], "large") && strcmp(argv[1], "large-reopen")
+         && strcmp(argv[1], "large") && strcmp(argv[1], "large-reopen") && strcmp(argv[1], "mixed")
          && strcmp(argv[1], "motion") && strcmp(argv[1], "linked") && strcmp(argv[1], "linked-reopen")
          && strcmp(argv[1], "editor") && strcmp(argv[1], "editor-reopen")
          && strcmp(argv[1], "controls") && strcmp(argv[1], "controls-2x"))
@@ -4432,9 +4564,10 @@ int main(int argc, char **argv)
   editor_test = g_str_has_prefix(argv[1], "editor");
   const gboolean motion = !strcmp(argv[1], "motion");
   const gboolean linked = g_str_has_prefix(argv[1], "linked");
+  const gboolean mixed = !strcmp(argv[1], "mixed");
   const gboolean large = g_str_has_prefix(argv[1], "large");
   const gboolean reopen = !strcmp(argv[1], "large-reopen") || preview || motion || linked || !strcmp(argv[1], "reopen") || !strcmp(argv[1], "editor-reopen");
-  gchar *config = g_build_filename(root, large ? "large" : preview ? "preview" : linked ? "linked" : "studio", NULL);
+  gchar *config = g_build_filename(root, mixed ? "mixed" : large ? "large" : preview ? "preview" : linked ? "linked" : "studio", NULL);
   gchar *db = g_build_filename(config, "disposable.db", NULL);
   gchar *cache = g_build_filename(root, "cache", NULL);
   gchar *temp = g_build_filename(root, "tmp", NULL);
@@ -4445,7 +4578,7 @@ int main(int argc, char **argv)
                    "--library", db, "--disable-opencl", "-t", "4", "--conf",
                    audit_scale == 2 ? TEST_DPI_2X : TEST_DPI, NULL };
   if(dt_init(g_strv_length(args), args, TRUE, TRUE, NULL)) return EXIT_FAILURE;
-  if(large) g_timeout_add(200, _large_batch, GINT_TO_POINTER(reopen));
+  if(large || mixed) g_timeout_add(200, _large_batch, argv[1]);
   else if(linked) g_timeout_add(200, _linked, GINT_TO_POINTER(!strcmp(argv[1], "linked-reopen")));
   else g_timeout_add(200, motion ? _motion : preview ? _upgrade : _exercise, GINT_TO_POINTER(reopen));
   dt_gui_gtk_run(darktable.gui);

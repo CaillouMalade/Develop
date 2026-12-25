@@ -17,7 +17,11 @@
 */
 
 #include "common/darktable.h"
+#include "bauhaus/bauhaus.h"
+#include "common/edit_batch.h"
 #include "common/history.h"
+#include "common/workflow.h"
+#include "develop/develop.h"
 #include "common/image.h"
 #include "common/styles.h"
 #include "control/control.h"
@@ -43,6 +47,130 @@ typedef enum _style_items_columns_t
   DT_HIST_ITEMS_NUM_COLS
 } _styles_columns_t;
 
+typedef struct _slider_t
+{
+  guint num;
+  gchar *label;
+  dt_edit_patch_t *patch;
+  gboolean changed;
+} _slider_t;
+
+static void _slider_free(gpointer data)
+{
+  _slider_t *slider = data;
+  dt_edit_patch_free(slider->patch);
+  g_free(slider->label);
+  g_free(slider);
+}
+
+static gboolean _collect_sliders(dt_history_copy_item_t *d, const dt_history_item_t *item,
+                                 int initial)
+{
+  const dt_develop_t *dev = darktable.develop;
+  const dt_dev_history_item_t *entry = g_list_nth_data(dev->history, item->num);
+  if(!entry || !entry->module || strcmp(entry->module->op, item->op)) return FALSE;
+  dt_iop_module_t *module = entry->module;
+  const void *base = module->default_params;
+  const dt_develop_blend_params_t *blend = module->default_blendop_params;
+  gboolean enabled = module->default_enabled;
+  int latest = -1, i = 0;
+  for(GList *it = dev->history; it && i < dev->history_end; it = it->next, i++)
+  {
+    const dt_dev_history_item_t *h = it->data;
+    if(h->module != module) continue;
+    if(i < initial)
+    {
+      base = h->params;
+      blend = h->blend_params;
+      enabled = h->enabled;
+    }
+    latest = i;
+  }
+  if(latest < 0) return FALSE;
+  gboolean selected = FALSE;
+  for(GSList *l = module->widget_list_bh; l; l = l->next)
+  {
+    const dt_action_target_t *action = l->data;
+    GtkWidget *widget = action ? action->target : NULL;
+    if(!widget || dt_bauhaus_widget_get_type(widget) != DT_BAUHAUS_SLIDER) continue;
+    const char *label = dt_bauhaus_widget_get_label(widget);
+    const char *value = dt_bauhaus_widget_get_field(widget);
+    if(!label || !*label || !dt_edit_patch_slider(NULL, module, value)) continue;
+    _slider_t *slider = g_new0(_slider_t, 1);
+    slider->num = item->num;
+    slider->label = g_markup_escape_text(label, -1);
+    slider->patch = dt_edit_patch_new(d->copied_imageid, FALSE);
+    dt_edit_patch_slider(slider->patch, module, value);
+    const size_t offset = value - (const char *)module->params;
+    slider->changed = latest >= initial && memcmp(value, (const char *)base + offset, sizeof(float));
+    selected |= slider->changed;
+    g_ptr_array_add(d->sliders, slider);
+  }
+  return !selected && latest >= initial
+         && (module->enabled != enabled || memcmp(module->params, base, module->params_size)
+             || (blend && module->blend_params && memcmp(module->blend_params, blend, sizeof(*blend))));
+}
+
+static void _set_branch(GtkTreeModel *model, GtkTreeIter *iter, gboolean active)
+{
+  gtk_tree_store_set(GTK_TREE_STORE(model), iter, DT_HIST_ITEMS_COL_ENABLED, active, -1);
+  if(!active) gtk_tree_store_set(GTK_TREE_STORE(model), iter, DT_HIST_ITEMS_COL_AUTOINIT, FALSE, -1);
+  GtkTreeIter child;
+  if(gtk_tree_model_iter_children(model, &child, iter))
+    do
+      gtk_tree_store_set(GTK_TREE_STORE(model), &child, DT_HIST_ITEMS_COL_ENABLED, active, -1);
+    while(gtk_tree_model_iter_next(model, &child));
+}
+
+static void _toggle_row(GtkTreeModel *model, GtkTreeIter *iter)
+{
+  gboolean active;
+  gtk_tree_model_get(model, iter, DT_HIST_ITEMS_COL_ENABLED, &active, -1);
+  _set_branch(model, iter, !active);
+  GtkTreeIter parent;
+  if(gtk_tree_model_iter_parent(model, &parent, iter))
+    gtk_tree_store_set(GTK_TREE_STORE(model), &parent, DT_HIST_ITEMS_COL_ENABLED, FALSE,
+                       DT_HIST_ITEMS_COL_AUTOINIT, FALSE, -1);
+}
+
+static void _cell_state(GtkTreeViewColumn *column, GtkCellRenderer *cell,
+                        GtkTreeModel *model, GtkTreeIter *iter, gpointer data)
+{
+  GtkTreeIter child;
+  if(data)
+  {
+    g_object_set(cell, "visible", !gtk_tree_model_iter_parent(model, &child, iter), NULL);
+    return;
+  }
+  gboolean active, mixed = FALSE;
+  gtk_tree_model_get(model, iter, DT_HIST_ITEMS_COL_ENABLED, &active, -1);
+  if(!active && gtk_tree_model_iter_children(model, &child, iter))
+    do
+      gtk_tree_model_get(model, &child, DT_HIST_ITEMS_COL_ENABLED, &mixed, -1);
+    while(!mixed && gtk_tree_model_iter_next(model, &child));
+  g_object_set(cell, "inconsistent", mixed, NULL);
+}
+
+static gboolean _tree_key(GtkEventControllerKey *controller, guint key, guint code,
+                          GdkModifierType state, GtkTreeView *view)
+{
+  GtkTreeModel *model;
+  GtkTreeIter iter;
+  if(!gtk_tree_selection_get_selected(gtk_tree_view_get_selection(view), &model, &iter)) return FALSE;
+  if(key == GDK_KEY_space)
+    _toggle_row(model, &iter);
+  else if(key == GDK_KEY_Right || key == GDK_KEY_Left)
+  {
+    GtkTreePath *path = gtk_tree_model_get_path(model, &iter);
+    if(key == GDK_KEY_Right) gtk_tree_view_expand_row(view, path, FALSE);
+    else if(!gtk_tree_view_collapse_row(view, path) && gtk_tree_path_up(path)
+            && gtk_tree_path_get_depth(path)) gtk_tree_view_set_cursor(view, path, NULL, FALSE);
+    gtk_tree_path_free(path);
+  }
+  else return FALSE;
+  return TRUE;
+}
+
 static void _gui_hist_iop_order_toggled(GtkToggleButton *button,
                                         gpointer data)
 {
@@ -54,6 +182,7 @@ static void _gui_hist_iop_order_toggled(GtkToggleButton *button,
 static GList *_gui_hist_get_active_items(dt_history_copy_item_t *d)
 {
   GList *result = NULL;
+  d->fields = NULL;
 
   /* run through all items and add active ones to result */
   GtkTreeIter iter;
@@ -73,6 +202,20 @@ static GList *_gui_hist_get_active_items(dt_history_copy_item_t *d)
 
       if(active)
         result = g_list_prepend(result, GINT_TO_POINTER(autoinit ? -num : num));
+      else
+      {
+        GtkTreeIter child;
+        if(gtk_tree_model_iter_children(model, &child, &iter))
+          do
+          {
+            guint index;
+            gtk_tree_model_get(model, &child, DT_HIST_ITEMS_COL_ENABLED, &active,
+                               DT_HIST_ITEMS_COL_NUM, &index, -1);
+            const _slider_t *slider = g_ptr_array_index(d->sliders, index);
+            if(active) d->fields = g_list_prepend(d->fields, slider->patch);
+          }
+          while(gtk_tree_model_iter_next(model, &child));
+      }
 
     } while(gtk_tree_model_iter_next(model, &iter));
   }
@@ -89,9 +232,7 @@ static void _gui_hist_set_items(dt_history_copy_item_t *d,
   {
     do
     {
-      gtk_list_store_set(GTK_LIST_STORE(model), &iter,
-                         DT_HIST_ITEMS_COL_ENABLED, active,
-                         -1);
+      _set_branch(model, &iter, active);
     } while(gtk_tree_model_iter_next(model, &iter));
   }
 }
@@ -144,7 +285,12 @@ static void _gui_hist_item_toggled(GtkCellRendererToggle *cell,
 
   toggle_item = (toggle_item) ? FALSE : TRUE;
 
-  gtk_list_store_set(GTK_LIST_STORE(model), &iter, col, toggle_item, -1);
+  if(col == DT_HIST_ITEMS_COL_ENABLED) _toggle_row(model, &iter);
+  else
+  {
+    gtk_tree_store_set(GTK_TREE_STORE(model), &iter, col, toggle_item, -1);
+    if(toggle_item) _set_branch(model, &iter, TRUE);
+  }
   gtk_tree_path_free(path);
 }
 
@@ -155,16 +301,8 @@ static gboolean _gui_is_set(GList *selops,
   if(!selops)
     return TRUE;
 
-  for(GList *l = selops; l; l = g_list_next(l))
-  {
-    if(l->data)
-    {
-      const unsigned int lnum = GPOINTER_TO_UINT(l->data);
-      if(lnum == num)
-        return TRUE;
-    }
-  }
-  return FALSE;
+  return g_list_find(selops, GUINT_TO_POINTER(num))
+         || g_list_find(selops, GINT_TO_POINTER(-(int)num));
 }
 
 void tree_on_row_activated(GtkTreeView       *treeview,
@@ -182,9 +320,7 @@ void tree_on_row_activated(GtkTreeView       *treeview,
   {
     do
     {
-      gtk_list_store_set(GTK_LIST_STORE(model), &iter,
-                         DT_HIST_ITEMS_COL_ENABLED, FALSE,
-                         -1);
+      _set_branch(model, &iter, FALSE);
     } while(gtk_tree_model_iter_next(model, &iter));
   }
 
@@ -192,9 +328,7 @@ void tree_on_row_activated(GtkTreeView       *treeview,
 
   if(gtk_tree_model_get_iter(model, &iter, path))
   {
-    gtk_list_store_set(GTK_LIST_STORE(model), &iter,
-                       DT_HIST_ITEMS_COL_ENABLED, TRUE,
-                       -1);
+    _set_branch(model, &iter, TRUE);
     // and finally close the dialog
     g_signal_emit_by_name(dialog, "response", GTK_RESPONSE_OK, NULL);
   }
@@ -300,8 +434,8 @@ int dt_gui_hist_dialog_new(dt_history_copy_item_t *d,
                                  GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
   dt_gui_dialog_add(GTK_DIALOG(dialog), scroll);
 
-  GtkListStore *liststore
-    = gtk_list_store_new(DT_HIST_ITEMS_NUM_COLS,
+  GtkTreeStore *liststore
+    = gtk_tree_store_new(DT_HIST_ITEMS_NUM_COLS,
                          G_TYPE_BOOLEAN, GDK_TYPE_PIXBUF, G_TYPE_BOOLEAN,
                          G_TYPE_STRING, GDK_TYPE_PIXBUF, G_TYPE_UINT);
 
@@ -315,6 +449,9 @@ int dt_gui_hist_dialog_new(dt_history_copy_item_t *d,
     (GTK_TREE_VIEW(d->items), -1, _("include"), renderer, "active",
      DT_HIST_ITEMS_COL_ENABLED, NULL);
 
+  gtk_tree_view_column_set_cell_data_func(gtk_tree_view_get_column(d->items, 0), renderer,
+                                          _cell_state, NULL, NULL);
+
   /* auto-init */
   renderer = dt_studio_check_cell_new();
   gtk_cell_renderer_toggle_set_activatable(GTK_CELL_RENDERER_TOGGLE(renderer), TRUE);
@@ -324,6 +461,9 @@ int dt_gui_hist_dialog_new(dt_history_copy_item_t *d,
   gtk_tree_view_insert_column_with_attributes(GTK_TREE_VIEW(d->items), -1, _("reset"),
                                               renderer, "active",
                                               DT_HIST_ITEMS_COL_AUTOINIT, NULL);
+
+  gtk_tree_view_column_set_cell_data_func(gtk_tree_view_get_column(d->items, 1), renderer,
+                                          _cell_state, d, NULL);
 
   /* active */
   renderer = gtk_cell_renderer_pixbuf_new();
@@ -368,6 +508,9 @@ int dt_gui_hist_dialog_new(dt_history_copy_item_t *d,
   GList *items = dt_history_get_items(imgid, FALSE, TRUE, TRUE);
   if(items)
   {
+    const gboolean collect = studio && iscopy && dt_dev_is_current_image(darktable.develop, imgid);
+    const int initial = collect ? dt_workflow_initial_end(imgid) : -1;
+    if(collect) d->sliders = g_ptr_array_new_with_free_func(_slider_free);
     for(const GList *items_iter = items; items_iter; items_iter = g_list_next(items_iter))
     {
       const dt_history_item_t *item = items_iter->data;
@@ -375,14 +518,27 @@ int dt_gui_hist_dialog_new(dt_history_copy_item_t *d,
 
       if(!(flags & IOP_FLAGS_HIDDEN))
       {
-        gtk_list_store_insert_with_values(liststore, NULL, -1,
-           DT_HIST_ITEMS_COL_ENABLED, iscopy ? FALSE : _gui_is_set(d->selops, item->num),
-           DT_HIST_ITEMS_COL_AUTOINIT, FALSE,
+        const gboolean whole = iscopy ? collect && _collect_sliders(d, item, initial)
+          : (!d->fields || d->selops) && _gui_is_set(d->selops, item->num);
+        GtkTreeIter parent;
+        gtk_tree_store_insert_with_values(liststore, &parent, NULL, -1,
+           DT_HIST_ITEMS_COL_ENABLED, whole,
+           DT_HIST_ITEMS_COL_AUTOINIT, !iscopy && item->num
+             && g_list_find(d->selops, GINT_TO_POINTER(-(int)item->num)),
            DT_HIST_ITEMS_COL_ISACTIVE, item->enabled ? is_active_pb : is_inactive_pb,
            DT_HIST_ITEMS_COL_NAME, item->name,
            DT_HIST_ITEMS_COL_MASK, item->mask_mode > 0 ? mask : NULL,
            DT_HIST_ITEMS_COL_NUM, (gint)item->num,
            -1);
+        for(guint i = 0; d->sliders && i < d->sliders->len; i++)
+        {
+          const _slider_t *slider = g_ptr_array_index(d->sliders, i);
+          if(slider->num != item->num) continue;
+          const gboolean checked = whole || (iscopy ? slider->changed : g_list_find(d->fields, slider->patch) != NULL);
+          gtk_tree_store_insert_with_values(liststore, NULL, &parent, -1,
+            DT_HIST_ITEMS_COL_ENABLED, checked, DT_HIST_ITEMS_COL_NAME, slider->label,
+            DT_HIST_ITEMS_COL_NUM, i, -1);
+        }
       }
     }
     g_list_free_full(items, dt_history_item_free);
@@ -418,6 +574,8 @@ int dt_gui_hist_dialog_new(dt_history_copy_item_t *d,
     gtk_widget_set_name(GTK_WIDGET(d->items), "studio-adjustments");
     gtk_tree_view_column_set_expand(gtk_tree_view_get_column(d->items, 3), TRUE);
     gtk_tree_view_set_enable_search(d->items, FALSE);
+    gtk_tree_view_set_expander_column(d->items, gtk_tree_view_get_column(d->items, 3));
+    dt_gui_connect_key(d->items, _tree_key, d->items);
     gchar *title = dt_studio_title(_("advanced options"));
     GtkWidget *heading = dt_studio_label(title, "ds-param", 0.);
     g_free(title);
@@ -443,16 +601,27 @@ int dt_gui_hist_dialog_new(dt_history_copy_item_t *d,
   }
 
   // a null list means the entire stack to the history engine
-  if((res == GTK_RESPONSE_OK || res == GTK_RESPONSE_APPLY) && !d->selops)
+  if((res == GTK_RESPONSE_OK || res == GTK_RESPONSE_APPLY) && !d->selops && !d->fields)
   {
     dt_control_log(_("select at least one adjustment"));
     res = GTK_RESPONSE_CANCEL;
   }
+  if(res == GTK_RESPONSE_APPLY && d->fields)
+  {
+    dt_control_log(_("apply individual sliders without overwriting the history"));
+    res = GTK_RESPONSE_CANCEL;
+  }
   if(res == GTK_RESPONSE_CANCEL || res == GTK_RESPONSE_DELETE_EVENT)
+  {
+    if(d->fields != old_d.fields) g_list_free(d->fields);
+    if(d->selops != old_d.selops) g_list_free(d->selops);
+    if(d->sliders != old_d.sliders) g_ptr_array_unref(d->sliders);
     *d = old_d;
+  }
   else
   {
     g_list_free(old_d.selops);
+    g_list_free(old_d.fields);
     d->items = NULL;
   }
 
@@ -467,6 +636,8 @@ int dt_gui_hist_dialog_new(dt_history_copy_item_t *d,
 void dt_gui_hist_dialog_init(dt_history_copy_item_t *d)
 {
   d->selops = NULL;
+  d->fields = NULL;
+  d->sliders = NULL;
   d->copied_imageid = NO_IMGID;
   d->copy_iop_order = FALSE;
   d->full_copy = FALSE;

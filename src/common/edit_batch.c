@@ -805,6 +805,24 @@ static dt_edit_status_t _patch(dt_develop_t *dev, const dt_edit_patch_t *patch, 
   return DT_EDIT_APPLIED;
 }
 
+void dt_edit_apply_sliders(dt_develop_t *dev, const GList *fields)
+{
+  GList *changed = NULL;
+  for(const GList *it = fields; it; it = it->next)
+  {
+    GList *modules = NULL;
+    const dt_edit_status_t status = _patch(dev, it->data, &modules);
+    if(status != DT_EDIT_APPLIED)
+      dt_control_log(_("could not match a copied slider on image %d"), dev->image_storage.id);
+    for(GList *l = modules; l; l = l->next)
+      if(!g_list_find(changed, l->data)) changed = g_list_append(changed, l->data);
+    g_list_free(modules);
+  }
+  for(GList *l = changed; l; l = l->next)
+    dt_dev_add_history_item_ext(dev, l->data, FALSE, TRUE);
+  g_list_free(changed);
+}
+
 // the writers do not report errors: compare what the database holds
 static gboolean _written(const dt_develop_t *dev, const dt_imgid_t imgid, const GList *changed)
 {

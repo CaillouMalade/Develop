@@ -887,8 +887,32 @@ static gboolean _draw(GtkWidget *da,
   darktable.gui->drawing_snapshot = da == ss;
   if(!darktable.gui->drawing_snapshot) gtk_widget_queue_draw(ss);
 
+  const dt_studio_t *studio = dt_studio_instance();
+  const gboolean linked = !darktable.gui->drawing_snapshot && studio && studio->active
+                          && studio->linked && studio->ready && dt_view_get_current() == DT_VIEW_DARKROOM;
+  const dt_imgid_t id = linked ? studio->primary : NO_IMGID;
+  const dt_imgid_t kept = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(da), "linked-image"));
+  if(kept && kept != id) dt_presenter_clear(da);
+  g_object_set_data(G_OBJECT(da), "linked-image", GINT_TO_POINTER(id));
+
   cairo_t *pcr = dt_presenter_begin(da, cr);
-  dt_control_expose(da, pcr);
+  // viewport transforms wait on the history lock during pipeline sync.
+  // Reuse only this image's last draw and retry on the next frame.
+  gboolean reuse = FALSE;
+  if(linked && kept == id)
+  {
+    if(dt_pthread_mutex_trylock(&darktable.develop->history_mutex))
+      reuse = dt_presenter_keep(pcr);
+    else
+      dt_pthread_mutex_unlock(&darktable.develop->history_mutex);
+  }
+  if(reuse)
+    gtk_widget_queue_draw(da);
+  else
+  {
+    dt_control_expose(da, pcr);
+    if(linked) dt_presenter_retain(pcr);
+  }
   dt_presenter_end(da, pcr);
 
   return TRUE;
