@@ -22,4 +22,6 @@ and 12 bits. Unsupported modes must fail without substituting output.
 Microsoft ONNX Runtime DirectML 1.24.4 is supplied under MIT terms. See
 ONNXRuntime/LICENSE and ThirdPartyNotices.txt. DirectML.dll, d3d12.dll
 and dxgi.dll are delayed Windows imports and are not bundled. Accelerator
-availability depends on Windows and the graphics driver.
+availability depends on Windows and the graphics driver. ONNX Runtime also
+needs the Microsoft Visual C++ Redistributable (x64), which is not bundled.
+Develop starts without it and loads ONNX Runtime only when AI is used.

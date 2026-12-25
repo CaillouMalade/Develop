@@ -20,6 +20,8 @@ exists, the updater has nothing to install.
 
 - **Windows x64** is tested on Windows 11. Use the per-user installer or
   extract the portable ZIP into its own writable folder and run Develop.exe.
+  The optional AI features also need the
+  [Microsoft Visual C++ Redistributable (x64)](https://aka.ms/vc14/vc_redist.x64.exe).
 - **Apple Silicon** targets macOS 15 and later. Copy Develop.app from the
   DMG to a writable Applications folder. The earlier preview was tested on
   macOS 27.4 only. Intel Macs are unsupported.

@@ -1131,6 +1131,38 @@ static const OrtApi *_ort_api_from_module(GModule *mod, const char *label)
   return api;
 }
 
+#ifdef ORT_LOAD_BUNDLED
+// open the ONNX Runtime next to the executable. The full path matters:
+// System32 can hold an older onnxruntime.dll
+static GModule *_open_bundled_ort(void)
+{
+  const DWORD size = 32768;  // longest path Windows supports
+  wchar_t *exe = g_new(wchar_t, size);
+  const DWORD len = GetModuleFileNameW(NULL, exe, size);
+  gchar *exe_path = len > 0 && len < size
+    ? g_utf16_to_utf8((const gunichar2 *)exe, len, NULL, NULL, NULL)
+    : NULL;
+  g_free(exe);
+  if(!exe_path) return NULL;
+
+  gchar *dir = g_path_get_dirname(exe_path);
+  gchar *path = g_build_filename(dir, "onnxruntime.dll", NULL);
+  GModule *mod = g_module_open(path, G_MODULE_BIND_LAZY);
+  if(!mod)
+  {
+    dt_print(DT_DEBUG_ALWAYS,
+             "[darktable_ai] failed to load '%s': %s", path, g_module_error());
+    // Microsoft's build needs its C++ runtime, which we cannot ship
+    if(g_file_test(path, G_FILE_TEST_EXISTS))
+      dt_control_log(_("AI needs the Microsoft Visual C++ Redistributable (x64)"));
+  }
+  g_free(path);
+  g_free(dir);
+  g_free(exe_path);
+  return mod;
+}
+#endif
+
 static gpointer _init_ort_api(gpointer data)
 {
   (void)data;
@@ -1225,10 +1257,25 @@ static gpointer _init_ort_api(gpointer data)
     }
     g_ort.module = ort_mod;  // keep handle for _try_provider EP lookups
   }
+#elif defined(ORT_LOAD_BUNDLED)
+  else
+  {
+    // Windows default: load on first use, so that a missing Visual C++
+    // runtime disables AI instead of preventing the application from starting
+    GModule *ort_mod = _open_bundled_ort();
+    if(!ort_mod) goto done;
+    api = _ort_api_from_module(ort_mod, "bundled onnxruntime.dll");
+    if(!api)
+    {
+      g_module_close(ort_mod);
+      goto done;
+    }
+    g_ort.module = ort_mod;  // keep handle for _try_provider EP lookups
+  }
 #else
   else
   {
-    // Windows/macOS: use the directly linked ORT library (DirectML/CoreML).
+    // macOS: use the directly linked ORT library (CoreML).
     const OrtApiBase *base = OrtGetApiBase();
     const char *bundled_version = base->GetVersionString();
     g_free(g_ort.version);

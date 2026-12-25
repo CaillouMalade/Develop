@@ -51,6 +51,12 @@ if(UNIX AND NOT APPLE)
     ORT_LAZY_LOAD=1
     ORT_LIBRARY_PATH="${_ORT_LIB_NAME}")
   target_include_directories(darktable_ai PRIVATE ${ONNXRuntime_INCLUDE_DIRS})
+elseif(WIN32 AND NOT ONNXRuntime_SYSTEM_PACKAGE)
+  # Microsoft's onnxruntime.dll needs the Visual C++ runtime, which Windows
+  # does not include. Linking to it would stop every executable from starting
+  # on such a system, so load it when AI is first used.
+  target_compile_definitions(darktable_ai PRIVATE ORT_LOAD_BUNDLED=1)
+  target_include_directories(darktable_ai PRIVATE ${ONNXRuntime_INCLUDE_DIRS})
 else()
   target_link_libraries(darktable_ai PUBLIC onnxruntime::onnxruntime)
 endif()
