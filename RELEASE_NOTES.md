@@ -169,6 +169,16 @@ changes (where available).
   sliders. Copy starts with changed adjustments selected. Use the arrow
   keys to browse and Space to change the selection.
 
+- Develop can select the subject, the background or the sky of a photo.
+  Use Select in Layers & Masks or the menu of the new layer button.
+  Copy the layer to other photos and the mask is found anew in each,
+  with a count of those that need a look. Other adjustments leave the
+  mask alone, and an export waits for masks that are still being found.
+  This needs a model of your choice, which Develop does not include.
+
+- Object masks are now kept with sidecar files switched off. They are
+  stored with the library.
+
 - Develop now moves between its states with short animations. Tool
   sections slide open and shut, the tool tabs, drawers, browser and
   review panels fade in, and buttons, check marks and thumbnails ease
