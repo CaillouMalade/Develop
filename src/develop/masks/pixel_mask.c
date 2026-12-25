@@ -19,6 +19,8 @@
 #include "common/colorspaces.h"
 #include "common/distance_transform.h"
 #include "common/dtdata.h"
+#include "common/image_cache.h"
+#include "common/iop_order.h"
 #include "common/mipmap_cache.h"
 #include "control/control.h"
 #include "develop/develop.h"
@@ -585,6 +587,9 @@ int dt_masks_pixel_get_mask_roi(const dt_iop_module_t *const module,
 {
   const dt_dtdata_ref_t *ref = dt_masks_pixel_ref(form);
   if(!ref) return 0;
+  // nothing found is an answer, which leaves the zeros: the group fold keeps
+  // an inversion from turning them into everywhere
+  if(dt_masks_semantic_nothing(form)) return 1;
 
   // a missing or damaged entry leaves the object out of its group, which
   // is not the same as an empty mask: an empty mask still takes part, so
@@ -597,7 +602,7 @@ int dt_masks_pixel_get_mask_roi(const dt_iop_module_t *const module,
     dt_masks_pixel_release(c);
     // a memory shortage is not a lost mask, and reporting it as one would
     // use up the once-per-entry message the real loss needs
-    if(!transient) _raster_note_missing(piece->pipe, form, ref);
+    if(!transient && !dt_masks_semantic_pending(form)) _raster_note_missing(piece->pipe, form, ref);
     return 0;
   }
   const uint8_t *const restrict mask = c->mask;
@@ -1047,7 +1052,7 @@ void dt_masks_pixel_post_expose(const dt_masks_pixel_type_t *type,
   const gboolean hovered = gui->group_selected == index && gui->form_selected;
   const dt_dtdata_ref_t *ref = form ? dt_masks_pixel_ref(form) : NULL;
   const dt_imgid_t imgid = darktable.develop->image_storage.id;
-  const gboolean missing = ref && !dt_masks_pixel_readable(imgid, ref, NULL);
+  const gboolean missing = ref && !dt_masks_semantic(form) && !dt_masks_pixel_readable(imgid, ref, NULL);
   const gboolean active =
     hovered || (form && form->formid == darktable.develop->mask_form_selected_id);
 
@@ -1158,19 +1163,86 @@ struct dt_masks_pixel_render_t
   dt_dev_pixelpipe_t pipe;
 };
 
-dt_masks_pixel_render_t *dt_masks_pixel_render_init(const dt_imgid_t imgid,
-                                                    const int32_t history_end,
-                                                    int *width,
-                                                    int *height)
+static void _set_param(const dt_iop_module_t *module, const char *name, const float value)
+{
+  float *p = module->get_p(module->default_params, name);
+  if(p) *p = value;
+}
+
+// the modules of a photo without any history: what turns the sensor data into
+// a picture, with nothing that follows a preference. synch_all starts from
+// these defaults
+static void _load_reference(dt_develop_t *dev, const dt_imgid_t imgid)
+{
+  // the raw first, so that the image struct is complete
+  dt_mipmap_buffer_t buf;
+  dt_mipmap_cache_get(&buf, imgid, DT_MIPMAP_FULL, DT_MIPMAP_BLOCKING, 'r');
+  dt_mipmap_cache_release(&buf);
+  const dt_image_t *image = dt_image_cache_get(imgid, 'r');
+  if(!image) return;
+  dev->image_storage = *image;
+  dt_image_cache_read_release(image);
+  dev->requested_id = imgid;
+
+  dt_pthread_mutex_lock(&darktable.dev_threadsafe);
+  dev->iop = dt_iop_load_modules(dev);
+  dt_ioppr_set_default_iop_order(dev, imgid);
+  dt_dev_reset_chroma(dev);
+  for(const GList *l = g_list_last(dev->iop); l; l = g_list_previous(l))
+    dt_iop_reload_defaults(l->data);
+  dt_pthread_mutex_unlock(&darktable.dev_threadsafe);
+
+  static const char *needed[] = { "rawprepare", "temperature", "highlights", "demosaic",
+                                  "rotatepixels", "scalepixels", "colorin", "flip",
+                                  "colorout", "gamma", "finalscale" };
+  const gboolean scene = !dt_image_is_ldr(&dev->image_storage);
+  for(const GList *l = dev->iop; l; l = g_list_next(l))
+  {
+    dt_iop_module_t *module = l->data;
+    gboolean on = FALSE;
+    for(int i = 0; i < G_N_ELEMENTS(needed); i++)
+      on = on || !strcmp(module->op, needed[i]);
+    on = on && module->default_enabled;
+    if(!strcmp(module->op, "temperature") && on)
+    {
+      // as shot, whatever the chromatic adaptation preference
+      const float *const wb = dev->image_storage.wb_coeffs;
+      if(wb[0] > 0.0f && wb[1] > 0.0f && wb[2] > 0.0f)
+      {
+        _set_param(module, "red", wb[0] / wb[1]);
+        _set_param(module, "green", 1.0f);
+        _set_param(module, "blue", wb[2] / wb[1]);
+        gboolean *late = module->get_p(module->default_params, "late_correction");
+        if(late) *late = FALSE;
+      }
+    }
+    else if(!strcmp(module->op, "exposure") && scene)
+    {
+      memset(module->default_params, 0, module->params_size);
+      _set_param(module, "exposure", 0.7f);
+      on = TRUE;
+    }
+    else if(!strcmp(module->op, "sigmoid") && scene)
+      on = TRUE;
+    module->default_enabled = module->enabled = on;
+  }
+}
+
+static dt_masks_pixel_render_t *_render_init(const dt_imgid_t imgid,
+                                             const int32_t history_end,
+                                             const gboolean reference,
+                                             int *width,
+                                             int *height)
 {
   dt_masks_pixel_render_t *r = g_new0(dt_masks_pixel_render_t, 1);
   dt_dev_init(&r->dev, FALSE);
-  dt_dev_load_image(&r->dev, imgid);
+  if(reference) _load_reference(&r->dev, imgid);
+  else dt_dev_load_image(&r->dev, imgid);
 
   // the database's history_end may lag behind the darkroom's
   // in-memory state (crop/rotate not flushed yet), override
   // so synch_all applies all current edits
-  if(history_end > 0 && history_end > r->dev.history_end)
+  if(!reference && history_end > 0 && history_end > r->dev.history_end)
     r->dev.history_end = history_end;
 
   dt_mipmap_cache_get(&r->buf, imgid, DT_MIPMAP_FULL, DT_MIPMAP_BLOCKING, 'r');
@@ -1212,6 +1284,21 @@ dt_masks_pixel_render_t *dt_masks_pixel_render_init(const dt_imgid_t imgid,
   *width = r->pipe.processed_width;
   *height = r->pipe.processed_height;
   return r;
+}
+
+dt_masks_pixel_render_t *dt_masks_pixel_render_init(const dt_imgid_t imgid,
+                                                    const int32_t history_end,
+                                                    int *width,
+                                                    int *height)
+{
+  return _render_init(imgid, history_end, FALSE, width, height);
+}
+
+dt_masks_pixel_render_t *dt_masks_pixel_render_init_reference(const dt_imgid_t imgid,
+                                                              int *width,
+                                                              int *height)
+{
+  return _render_init(imgid, 0, TRUE, width, height);
 }
 
 uint8_t *dt_masks_pixel_render(dt_masks_pixel_render_t *r,
@@ -1413,25 +1500,24 @@ gboolean dt_masks_pixel_store_size(const int mask_w,
   return TRUE;
 }
 
-gboolean dt_masks_pixel_store(const float *mask,
-                              const int mask_w,
-                              const int mask_h,
-                              const dt_masks_pixel_grid_t *grid,
-                              const int tw,
-                              const int th,
-                              const dt_dtdata_ref_t *old,
-                              const char *producer,
-                              dt_dtdata_ref_t *ref)
+static gboolean _store(dt_masks_pixel_render_t *r,
+                       const dt_imgid_t imgid,
+                       const float *mask,
+                       const int mask_w,
+                       const int mask_h,
+                       const dt_masks_pixel_grid_t *grid,
+                       const int tw,
+                       const int th,
+                       const dt_dtdata_ref_t *old,
+                       const char *producer,
+                       dt_dtdata_ref_t *ref)
 {
   // the mask lives after crop, rotate and lens, but is stored before them,
   // like every form's points, so it survives a later crop
   float a[2], b[2];
   if(!mask || mask_w <= 0 || mask_h <= 0 || tw <= 0 || th <= 0
-     || !grid || !_grid_to_frame(grid, mask_w, mask_h, a, b))
+     || !r || !grid || !_grid_to_frame(grid, mask_w, mask_h, a, b))
     return FALSE;
-  const dt_imgid_t imgid = darktable.develop->image_storage.id;
-  dt_masks_pixel_render_t *r = _render_geometry(imgid, grid);
-  if(!r) return FALSE;
   const float iwidth = r->pipe.iwidth, iheight = r->pipe.iheight;
   const float wd = grid->width, ht = grid->height;
 
@@ -1439,7 +1525,6 @@ gboolean dt_masks_pixel_store(const float *mask,
   float *out = dt_alloc_align_float((size_t)tw * th);
   if(!pts || !out || iwidth <= 0.0f || iheight <= 0.0f)
   {
-    dt_masks_pixel_render_cleanup(r);
     dt_free_align(pts);
     dt_free_align(out);
     return FALSE;
@@ -1460,7 +1545,6 @@ gboolean dt_masks_pixel_store(const float *mask,
   const gboolean moved = dt_dev_distort_transform_plus(&r->dev, &r->pipe, 0,
                                                        DT_DEV_TRANSFORM_DIR_ALL,
                                                        pts, (size_t)tw * th);
-  dt_masks_pixel_render_cleanup(r);
   if(!moved)
   {
     dt_print(DT_DEBUG_MASKS, "[pixel mask] raster: distort transform failed");
@@ -1507,6 +1591,40 @@ gboolean dt_masks_pixel_store(const float *mask,
   }
   dt_free_align(out);
   return ok;
+}
+
+gboolean dt_masks_pixel_store(const float *mask,
+                              const int mask_w,
+                              const int mask_h,
+                              const dt_masks_pixel_grid_t *grid,
+                              const int tw,
+                              const int th,
+                              const dt_dtdata_ref_t *old,
+                              const char *producer,
+                              dt_dtdata_ref_t *ref)
+{
+  if(!grid) return FALSE;
+  const dt_imgid_t imgid = darktable.develop->image_storage.id;
+  dt_masks_pixel_render_t *r = _render_geometry(imgid, grid);
+  const gboolean ok = _store(r, imgid, mask, mask_w, mask_h, grid, tw, th, old, producer, ref);
+  dt_masks_pixel_render_cleanup(r);
+  return ok;
+}
+
+gboolean dt_masks_pixel_store_for(dt_masks_pixel_render_t *r,
+                                  const float *mask,
+                                  const int mask_w,
+                                  const int mask_h,
+                                  const dt_masks_pixel_grid_t *grid,
+                                  const char *producer,
+                                  dt_dtdata_ref_t *ref)
+{
+  // the render's density over the input frame, which a rotation does not change
+  const float iw = r->pipe.iwidth, ih = r->pipe.iheight;
+  if(iw <= 0.0f || ih <= 0.0f) return FALSE;
+  const float d = fminf(fminf(grid->scale, 1.0f), DT_MASKS_PIXEL_MAX_STORED / fmaxf(iw, ih));
+  return _store(r, r->dev.image_storage.id, mask, mask_w, mask_h, grid,
+                MAX(1, (int)(iw * d)), MAX(1, (int)(ih * d)), NULL, producer, ref);
 }
 
 #endif // HAVE_AI

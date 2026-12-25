@@ -26,6 +26,7 @@
 #include "common/history_snapshot.h"
 #include "common/iop_order.h"
 #include "common/image_cache.h"
+#include "common/mask_refresh.h"
 #include "common/tags.h"
 #include "control/control.h"
 #include "develop/develop.h"
@@ -1199,6 +1200,8 @@ static void _styles_apply_to_image_ext(const char *name,
 
     /* redraw center view to update visible mipmaps */
     DT_CONTROL_SIGNAL_RAISE(DT_SIGNAL_DEVELOP_MIPMAP_UPDATED, newimgid);
+
+    dt_mask_refresh_image(newimgid);
   }
 }
 

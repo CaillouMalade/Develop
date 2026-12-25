@@ -78,6 +78,7 @@ FILE(GLOB SOURCE_FILES
   "common/iop_profile.c"
   "common/l10n.c"
   "common/locallaplacian.c"
+  "common/mask_refresh.c"
   "common/locallaplaciancl.c"
   "common/map_locations.c"
   "common/matrices.c"
@@ -160,6 +161,7 @@ FILE(GLOB SOURCE_FILES
   "develop/masks/postedit.c"
   "develop/masks/roundtrip.c"
   "develop/masks/scratch_image.c"
+  "develop/masks/semantic.c"
   "develop/masks/styleapply.c"
   "develop/masks/undo.c"
   "develop/masks/verify.c"
@@ -609,6 +611,7 @@ if(USE_AI)
   FILE(GLOB SOURCE_FILES_AI
     "common/ai_models.c"
     "common/ai/segmentation.c"
+    "common/ai/semantic.c"
     "common/ai/restore.c"
     "common/ai/restore_rgb.c"
     "common/ai/restore_raw_bayer.c"

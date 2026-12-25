@@ -1051,6 +1051,7 @@ static int _group_get_mask_roi_flexi(const dt_iop_module_t *const restrict modul
 
   int nb_members = 0; // members whose mask actually folded into `buffer`
   int nb_folded = 0;  // the same, counting no-op parametric channels too
+  int nb_nothing = 0; // adaptive masks among them that found nothing
   for(; fpts && !bypassed; fpts = g_list_next(fpts))
   {
     dt_masks_point_group_t *const m = fpts->data;
@@ -1127,7 +1128,9 @@ static int _group_get_mask_roi_flexi(const dt_iop_module_t *const restrict modul
     // would select the whole frame and apply the module everywhere, so it is
     // not inverted, as classic's raster branch fills 0 without inverting
     // (blend.c). The panel badges its row
-    const int inverted = (m->state & DT_MASKS_STATE_INVERSE)
+    // Neither is an adaptive mask whose model found nothing
+    const gboolean nothing = dt_masks_semantic_nothing(sel);
+    const int inverted = (m->state & DT_MASKS_STATE_INVERSE) && !nothing
                          && !dt_masks_raster_is_unresolved(module, piece, sel);
     if(use_extent)
       _fold_extent(buffer, dest, width, height, op, fold,
@@ -1152,6 +1155,7 @@ static int _group_get_mask_roi_flexi(const dt_iop_module_t *const restrict modul
       // union, and the base of a difference: max onto the zero seed is a copy
       dt_masks_combine_maximum(buffer, bufs, npixels, op, inverted);
     nb_folded++;
+    nb_nothing += nothing;
     // a parametric channel at its full range renders all ones and restricts
     // nothing, so a group of nothing else takes the "no active mask element"
     // fallback below (opaque, no overlay) while a new channel is set up.
@@ -1161,6 +1165,14 @@ static int _group_get_mask_roi_flexi(const dt_iop_module_t *const restrict modul
     if(!dt_masks_parametric_is_noop(sel, inverted)) nb_members++;
   }
   dt_free_align(bufs);
+
+  // with nothing else in the group the module applies nowhere, which the
+  // group's or the module's own inversion must not turn into everywhere
+  if(nb_nothing && nb_nothing == nb_folded)
+  {
+    _pixels_missing = TRUE;
+    return 0;
+  }
 
   if(bypassed || nb_members == 0)
   {
@@ -1213,6 +1225,7 @@ static int _group_get_mask_roi(const dt_iop_module_t *const restrict module,
 
   double start = dt_get_debug_wtime();
   int nb_ok = 0;
+  int nb_nothing = 0;
 
   const int width = roi->width;
   const int height = roi->height;
@@ -1283,8 +1296,10 @@ static int _group_get_mask_roi(const dt_iop_module_t *const restrict module,
         // first see if we need to invert this shape, unless it is a raster
         // element that renders 0 for want of a mask (see
         // _group_get_mask_roi_flexi above)
-        const int inverted = (state & DT_MASKS_STATE_INVERSE)
+        const gboolean nothing = dt_masks_semantic_nothing(sel);
+        const int inverted = (state & DT_MASKS_STATE_INVERSE) && !nothing
                              && !dt_masks_raster_is_unresolved(module, piece, sel);
+        nb_nothing += nothing;
 
         // every shape applies its own operator, the bottom one included: onto
         // the empty accumulator, intersection and difference leave nothing.
@@ -1343,6 +1358,12 @@ static int _group_get_mask_roi(const dt_iop_module_t *const restrict module,
   // and we free the intermediate buffer
   dt_free_align(bufs);
 
+  // as in the flexi fold: nothing found is applied nowhere, never inverted
+  if(nb_nothing && nb_nothing == nb_ok)
+  {
+    _pixels_missing = TRUE;
+    return 0;
+  }
   return nb_ok != 0;
 }
 

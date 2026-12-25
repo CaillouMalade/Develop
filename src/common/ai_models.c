@@ -76,6 +76,7 @@ static const struct
   { "rawdenoise", N_("raw denoise") },
   { "upscale",    N_("upscale")     },
   { "mask",       N_("mask")        },
+  { "semantic",   N_("subject and sky masks") },
 };
 
 // compare version strings "X.Y", returns -1 if a<b, 0 if a==b, 1 if a>b
@@ -3076,6 +3077,12 @@ dt_ai_environment_t *dt_ai_registry_get_env(void)
   g_mutex_unlock(&registry->lock);
 
   return registry->env;
+}
+
+GMutex *dt_ai_inference_lock(void)
+{
+  static GMutex lock;
+  return &lock;
 }
 
 // clang-format off

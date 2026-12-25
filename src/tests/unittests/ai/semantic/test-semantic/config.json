@@ -1,0 +1,17 @@
+{
+  "id": "test-semantic",
+  "name": "Test Semantic",
+  "description": "Test model: orange is a subject, light blue is sky",
+  "task": "semantic",
+  "backend": "onnx",
+  "version": "1.0",
+  "num_inputs": 1,
+  "attributes": {
+    "targets": "subject,sky",
+    "input_size": 64,
+    "normalization": "none",
+    "activation": "sigmoid",
+    "output_index": 0,
+    "sha256": "089f58ed282242a3c5b12df699ec6f3cd05d739b5a61fa28d5e3585e0bd5061c"
+  }
+}

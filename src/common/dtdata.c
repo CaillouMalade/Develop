@@ -22,6 +22,7 @@
 #include "common/database.h"
 #include "common/debug.h"
 #include "common/file_location.h"
+#include "common/mask_refresh.h"
 #include "common/image.h"
 #include "common/image_cache.h"
 #include "common/math.h"
@@ -884,9 +885,16 @@ static const _scanner_t *_scanner_for(const char *op)
   return NULL;
 }
 
+// an adaptive mask is computed again for another photo, which needs its recipe
+// and not its pixels
+static gboolean _recomputed(const dt_masks_semantic_t *recipe, const gboolean same)
+{
+  return !same && !(recipe->flags & DT_MASKS_SEMANTIC_FROZEN);
+}
+
 // collect only the pixel data the selected adjustment instances can carry.
 // an unmasked adjustment can still paste if an unrelated AI mask is offline
-static gboolean _tree_entries(const dt_imgid_t id, const int num,
+static gboolean _tree_entries(const dt_imgid_t id, const int num, const gboolean same,
                               const dt_develop_blend_params_t *bp, GHashTable *entries)
 {
   const dt_mask_id_t roots[] = { bp->mask_id, bp->blend_mask_id };
@@ -910,6 +918,8 @@ static gboolean _tree_entries(const dt_imgid_t id, const int num,
         }
       if(!(form->type & DT_MASKS_PIXEL_FORMS)) continue;
       const dt_dtdata_ref_t *ref = dt_masks_pixel_ref(form);
+      const dt_masks_semantic_t *recipe = dt_masks_semantic(form);
+      if(recipe && (!ref->entry[0] || _recomputed(recipe, same))) continue;
       valid = ref && ref->entry[0];
       if(valid) g_hash_table_insert(entries, g_strndup(ref->entry, sizeof(ref->entry)), NULL);
     }
@@ -919,7 +929,8 @@ static gboolean _tree_entries(const dt_imgid_t id, const int num,
   return valid;
 }
 
-static gboolean _paste_entries(const dt_imgid_t id, const GList *ops, GHashTable *entries)
+static gboolean _paste_entries(const dt_imgid_t id, const gboolean same, const GList *ops,
+                               GHashTable *entries)
 {
   sqlite3_stmt *stmt;
   DT_DEBUG_SQLITE3_PREPARE_V2(dt_database_get(darktable.db),
@@ -952,7 +963,7 @@ static gboolean _paste_entries(const dt_imgid_t id, const GList *ops, GHashTable
     {
       dt_develop_blend_params_t bp;
       memcpy(&bp, sqlite3_column_blob(stmt, 4), sizeof(bp));
-      valid &= _tree_entries(id, num, &bp, entries);
+      valid &= _tree_entries(id, num, same, &bp, entries);
     }
     if(!valid) break;
   }
@@ -973,6 +984,9 @@ static gboolean _paste_entries(const dt_imgid_t id, const GList *ops, GHashTable
     if(sqlite3_column_int(stmt, 1) != DEVELOP_MASKS_VERSION
        || sqlite3_column_bytes(stmt, 0) < sizeof(ref)) break;
     memcpy(&ref, sqlite3_column_blob(stmt, 0), sizeof(ref));
+    dt_masks_semantic_t recipe;
+    if(dt_masks_semantic_stored(sqlite3_column_blob(stmt, 0), sqlite3_column_bytes(stmt, 0), &recipe)
+       && (!ref.entry[0] || _recomputed(&recipe, same))) continue;
     if(!ref.entry[0]) break;
     g_hash_table_insert(entries, g_strndup(ref.entry, sizeof(ref.entry)), NULL);
   }
@@ -986,7 +1000,7 @@ gboolean dt_workflow_transfer_masks(const dt_imgid_t src, const dt_imgid_t dst, 
   int end;
   if(!dt_image_get_history_end(src, &end)) return FALSE;
   GHashTable *entries = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
-  gboolean ok = _paste_entries(src, ops, entries);
+  gboolean ok = _paste_entries(src, dt_mask_refresh_same_source(src, dst), ops, entries);
   GHashTableIter iter;
   gpointer name, path;
   g_hash_table_iter_init(&iter, entries);

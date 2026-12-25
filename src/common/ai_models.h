@@ -536,3 +536,7 @@ void dt_ai_model_card_free(dt_ai_model_card_t *card);
  * @return Environment handle, or NULL if AI is disabled
  */
 dt_ai_environment_t *dt_ai_registry_get_env(void);
+
+/** held while a background model runs, so that they never compete for the
+    memory of the graphics card */
+GMutex *dt_ai_inference_lock(void);

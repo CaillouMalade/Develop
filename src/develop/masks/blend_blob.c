@@ -117,7 +117,10 @@ gboolean dt_masks_tree_has_pixel_forms(GList *forms, const dt_mask_id_t mask_id)
   GList *tree = dt_masks_tree_forms(forms, mask_id);
   gboolean found = FALSE;
   for(const GList *l = tree; l && !found; l = g_list_next(l))
-    found = (((const dt_masks_form_t *)l->data)->type & DT_MASKS_PIXEL_FORMS) != 0;
+  {
+    const dt_masks_form_t *form = l->data;
+    found = (form->type & DT_MASKS_PIXEL_FORMS) && !dt_masks_semantic(form);
+  }
   g_list_free(tree);
   return found;
 }
@@ -140,13 +143,14 @@ void *dt_masks_blend_blob_encode(const dt_develop_blend_params_t *bp,
 
   // a form stored as pixels refers to its own image's sidecar, so on any
   // other image it would only show as missing: it is left out, and so are
-  // the group members referring to it
+  // the group members referring to it. an adaptive mask travels as its
+  // recipe, for its pixels to be computed again
   GHashTable *dropped = g_hash_table_new(NULL, NULL);
   for(GList *l = tree; l;)
   {
     GList *next = g_list_next(l);
     const dt_masks_form_t *form = l->data;
-    if(form->type & DT_MASKS_PIXEL_FORMS)
+    if((form->type & DT_MASKS_PIXEL_FORMS) && !dt_masks_semantic(form))
     {
       g_hash_table_add(dropped, GINT_TO_POINTER(form->formid));
       tree = g_list_delete_link(tree, l);
@@ -174,6 +178,16 @@ void *dt_masks_blend_blob_encode(const dt_develop_blend_params_t *bp,
           points = g_list_prepend(points, p->data);
       }
       points = g_list_reverse(points);
+      dt_masks_form_t recipe = { 0 };
+      if(dt_masks_semantic(form))
+      {
+        recipe.type = form->type;
+        recipe.functions = form->functions;
+        form->functions->duplicate_points(NULL, (dt_masks_form_t *)form, &recipe);
+        dt_masks_semantic_reset(&recipe);
+        g_list_free(points);
+        points = g_list_copy(recipe.points);
+      }
       const guint nb = g_list_length(points);
       _blob_form_t rec = { .formid = form->formid,
                            .type = form->type,
@@ -187,6 +201,7 @@ void *dt_masks_blend_blob_encode(const dt_develop_blend_params_t *bp,
       for(const GList *p = points; p; p = g_list_next(p))
         g_byte_array_append(out, (const guint8 *)p->data, point_size);
       g_list_free(points);
+      g_list_free_full(recipe.points, free);
     }
     g_list_free(tree);
   }

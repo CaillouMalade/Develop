@@ -76,6 +76,21 @@ An AI object (`DT_MASKS_OBJECT`) is a pixel form, as masks v7 stores it
 (`masks/pixel_mask.c`): a member like a drawn shape. Traced into paths
 ("apply as paths"), it is an ordinary group of paths.
 
+### Adaptive masks
+
+An adaptive mask is a `DT_MASKS_OBJECT` too. Its second point is not a click but
+a recipe, `dt_masks_semantic_t` (`develop/masks.h`, `masks/semantic.c`): the
+target, the model, and a key of what its pixels were computed from. The masks
+version did not change: an older build takes the recipe for a prompt, renders
+the pixels and keeps both when it saves. A background is a subject whose member
+carries `DT_MASKS_STATE_INVERSE`.
+
+An empty entry name in the first point means pending. A pending mask, like one
+that found nothing, makes its member apply nowhere even when inverted. A group
+that has only members that found nothing applies nowhere in its parent. Copying to a
+photo with another original drops the pixels and the clicks and leaves the
+recipe (`dt_mask_refresh_localize()`).
+
 ### State bits
 
 The `state` of a group point gains bits that were unused before:

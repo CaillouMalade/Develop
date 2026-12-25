@@ -57,6 +57,7 @@
 #include "common/image_cache.h"
 #include "develop/masks.h"
 #include "common/iop_order.h"
+#include "common/mask_refresh.h"
 #include "common/l10n.h"
 #include "common/mipmap_cache.h"
 #include "common/noiseprofiles.h"
@@ -2599,6 +2600,7 @@ int dt_init(int argc,
     dt_splash_screen_set_progress(_("loading utility modules"));
     darktable.lib = (dt_lib_t *)calloc(1, sizeof(dt_lib_t));
     dt_lib_init(darktable.lib);
+    dt_mask_refresh_init();
     dt_studio_init();
   }
 
@@ -2800,6 +2802,7 @@ void dt_cleanup()
 
     dt_studio_cleanup();
     dt_edit_batch_cleanup();
+    dt_mask_refresh_cleanup();
     dt_ctl_switch_mode_to("");
     dt_dbus_destroy(darktable.dbus);
 
@@ -2852,6 +2855,7 @@ void dt_cleanup()
     dt_control_cleanup(FALSE);
 
 
+  dt_mask_refresh_cleanup();
   dt_masks_pixel_cache_cleanup();
   dt_dtdata_cleanup();
   dt_image_cache_cleanup();

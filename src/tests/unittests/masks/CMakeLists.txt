@@ -155,3 +155,27 @@ if(EXISTS "${DT_TEST_IMAGES}/mire1.cr2")
     _copy_required_library(test_flexi_reset lib_darktable)
   endif(WIN32)
 endif()
+
+# Masks a model finds, on generated pictures with a synthetic model: from the
+# recipe over copies and later edits to the exported pixels.
+if(USE_AI)
+  add_cmocka_test(test_semantic_masks
+                  SOURCES test_semantic_masks.c
+                  LINK_LIBRARIES lib_darktable cmocka)
+  target_compile_definitions(test_semantic_masks PRIVATE
+    DT_TEST_DATADIR="${CMAKE_BINARY_DIR}/share/darktable"
+    DT_TEST_MODULEDIR="${CMAKE_BINARY_DIR}/${CMAKE_INSTALL_LIBDIR}/darktable"
+    DT_TEST_MODELS="${CMAKE_CURRENT_SOURCE_DIR}/../ai/semantic")
+  if(WIN32)
+    _copy_required_library(test_semantic_masks lib_darktable)
+    # as in ../ai: System32 has an older runtime of the same name
+    if(NOT ONNXRuntime_SYSTEM_PACKAGE)
+      file(GLOB _ORT_TEST_DLLS "${ONNXRuntime_LIB_DIR}/onnxruntime*.dll")
+      foreach(_ort_dll ${_ORT_TEST_DLLS})
+        add_custom_command(TARGET test_semantic_masks POST_BUILD
+          COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                  "${_ort_dll}" "$<TARGET_FILE_DIR:test_semantic_masks>")
+      endforeach()
+    endif()
+  endif(WIN32)
+endif()

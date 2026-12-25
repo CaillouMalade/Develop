@@ -1274,6 +1274,23 @@ static GList *_finalize_raster(const _object_data_t *d, const dt_masks_form_t *o
   // entry, and reclaiming one rewrites the zip, allocating when memory just
   // ran short
   GList *prompts = _copy_prompts(d->prompts);
+  const dt_masks_semantic_t *recipe = old ? dt_masks_semantic(old) : NULL;
+  if(prompts && recipe)
+  {
+    dt_masks_point_object_t *point = calloc(1, sizeof(dt_masks_point_object_t));
+    if(point)
+    {
+      point->semantic = *recipe;
+      point->semantic.flags = (recipe->flags | DT_MASKS_SEMANTIC_EDITED)
+                              & ~DT_MASKS_SEMANTIC_NOTHING;
+      prompts = g_list_prepend(prompts, point);
+    }
+    else
+    {
+      g_list_free_full(prompts, free);
+      prompts = NULL;
+    }
+  }
   dt_masks_point_object_t *head =
     prompts ? calloc(1, sizeof(dt_masks_point_object_t)) : NULL;
   if(!head)
@@ -1442,8 +1459,11 @@ static gboolean _resume_edit(_object_data_t *d,
     return FALSE;
   }
 
-  // the stored prompts first: a click can land before the edit is restored
-  d->prompts = g_list_concat(_copy_prompts(g_list_next(form->points)), d->prompts);
+  // the stored prompts first: a click can land before the edit is restored.
+  // the recipe of an adaptive mask is no click, and the commit puts it back
+  const GList *clicks = g_list_next(form->points);
+  if(dt_masks_semantic(form)) clicks = g_list_next(clicks);
+  d->prompts = g_list_concat(_copy_prompts(clicks), d->prompts);
   if(!d->mask && d->prompts)
   {
     // the context outlives sessions, so no earlier mask may leak in

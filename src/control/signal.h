@@ -150,6 +150,12 @@ typedef enum dt_signal_t
     */
   DT_SIGNAL_EDIT_BATCH_CHANGED,
 
+  /** \brief This signal is raised when an adaptive mask is asked for, ready,
+      failed or canceled (see common/mask_refresh.h)
+  no param, no returned value
+    */
+  DT_SIGNAL_MASK_REFRESH_CHANGED,
+
   /** \brief This signal is raised when develop preview pipe process is finished
   no param, no returned value
     */

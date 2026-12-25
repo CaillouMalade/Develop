@@ -3,6 +3,8 @@
 
 test-multiply          y = x * 2, static  [1, 3, 4, 4]
 test-multiply-dynamic  y = x * 2, symbolic spatial dims [1, 3, H, W]
+semantic/test-semantic  orange is a subject, light blue is sky
+                       [1, 3, 64, 64] -> [1, 2, 64, 64]
 
 The dynamic variant exists so the backend's ORT-allocated copy-back path
 is reachable: it only runs when an output dimension is unresolved.
@@ -11,6 +13,7 @@ Usage: python3 generate_test_model.py [output_dir]
   Default output_dir: ./models
 """
 
+import hashlib
 import json
 import os
 import sys
@@ -55,6 +58,48 @@ def _build(out_dir, model_id, name, shape):
     print(f"Generated {model_id} in {out_dir}")
 
 
+def _build_semantic(out_dir):
+    os.makedirs(out_dir, exist_ok=True)
+    X = helper.make_tensor_value_info("x", TensorProto.FLOAT, [1, 3, 64, 64])
+    Y = helper.make_tensor_value_info("y", TensorProto.FLOAT, [1, 2, 64, 64])
+    # red over blue for one, blue over red for the other
+    weights = np.array([[30, 0, -30], [-30, 0, 30]], dtype=np.float32)
+    inits = [
+        numpy_helper.from_array(weights.reshape(2, 3, 1, 1), name="weights"),
+        numpy_helper.from_array(np.array([-14, -14], dtype=np.float32), name="bias"),
+    ]
+    nodes = [helper.make_node("Conv", ["x", "weights", "bias"], ["y"])]
+    graph = helper.make_graph(nodes, "test_semantic", [X], [Y], inits)
+    model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)])
+    model.ir_version = 8
+    onnx.checker.check_model(model)
+    path = os.path.join(out_dir, "model.onnx")
+    onnx.save(model, path)
+    with open(path, "rb") as f:
+        digest = hashlib.sha256(f.read()).hexdigest()
+    config = {
+        "id": "test-semantic",
+        "name": "Test Semantic",
+        "description": "Test model: orange is a subject, light blue is sky",
+        "task": "semantic",
+        "backend": "onnx",
+        "version": "1.0",
+        "num_inputs": 1,
+        "attributes": {
+            "targets": "subject,sky",
+            "input_size": 64,
+            "normalization": "none",
+            "activation": "sigmoid",
+            "output_index": 0,
+            "sha256": digest,
+        },
+    }
+    with open(os.path.join(out_dir, "config.json"), "w") as f:
+        json.dump(config, f, indent=2)
+        f.write("\n")
+    print(f"Generated test-semantic in {out_dir}")
+
+
 def main():
     base = sys.argv[1] if len(sys.argv) > 1 else "models"
 
@@ -66,6 +111,9 @@ def main():
     _build(os.path.join(base, "test-multiply-dynamic"),
            "test-multiply-dynamic", "Test Multiply Dynamic",
            [1, 3, "H", "W"])
+
+    # apart from the others, whose number a test counts
+    _build_semantic(os.path.join(base, "..", "semantic", "test-semantic"))
 
 
 if __name__ == "__main__":

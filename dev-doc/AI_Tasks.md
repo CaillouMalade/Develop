@@ -185,6 +185,94 @@ repository. Requirements for the decoder export:
 
 ---
 
+## Adaptive Mask
+
+Finds the subject or the sky of a photo without clicks, and anew in every
+photo the mask is copied to.
+
+**Task key**: `"semantic"`
+**API**: `src/common/ai/semantic.h`
+**Consumer**: `src/common/mask_refresh.c`, the queue between the edit and the model
+
+### How It Works
+
+1. a mask is added as a recipe without pixels (see
+   [masks_data_model.md](masks_data_model.md#adaptive-masks)). It is pending
+   and applies nowhere
+2. the photo is rendered as the camera left it, without crop, rotation or any
+   edit, so no slider changes the result or asks for it again
+3. the model runs on a square, planar RGB input. One model runs at a time
+   (`dt_ai_inference_lock()`), the open photo first. When the graphics card
+   fails, it is tried once more on the processor
+4. the edges are fitted to the photo, and the pixels are stored in the
+   `.dtdata` sidecar or the library's private file
+5. the form is filled in, in every undo step that has it. This is not an edit
+6. a copy to another photo, a style or a replaced original makes it pending or
+   out of date again. An export computes what is pending first. A photo whose
+   mask cannot be had is not exported, and its earlier file is left alone
+
+### config.json
+
+```json
+{
+  "id": "semantic-example",
+  "name": "mask example",
+  "task": "semantic",
+  "backend": "onnx",
+  "version": "1.0",
+  "attributes": {
+    "targets": "subject",
+    "input_size": 1024,
+    "normalization": "imagenet",
+    "output_index": 0,
+    "activation": "sigmoid",
+    "sha256": "..."
+  }
+}
+```
+
+`targets` names the channels of the output, `"subject"`, `"sky"` or both.
+`normalization` is `"imagenet"`, `"half"` or `"none"`, `activation` is
+`"sigmoid"` for logits and `"none"` for values from 0 to 1. `sha256` is that
+of `model.onnx`: it is checked before the model runs, and is a part of what a
+mask is computed from.
+
+### Models
+
+darktable selects and offers none. `tools/ai/package_semantic_model.py` turns a
+file you downloaded yourself into a `.dtmodel` for **preferences > AI > import
+from file**. The three it knows were evaluated on 2026-12-25 with ONNX Runtime
+1.24.4 (DirectML):
+
+| Model | Set | Photos | Mean IoU [95%] | Median | 10th percentile | IoU >= .8 | IoU < .5 |
+|---|---|---|---|---|---|---|---|
+| BiRefNet_lite | subjects | 250 | 0.882 [.865, .897] | 0.918 | 0.778 | 88% | 2% |
+| IS-Net | subjects | 250 | 0.819 [.794, .844] | 0.894 | 0.534 | 78% | 10% |
+| skyseg | sky | 220 | 0.887 | 0.950 | 0.725 | 85% | 5% |
+
+**Selection.** COCO 2017 photos whose image license is CC BY 2.0. A subject
+photo has one dominant person, animal or vehicle that covers 8 to 70% of the
+frame, with all other such things together below 10% of its area. All 87
+validation photos that qualify were used, and 163 of the 1,941 training photos
+that do (random, seed 20261225). The sky photos are from the validation set.
+
+**Metric.** Intersection over union with the panoptic annotation at a threshold
+of 0.5, on the model's own mask before its edges are fitted. Unlabeled pixels are
+ignored. The interval is a bootstrap over photos.
+
+**Photos without a subject**, 165, are counted apart. BiRefNet_lite marked more than
+5% of the frame in 147 of them and IS-Net in 143. Both almost always find
+something, so "no subject found" is rare on scenery.
+
+**Limits.** COCO categories only, small web photos, coarse annotation polygons,
+a selection that favors clear subjects, and possible overlap with the photos the
+models were trained on. No threshold for a default model has been agreed, so none
+is qualified. The terms of the training photos are unknown for all three, and the
+license of IS-Net differs between copies. None may be shipped or preselected on
+the strength of this table.
+
+---
+
 ## Raw Denoise
 
 Sensor-level denoise on the raw CFA mosaic, before darktable's pipeline.

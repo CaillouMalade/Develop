@@ -17,6 +17,7 @@
 */
 
 #include "common/history_snapshot.h"
+#include "common/mask_refresh.h"
 #include "common/darktable.h"
 #include "common/debug.h"
 #include "common/history.h"
@@ -322,6 +323,7 @@ void dt_history_snapshot_undo_pop(gpointer user_data,
     }
 
     *imgs = g_list_append(*imgs, GINT_TO_POINTER(hist->imgid));
+    dt_mask_refresh_image(hist->imgid);
   }
 }
 

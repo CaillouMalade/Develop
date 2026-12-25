@@ -22,6 +22,7 @@
 #include "common/debug.h"
 #include "common/exif.h"
 #include "common/image_cache.h"
+#include "common/mask_refresh.h"
 #include "common/mipmap_cache.h"
 #include "common/styles.h"
 #include "control/conf.h"
@@ -1231,6 +1232,20 @@ gboolean dt_imageio_export_with_flags(const dt_imgid_t imgid,
     dt_dev_pop_history_items_ext(&dev, final_history_end);
 
   dt_ioppr_resync_modules_order(&dev);
+
+  if(!thumbnail_export)
+  {
+    // before anything is written: a mask that applies nowhere would give a
+    // different picture without a word
+    char *reason = NULL;
+    if(!dt_mask_refresh_resolve(&dev, &reason))
+    {
+      dt_print(DT_DEBUG_ALWAYS, "[imageio] '%s' is not exported: %s", img->filename, reason);
+      dt_control_log(_("'%s' is not exported: %s"), img->filename, reason);
+      g_free(reason);
+      goto error;
+    }
+  }
 
   dt_dev_pixelpipe_set_icc(&pipe, icc_type, icc_filename, icc_intent);
   dt_dev_pixelpipe_set_input(&pipe, &dev, (float *)buf.buf,

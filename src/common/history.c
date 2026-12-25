@@ -25,6 +25,7 @@
 #include "common/exif.h"
 #include "common/history_snapshot.h"
 #include "common/image_cache.h"
+#include "common/mask_refresh.h"
 #include "common/mipmap_cache.h"
 #include "common/overlay.h"
 #include "common/tags.h"
@@ -1273,6 +1274,9 @@ static gboolean _copy_and_paste(const dt_imgid_t imgid,
     g_list_free_full(iop_list, g_free);
   }
 
+  // a mask that finds its subject has to do so in this photo
+  dt_mask_refresh_localize(dest_imgid);
+
   dt_history_snapshot_undo_create(hist->imgid, &hist->after, &hist->after_history_end);
   dt_undo_start_group(darktable.undo, DT_UNDO_LT_HISTORY);
   dt_undo_record(darktable.undo, NULL, DT_UNDO_LT_HISTORY, (dt_undo_data_t)hist,
@@ -1315,6 +1319,7 @@ static gboolean _copy_and_paste(const dt_imgid_t imgid,
   DT_CONTROL_SIGNAL_RAISE(DT_SIGNAL_DEVELOP_MIPMAP_UPDATED, dest_imgid);
 
   dt_unlock_image_pair(imgid, dest_imgid);
+  dt_mask_refresh_image(dest_imgid);
 
   return !ret_val;
 }

@@ -562,6 +562,41 @@ dt_masks_point_group_t *dt_masks_group_insert_point(dt_develop_t *dev,
   return grpt;
 }
 
+dt_masks_form_t *dt_masks_semantic_add(dt_develop_t *dev,
+                                       dt_iop_module_t *module,
+                                       const dt_masks_semantic_target_t target,
+                                       const gboolean inverted)
+{
+  dt_masks_form_t *form = dt_masks_create(DT_MASKS_OBJECT);
+  GList *points = form ? dt_masks_semantic_points(target) : NULL;
+  if(!points)
+  {
+    if(form) dt_masks_free_form(form);
+    return NULL;
+  }
+  form->points = points;
+  _check_id(form);
+  const char *name = target == DT_MASKS_SEMANTIC_SKY ? _("sky")
+                     : target == DT_MASKS_SEMANTIC_PERSON ? _("person")
+                     : inverted ? _("background") : _("subject");
+  int nb = 0;
+  gboolean taken;
+  do
+  {
+    snprintf(form->name, sizeof(form->name), "%s #%d", name, ++nb);
+    taken = FALSE;
+    for(const GList *l = dev->forms; l && !taken; l = g_list_next(l))
+      taken = !strcmp(((dt_masks_form_t *)l->data)->name, form->name);
+  } while(taken);
+  dev->forms = g_list_append(dev->forms, form);
+
+  dt_masks_point_group_t *member = dt_masks_group_insert_point(dev, module, form);
+  // no canvas gesture sets its opacity
+  member->opacity = 1.0f;
+  if(inverted) member->state |= DT_MASKS_STATE_INVERSE;
+  return form;
+}
+
 void dt_masks_group_insert_member(dt_develop_t *dev,
                                   dt_iop_module_t *module,
                                   dt_masks_form_t *form,
@@ -2470,6 +2505,8 @@ dt_masks_form_t *dt_masks_form_from_stored(dt_develop_t *dev,
       dt_dtdata_ref_t *ref = form->points->data;
       ref->entry[sizeof(ref->entry) - 1] = '\0';
       ref->producer[sizeof(ref->producer) - 1] = '\0';
+      dt_masks_semantic_t *recipe = dt_masks_semantic(form);
+      if(recipe) recipe->model[sizeof(recipe->model) - 1] = '\0';
     }
   }
 

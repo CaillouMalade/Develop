@@ -246,10 +246,45 @@ typedef struct dt_masks_point_ellipse_t
   dt_masks_ellipse_flags_t flags;
 } dt_masks_point_ellipse_t;
 
+/** what an adaptive mask looks for */
+typedef enum dt_masks_semantic_target_t
+{
+  DT_MASKS_SEMANTIC_SUBJECT = 1, // a background is this one, inverted
+  DT_MASKS_SEMANTIC_SKY = 2,
+  DT_MASKS_SEMANTIC_PERSON = 3,  // reserved
+} dt_masks_semantic_target_t;
+
+typedef enum dt_masks_semantic_flags_t
+{
+  DT_MASKS_SEMANTIC_EDITED = 1,  // clicks changed the pixels afterwards
+  DT_MASKS_SEMANTIC_FROZEN = 2,  // copied as pixels, never recomputed
+  DT_MASKS_SEMANTIC_NOTHING = 4, // the model found nothing in this photo
+} dt_masks_semantic_flags_t;
+
+/** the recipe of an adaptive mask, an object found by its meaning rather
+    than by clicks. It is the second point of an object form, so a build that
+    does not know it keeps it as a prompt. No padding: it is stored as is */
+typedef struct dt_masks_semantic_t
+{
+  float pos[2];      // -1, as is label: no click
+  float label;
+  uint32_t magic;
+  uint16_t version;
+  uint16_t target;   // dt_masks_semantic_target_t
+  uint32_t parts;    // reserved, 0
+  int32_t instance;  // reserved, -1
+  float threshold;
+  uint32_t flags;    // dt_masks_semantic_flags_t
+  char model[64];
+  uint8_t key[20];   // what the pixels were computed from
+  uint8_t reserved[28];
+} dt_masks_semantic_t;
+
 /** structure used to store 1 point for an object (AI segmentation) form.
     the first point is the mask's .dtdata reference and must stay first:
     the sidecar sweep reads it at the start of the points blob. the rest
-    are its prompts, in click order, kept so the mask can be regenerated */
+    are its prompts, in click order, kept so the mask can be regenerated.
+    an adaptive mask has its recipe before them */
 typedef struct dt_masks_point_object_t
 {
   union
@@ -260,6 +295,7 @@ typedef struct dt_masks_point_object_t
       float pos[2]; // input-image normalized
       float label;  // 1 foreground, 0 background
     } prompt;
+    dt_masks_semantic_t semantic;
   };
 } dt_masks_point_object_t;
 
@@ -831,6 +867,24 @@ GSList *dt_masks_pixel_setup_mouse_actions(const dt_masks_pixel_type_t *type);
 void dt_masks_pixel_set_hint_message(const int opacity,
                                      char *const __restrict__ msgbuf,
                                      const size_t msgbuf_len);
+/** the recipe of an adaptive mask (masks/semantic.c), NULL for any other form */
+dt_masks_semantic_t *dt_masks_semantic(const dt_masks_form_t *form);
+/** its pixels were not computed yet, so the mask applies nowhere */
+gboolean dt_masks_semantic_pending(const dt_masks_form_t *form);
+/** the model found nothing: the mask applies nowhere, inverted or not */
+gboolean dt_masks_semantic_nothing(const dt_masks_form_t *form);
+/** the points of a new adaptive mask, NULL when out of memory */
+GList *dt_masks_semantic_points(const dt_masks_semantic_target_t target);
+/** does a stored form's points blob hold a recipe? Copies it if so */
+gboolean dt_masks_semantic_stored(const void *points, const size_t bytes,
+                                  dt_masks_semantic_t *recipe);
+/** forget pixels, clicks and result, to be computed for another photo */
+void dt_masks_semantic_reset(dt_masks_form_t *form);
+/** add a pending mask of target to the mask of module. The caller records it
+    in the history, where nothing is yet */
+dt_masks_form_t *dt_masks_semantic_add(dt_develop_t *dev, struct dt_iop_module_t *module,
+                                       const dt_masks_semantic_target_t target, const gboolean inverted);
+
 #ifdef HAVE_AI
 // a hash of every enabled distorting module of dev->iop (IOP_TAG_DISTORT),
 // in pipe order, by its iop_order and params: equal hashes mean a mask made
@@ -912,6 +966,21 @@ gboolean dt_masks_pixel_store(const float *mask,
                               const dt_dtdata_ref_t *old,
                               const char *producer,
                               dt_dtdata_ref_t *ref);
+// as dt_masks_pixel_render_init, but of the photo as the camera left it: no
+// history, a fixed exposure and tone curve, sRGB. the same photo gives the
+// same render whatever its edit
+dt_masks_pixel_render_t *dt_masks_pixel_render_init_reference(const dt_imgid_t imgid,
+                                                              int *width,
+                                                              int *height);
+// as dt_masks_pixel_store, for the photo and through the pipe of render r. the
+// size to store at follows from grid
+gboolean dt_masks_pixel_store_for(dt_masks_pixel_render_t *r,
+                                  const float *mask,
+                                  const int mask_w,
+                                  const int mask_h,
+                                  const dt_masks_pixel_grid_t *grid,
+                                  const char *producer,
+                                  dt_dtdata_ref_t *ref);
 /** apply a change of an AI object tool setting from the panel's pending-row
     controls, as the properties of a shape would. Does nothing outside the
     tool */
