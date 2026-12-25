@@ -2,12 +2,19 @@
 
 #include "common/darktable.h"
 #include "bauhaus/bauhaus.h"
+#include "common/assets.h"
 #include "common/collection.h"
 #include "common/colorlabels.h"
+#include "common/database.h"
+#include "common/debug.h"
 #include "common/delivery.h"
+#include "common/edit_batch.h"
 #include "common/exif.h"
+#include "common/history.h"
 #include "common/image.h"
+#include "common/mipmap_cache.h"
 #include "common/ratings.h"
+#include "common/selection.h"
 #include "control/conf.h"
 #include "control/control.h"
 #include "control/jobs/control_jobs.h"
@@ -3681,12 +3688,441 @@ static gboolean _motion(gpointer data)
   return G_SOURCE_CONTINUE;
 }
 
+// what the database holds for one image, except the rows of one tool
+static gchar *_stored(const dt_imgid_t id, const char *except)
+{
+  GString *out = g_string_new(NULL);
+  sqlite3_stmt *stmt;
+  DT_DEBUG_SQLITE3_PREPARE_V2(dt_database_get(darktable.db),
+                              "SELECT num, operation, enabled, module, multi_priority, multi_name,"
+                              " hex(op_params), hex(blendop_params) FROM main.history"
+                              " WHERE imgid = ?1 AND operation != ?2 ORDER BY num", -1, &stmt, NULL);
+  DT_DEBUG_SQLITE3_BIND_INT(stmt, 1, id);
+  DT_DEBUG_SQLITE3_BIND_TEXT(stmt, 2, except, -1, SQLITE_TRANSIENT);
+  while(sqlite3_step(stmt) == SQLITE_ROW)
+    for(int i = 0; i < 8; i++)
+      g_string_append_printf(out, "%s%c", (const char *)sqlite3_column_text(stmt, i), i < 7 ? ' ' : '\n');
+  sqlite3_finalize(stmt);
+  g_string_append_printf(out, "status %d\n", dt_history_hash_get_status(id));
+  return g_string_free(out, FALSE);
+}
+
+// the latest parameters of a tool, or its defaults. Returns the row count
+static int _params(const dt_imgid_t id, const char *op, GBytes **params)
+{
+  const dt_iop_module_t *module = dt_studio_base_module(op);
+  *params = g_bytes_new(module->default_params, module->params_size);
+  sqlite3_stmt *stmt;
+  DT_DEBUG_SQLITE3_PREPARE_V2(dt_database_get(darktable.db),
+                              "SELECT op_params FROM main.history WHERE imgid = ?1 AND operation = ?2"
+                              " ORDER BY num", -1, &stmt, NULL);
+  DT_DEBUG_SQLITE3_BIND_INT(stmt, 1, id);
+  DT_DEBUG_SQLITE3_BIND_TEXT(stmt, 2, op, -1, SQLITE_TRANSIENT);
+  int rows = 0;
+  for(; sqlite3_step(stmt) == SQLITE_ROW; rows++)
+  {
+    g_bytes_unref(*params);
+    *params = g_bytes_new(sqlite3_column_blob(stmt, 0), sqlite3_column_bytes(stmt, 0));
+  }
+  sqlite3_finalize(stmt);
+  return rows;
+}
+
+static float _value(const dt_imgid_t id, const char *op, const char *field)
+{
+  GBytes *params;
+  _params(id, op, &params);
+  const dt_introspection_field_t *f = dt_studio_base_module(op)->so->get_f(field);
+  float value = NAN;
+  if(f) memcpy(&value, (const char *)g_bytes_get_data(params, NULL) + f->header.offset, sizeof(float));
+  g_bytes_unref(params);
+  return value;
+}
+
+// only this field of this tool may differ from before
+static gboolean _only(const dt_imgid_t id, const char *op, const char *field, GBytes *before)
+{
+  GBytes *params;
+  _params(id, op, &params);
+  const dt_introspection_field_t *f = dt_studio_base_module(op)->so->get_f(field);
+  gsize size;
+  char *now = g_bytes_unref_to_data(params, &size);
+  const char *old = g_bytes_get_data(before, NULL);
+  const gboolean same = size == g_bytes_get_size(before) && f;
+  if(same) memcpy(now + f->header.offset, old + f->header.offset, f->header.size);
+  const gboolean equal = same && !memcmp(now, old, size);
+  g_free(now);
+  return equal;
+}
+
+static gboolean _pill(dt_studio_t *s, const char *text)
+{
+  const char *shown = gtk_label_get_text(GTK_LABEL(gtk_bin_get_child(GTK_BIN(s->link_pill))));
+  if(gtk_widget_get_mapped(s->link_pill) && !g_strcmp0(shown, text)) return TRUE;
+  g_printerr("linked editing shows '%s', expected '%s'\n", shown, text);
+  return FALSE;
+}
+
+static gboolean _pill_choice(dt_studio_t *s, const char *name)
+{
+  gtk_button_clicked(GTK_BUTTON(s->link_pill));
+  for(GList *it = gtk_window_list_toplevels(), *next; it; it = next)
+  {
+    next = it->next;
+    GtkWidget *button = _find(it->data, name);
+    if(!button) continue;
+    gtk_button_clicked(GTK_BUTTON(button));
+    return TRUE;
+  }
+  GtkWidget *focus = gtk_window_get_focus(GTK_WINDOW(s->window));
+  GtkWidget *popup = focus ? gtk_widget_get_ancestor(focus, GTK_TYPE_POPOVER) : NULL;
+  GtkWidget *button = popup ? _find(popup, name) : NULL;
+  if(!button) return FALSE;
+  gtk_button_clicked(GTK_BUTTON(button));
+  return TRUE;
+}
+
+static dt_edit_progress_t _progress(void)
+{
+  dt_edit_progress_t progress;
+  dt_edit_batch_progress(&progress);
+  return progress;
+}
+
+static int _journals(void)
+{
+  char path[PATH_MAX] = { 0 };
+  if(!dt_assets_dir("batches", path, sizeof(path))) return -1;
+  GDir *dir = g_dir_open(path, 0, NULL);
+  int n = 0;
+  while(dir && g_dir_read_name(dir)) n++;
+  if(dir) g_dir_close(dir);
+  return n;
+}
+
+static gboolean _sql(const char *query)
+{
+  return sqlite3_exec(dt_database_get(darktable.db), query, NULL, NULL, NULL) == SQLITE_OK;
+}
+
+// select the first n images without opening another one
+static void _select_first(const dt_imgid_t *ids, const int n)
+{
+  GList *list = NULL;
+  for(int i = n - 1; i >= 0; i--) list = g_list_prepend(list, GINT_TO_POINTER(ids[i]));
+  dt_selection_clear(darktable.selection);
+  dt_selection_select_list(darktable.selection, list);
+  g_list_free(list);
+}
+
+static gboolean _linked(gpointer reopen)
+{
+  static dt_imgid_t ids[5];
+  static gchar *before[5], *after[5];
+  static GBytes *params[5];
+  static int rows[5];
+  static gint64 start;
+  const char *exposure = "studio-exposure-exposure", *amount = "studio-developdetail-amount";
+  dt_studio_t *s = dt_studio_instance();
+  CHECK(s && dt_studio_active());
+  _activate(s->window);
+  if(step && !_settled(s))
+  {
+    CHECK(g_get_monotonic_time() < deadline);
+    return G_SOURCE_CONTINUE;
+  }
+#define OTHERS for(int i = 1; i < 5; i++)
+  switch(step++)
+  {
+    case 0:
+    {
+      WAIT(s->ready && s->count == 5 && gtk_widget_get_mapped(s->side));
+      GList *order = dt_studio_browser_order(s);
+      int n = 0;
+      for(GList *it = order; it && n < 5; it = it->next) ids[n++] = GPOINTER_TO_INT(it->data);
+      g_list_free(order);
+      dt_studio_select(ids[0], 0);
+      if(s->selected > 1) dt_selection_select_single(darktable.selection, ids[0]);
+      break;
+    }
+    case 1:
+      WAIT(_ready(s, ids[0]) && s->selected == 1);
+      dt_studio_tab(DS_TAB_ADJUST);
+      CHECK(_open_section(s, "studio-section-exposure"));
+      if(reopen)
+      {
+        // the previous phase was killed with one edit still to apply
+        CHECK(!s->linked && _pill(s, "4 images left to edit") && _journals() == 1);
+        OTHERS CHECK(fabs(_value(ids[i], "exposure", "exposure") - 2.f) > .01f);
+        OTHERS { GBytes *p; rows[i] = _params(ids[i], "exposure", &p); g_bytes_unref(p); }
+        CHECK(_pill_choice(s, "studio-link-finish"));
+        step = 30;
+        break;
+      }
+      CHECK(!gtk_widget_get_mapped(s->link_pill) && !_marked(s->link));
+      _select_first(ids, 5);
+      break;
+    case 2:
+      WAIT(_ready(s, ids[0]) && s->selected == 5);
+      OTHERS before[i] = _stored(ids[i], "");
+      CHECK(_edit(s, exposure, "1.00"));
+      start = g_get_monotonic_time();
+      break;
+    case 3:
+      // off means off: nothing may follow, even after the settling time
+      WAIT(g_get_monotonic_time() - start > 700000);
+      OTHERS
+      {
+        after[i] = _stored(ids[i], "");
+        CHECK(!strcmp(before[i], after[i]));
+        g_free(before[i]);
+        g_free(after[i]);
+      }
+      CHECK(!_progress().total && !_journals());
+      gtk_button_clicked(GTK_BUTTON(s->link));
+      break;
+    case 4:
+      WAIT(_marked(s->link) && gtk_widget_get_mapped(s->link_pill));
+      CHECK(_pill(s, "Editing 5 images") && _capture(s->window, "linked.png"));
+      // one that was never opened, so its first edit has to decode it
+      dt_history_delete_on_image_ext(ids[3], FALSE, TRUE);
+      break;
+    case 5:
+      WAIT(_ready(s, ids[0]) && !_progress().running);
+      OTHERS
+      {
+        before[i] = _stored(ids[i], "exposure");
+        rows[i] = _params(ids[i], "exposure", &params[i]);
+      }
+      CHECK(_edit(s, exposure, "1.25"));
+      start = g_get_monotonic_time();
+      break;
+    case 6:
+      WAIT(_progress().done == 4 && !_progress().running);
+      g_print("linked edit reached 4 images in %d ms\n", (int)((g_get_monotonic_time() - start) / 1000));
+      CHECK(!_progress().issues && !_journals());
+      OTHERS
+      {
+        CHECK(fabs(_value(ids[i], "exposure", "exposure") - 1.25f) < .001f);
+        CHECK(_only(ids[i], "exposure", "exposure", params[i]));
+        after[i] = _stored(ids[i], "exposure");
+        // the image that was initialized on the way has new rows of its own
+        const char *end = strstr(before[i], "status");
+        CHECK(i == 3 || !strncmp(before[i], after[i], end - before[i]));
+        g_free(before[i]);
+        before[i] = after[i];
+      }
+      CHECK(_pill(s, "Editing 5 images"));
+      _key(GDK_KEY_z, GDK_CONTROL_MASK);
+      break;
+    case 7:
+      // one undo takes back every image, the source included
+      WAIT(fabs(_exposure() - 1.f) < .001);
+      OTHERS
+      {
+        GBytes *now;
+        CHECK(_params(ids[i], "exposure", &now) == (i == 3 ? 0 : rows[i]) || i == 3);
+        CHECK(g_bytes_equal(now, params[i]));
+        g_bytes_unref(now);
+      }
+      CHECK(dt_history_hash_get_status(ids[3]) & (DT_HISTORY_HASH_BASIC | DT_HISTORY_HASH_AUTO));
+      _key(GDK_KEY_y, GDK_CONTROL_MASK);
+      break;
+    case 8:
+      WAIT(fabs(_exposure() - 1.25f) < .001);
+      OTHERS
+      {
+        after[i] = _stored(ids[i], "exposure");
+        CHECK(!strcmp(before[i], after[i]) && fabs(_value(ids[i], "exposure", "exposure") - 1.25f) < .001f);
+        g_free(before[i]);
+        g_free(after[i]);
+        g_bytes_unref(params[i]);
+      }
+      g_print("linked edit changed one field, and one undo and redo covered every image\n");
+      // sharpening and noise reduction are one module. Give two images a
+      // different noise setting before sharpening all of them
+      _select_first(ids, 2);
+      dt_studio_tab(DS_TAB_REFINE);
+      break;
+    case 9:
+      WAIT(_ready(s, ids[0]) && s->selected == 2 && s->tab == DS_TAB_REFINE);
+      CHECK(_open_section(s, "studio-section-sharp") && _open_section(s, "studio-section-denoise"));
+      break;
+    case 10:
+      CHECK(_edit(s, "studio-developdetail-luminance", "30"));
+      break;
+    case 11:
+      WAIT(!dt_studio_link_waiting() && !_progress().running);
+      CHECK(_value(ids[1], "developdetail", "luminance") == _value(ids[0], "developdetail", "luminance")
+            || _progress().done == 1);
+      _select_first(ids, 5);
+      break;
+    case 12:
+      WAIT(_ready(s, ids[0]) && s->selected == 5);
+      OTHERS _params(ids[i], "developdetail", &params[i]);
+      CHECK(!g_bytes_equal(params[1], params[2]));
+      CHECK(_edit(s, amount, "145"));
+      break;
+    case 13:
+      WAIT(!dt_studio_link_waiting() && !_progress().running && _progress().done == 4);
+      OTHERS
+      {
+        CHECK(fabs(_value(ids[i], "developdetail", "amount")
+                   - ((float *)dt_studio_base_module("developdetail")->params)
+                     [dt_studio_base_module("developdetail")->so->get_f("amount")->header.offset / 4]) < 1e-6f);
+        CHECK(_only(ids[i], "developdetail", "amount", params[i]));
+        g_bytes_unref(params[i]);
+      }
+      g_print("linked sharpening left the noise reduction of each image alone\n");
+      dt_studio_tab(DS_TAB_ADJUST);
+      break;
+    case 14:
+      WAIT(s->tab == DS_TAB_ADJUST && gtk_widget_get_mapped(_find(s->sidebar, exposure)));
+      CHECK(_edit(s, exposure, "0.50"));
+      dt_studio_link_commit();
+      CHECK(_progress().running && _journals() == 1);
+      // an edit from elsewhere gets in first
+      dt_history_delete_on_image_ext(ids[1], FALSE, FALSE);
+      break;
+    case 15:
+      WAIT(!_progress().running);
+      CHECK(_progress().issues == 1 && _progress().retry == 1);
+      // its new thumbnail may have added the tools that are on by default
+      CHECK(!_params(ids[1], "exposure", &params[1]));
+      g_bytes_unref(params[1]);
+      for(int i = 2; i < 5; i++) CHECK(fabs(_value(ids[i], "exposure", "exposure") - .5f) < .001f);
+      CHECK(_pill(s, "1 image skipped") && _pill_choice(s, "studio-link-retry"));
+      break;
+    case 16:
+      WAIT(!_progress().running && !_progress().issues);
+      CHECK(fabs(_value(ids[1], "exposure", "exposure") - .5f) < .001f);
+      g_print("linked edit kept a newer edit until asked again\n");
+      // the write of one image fails half way
+      gchar *query = g_strdup_printf("CREATE TEMP TRIGGER fail_edit BEFORE INSERT ON main.history"
+                                     " WHEN NEW.imgid = %d AND NEW.num > 0"
+                                     " BEGIN SELECT RAISE(ABORT, 'test'); END", ids[2]);
+      CHECK(_sql(query));
+      g_free(query);
+      before[2] = _stored(ids[2], "");
+      CHECK(_edit(s, exposure, "0.70"));
+      break;
+    case 17:
+      WAIT(!dt_studio_link_waiting() && !_progress().running && _progress().done == 4);
+      after[2] = _stored(ids[2], "");
+      CHECK(!strcmp(before[2], after[2]) && _progress().issues == 1);
+      OTHERS CHECK(i == 2 || fabs(_value(ids[i], "exposure", "exposure") - .7f) < .001f);
+      CHECK(_sql("DROP TRIGGER temp.fail_edit") && _pill_choice(s, "studio-link-retry"));
+      g_free(before[2]);
+      g_free(after[2]);
+      break;
+    case 18:
+      WAIT(!_progress().running && !_progress().issues);
+      CHECK(fabs(_value(ids[2], "exposure", "exposure") - .7f) < .001f);
+      g_print("linked edit left an image unchanged when it could not be saved\n");
+      before[4] = _stored(ids[4], "");
+      CHECK(_edit(s, "studio-temperature-tint", "3"));
+      break;
+    case 19:
+      // white balance multipliers belong to one camera
+      WAIT(!dt_studio_link_waiting() && !_progress().running && _progress().done == 4);
+      after[4] = _stored(ids[4], "");
+      CHECK(!strcmp(before[4], after[4]) && _progress().issues == 1 && !_progress().retry);
+      CHECK(_pill(s, "1 image skipped") && _capture(s->window, "linked-skipped.png"));
+      CHECK(_pill_choice(s, "studio-link-dismiss") && !_progress().total);
+      g_free(before[4]);
+      g_free(after[4]);
+      // the original of an image that needs it is away
+      CHECK(!g_rename("Session/frame-03.png", "offline.png"));
+      dt_mipmap_cache_evict_at_size(ids[2], DT_MIPMAP_FULL);
+      dt_history_delete_on_image_ext(ids[2], FALSE, TRUE);
+      CHECK(_edit(s, exposure, "0.80"));
+      break;
+    case 20:
+      WAIT(!dt_studio_link_waiting() && !_progress().running && _progress().done == 4);
+      CHECK(!g_rename("offline.png", "Session/frame-03.png"));
+      CHECK(_progress().issues == 1 && _progress().retry == 1);
+      CHECK(!_params(ids[2], "exposure", &params[2]));
+      g_bytes_unref(params[2]);
+      CHECK(_pill_choice(s, "studio-link-retry"));
+      break;
+    case 21:
+      WAIT(!_progress().running && !_progress().issues);
+      OTHERS CHECK(fabs(_value(ids[i], "exposure", "exposure") - .8f) < .001f);
+      // geometry never links
+      OTHERS before[i] = _stored(ids[i], "");
+      dt_iop_module_t *crop = dt_studio_base_module("crop");
+      dt_dev_add_history_item(darktable.develop, crop, TRUE);
+      CHECK(!dt_studio_link_waiting());
+      OTHERS g_free(before[i]);
+      // a burst of keys is one step for all images
+      GtkWidget *entry = _child(_find(s->sidebar, exposure), 2);
+      gtk_widget_grab_focus(entry);
+      for(int i = 0; i < 5; i++) _key(GDK_KEY_Up, 0);
+      _key(GDK_KEY_Return, 0);
+      break;
+    case 22:
+      WAIT(!dt_studio_link_waiting() && !_progress().running && _progress().done == 4);
+      CHECK(fabs(_exposure() - 1.3) < .001);
+      OTHERS CHECK(fabs(_value(ids[i], "exposure", "exposure") - 1.3f) < .001f);
+      _key(GDK_KEY_z, GDK_CONTROL_MASK);
+      break;
+    case 23:
+      WAIT(fabs(_exposure() - .8) < .001);
+      OTHERS CHECK(fabs(_value(ids[i], "exposure", "exposure") - .8f) < .001f);
+      // undo before the queue got anywhere drops what is waiting
+      CHECK(_edit(s, exposure, "0.90"));
+      _key(GDK_KEY_z, GDK_CONTROL_MASK);
+      break;
+    case 24:
+      WAIT(fabs(_exposure() - .8) < .001 && !_progress().running);
+      OTHERS CHECK(fabs(_value(ids[i], "exposure", "exposure") - .8f) < .001f);
+      CHECK(!_journals());
+      // open an image that is still waiting for its edit
+      CHECK(_edit(s, exposure, "1.60"));
+      dt_studio_select(ids[1], 0);
+      break;
+    case 25:
+      WAIT(_ready(s, ids[1]) && !_progress().running);
+      CHECK(!_progress().issues && fabs(_exposure() - 1.6) < .001);
+      OTHERS CHECK(fabs(_value(ids[i], "exposure", "exposure") - 1.6f) < .001f);
+      g_print("linked edits followed key bursts, an early undo and a change of image\n");
+      dt_studio_select(ids[0], 0);
+      break;
+    case 26:
+      WAIT(_ready(s, ids[0]) && s->selected == 5 && _rendered(s));
+      CHECK(_edit(s, exposure, "2.00"));
+      dt_studio_link_commit();
+      CHECK(_progress().running && _progress().done == 0 && _journals() == 1);
+      g_print("linked edit interrupted\n");
+      // no cleanup of any kind, as after a crash
+      fflush(NULL);
+      _exit(EXIT_SUCCESS);
+    case 30:
+      WAIT(_progress().done == 4 && !_progress().running);
+      CHECK(!_progress().issues && !_journals() && !dt_edit_batch_interrupted());
+      OTHERS
+      {
+        GBytes *now;
+        CHECK(fabs(_value(ids[i], "exposure", "exposure") - 2.f) < .001f);
+        CHECK(_params(ids[i], "exposure", &now) <= rows[i] + 1);
+        g_bytes_unref(now);
+      }
+      CHECK(!gtk_widget_get_mapped(s->link_pill));
+      g_print("linked edit finished after an interruption\n");
+      return _end();
+    default: return _fail("unexpected linked step", __LINE__);
+  }
+#undef OTHERS
+  deadline = g_get_monotonic_time() + 20 * G_USEC_PER_SEC;
+  return G_SOURCE_CONTINUE;
+}
+
 int main(int argc, char **argv)
 {
   gchar *root = g_get_current_dir();
   if(argc != 2 || g_strcmp0(root, g_getenv("DEVELOP_TEST_ROOT"))
      || (strcmp(argv[1], "first") && strcmp(argv[1], "reopen") && strcmp(argv[1], "preview")
-         && strcmp(argv[1], "motion")
+         && strcmp(argv[1], "motion") && strcmp(argv[1], "linked") && strcmp(argv[1], "linked-reopen")
          && strcmp(argv[1], "editor") && strcmp(argv[1], "editor-reopen")
          && strcmp(argv[1], "controls") && strcmp(argv[1], "controls-2x"))
      || !g_file_test("card/frame-05.dng", G_FILE_TEST_IS_REGULAR))
@@ -3696,8 +4132,9 @@ int main(int argc, char **argv)
   const gboolean preview = !strcmp(argv[1], "preview");
   editor_test = g_str_has_prefix(argv[1], "editor");
   const gboolean motion = !strcmp(argv[1], "motion");
-  const gboolean reopen = preview || motion || !strcmp(argv[1], "reopen") || !strcmp(argv[1], "editor-reopen");
-  gchar *config = g_build_filename(root, preview ? "preview" : "studio", NULL);
+  const gboolean linked = g_str_has_prefix(argv[1], "linked");
+  const gboolean reopen = preview || motion || linked || !strcmp(argv[1], "reopen") || !strcmp(argv[1], "editor-reopen");
+  gchar *config = g_build_filename(root, preview ? "preview" : linked ? "linked" : "studio", NULL);
   gchar *db = g_build_filename(config, "disposable.db", NULL);
   gchar *cache = g_build_filename(root, "cache", NULL);
   gchar *temp = g_build_filename(root, "tmp", NULL);
@@ -3708,7 +4145,8 @@ int main(int argc, char **argv)
                    "--library", db, "--disable-opencl", "-t", "4", "--conf",
                    audit_scale == 2 ? TEST_DPI_2X : TEST_DPI, NULL };
   if(dt_init(g_strv_length(args), args, TRUE, TRUE, NULL)) return EXIT_FAILURE;
-  g_timeout_add(200, motion ? _motion : preview ? _upgrade : _exercise, GINT_TO_POINTER(reopen));
+  if(linked) g_timeout_add(200, _linked, GINT_TO_POINTER(!strcmp(argv[1], "linked-reopen")));
+  else g_timeout_add(200, motion ? _motion : preview ? _upgrade : _exercise, GINT_TO_POINTER(reopen));
   dt_gui_gtk_run(darktable.gui);
   dt_cleanup();
   if(dt_studio_surface_failures()) result = EXIT_FAILURE;

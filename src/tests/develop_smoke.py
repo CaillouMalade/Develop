@@ -448,7 +448,7 @@ def studio_test(executable, root, *, render=None, audit_scale=0):
         return {p.name: hashlib.sha256(p.read_bytes()).digest() for p in folder.iterdir()}
 
     original = fingerprints(card)
-    phases = ("editor", "editor-reopen") if render else ("first", "reopen", "motion", "preview")
+    phases = ("editor", "editor-reopen") if render else ("first", "reopen", "linked", "linked-reopen", "motion", "preview")
     if audit_scale:
         phases = ("controls-2x" if audit_scale == 2 else "controls",)
     for phase in phases:
@@ -466,6 +466,8 @@ def studio_test(executable, root, *, render=None, audit_scale=0):
                 "comma=views/darkroom/zoom;item:fit\nperiod=views/darkroom/zoom;item:100%\n"
                 "comma=lib/albums/inspect;item:fit\nperiod=lib/albums/inspect;item:2x\n"
                 "F8=views/darkroom/guide lines/toggle\n", encoding="utf-8")
+        if phase == "linked":
+            shutil.copytree(root / "studio", root / "linked")
         subprocess.run([executable, phase], cwd=root, env=env, timeout=420 if audit_scale else 180, check=True)
         if phase == "preview":
             keys = (profile / "shortcutsrc").read_text(encoding="utf-8").splitlines()
