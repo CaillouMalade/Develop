@@ -834,6 +834,10 @@ changes (where available).
 
 ## Bug Fixes
 
+- Fixed Studio opening the wrong photo when several were selected.
+  Reopening the catalog returns to the last active photo if it is
+  still visible and available. Opening a file directly takes priority.
+
 - Fixed a small shift in the view the first time you zoomed a rotated
   photo from Fit to 100%.
 
