@@ -163,11 +163,6 @@ cmake --build build
 (cd build && ctest --output-on-failure)
 ```
 
-With GCC on Windows, `test_presenter_choose`, `test_flexi_presets` and
-`test_flexi_preset_masks` do not compile yet, which stops the build. Use
-`cmake --build build -- -k 0` to build everything else; `ctest` then lists
-those three as "Not Run". Any other failure is yours to explain.
-
 Turn a feature on when you touch it: `USE_AI`, `USE_MCP` and `USE_LUA` each add
 their own tests. `.ci/ci-script.sh` is upstream's variant. It also
 test-compiles the kernels, which needs Clang and LLVM.

@@ -133,13 +133,18 @@ repeats that with OpenCL. The output says so when there is no OpenCL device.
 `--without-ai <develop-test-studio.exe>` of a build with `-DUSE_AI=OFF` then opens
 the same library.
 
-Four unit tests do not build on Windows with GCC 16, on `46d0e0c` as before it:
-`test_imageio_jpeg` (order of the Winsock headers), `test_presenter_choose`
-(`dllimport` of a wrapped GLib function), `test_flexi_presets` and
-`test_flexi_preset_masks` (names that `io.h` declares). With the warnings allowed
-and the functions renamed in a copy they pass. The regular Windows test run does
-not cover a failed libjpeg start, the choice of the presenter backend, or mask
-presets and their styles.
+Run `ctest --output-on-failure` in the test build directory. On Windows
+with GCC 16, `test_imageio_jpeg` checks failures during libjpeg startup and
+`test_presenter_choose` checks backend selection on simulated platforms.
+Configure with the [integration images](../../AGENTS.md#testing) in place
+to include `test_flexi_presets` and `test_flexi_preset_masks`, which check
+masks in presets and styles.
+
+CTest skips `test_spektra_pack` if no Spektrafilm data pack is available.
+Use `ctest -V` to see skipped cases within a passing suite. On Windows,
+`test_atomic_file` skips its symlink case if it cannot create a link.
+With MCP enabled, `test_mcp_paths` also skips three cases on Windows.
+
 These tests do not establish camera-specific rendering, hardware acceleration,
 or Mac GUI behavior. See the [continuous workspace](Studio.md) for current defaults
 and the [preview guide](Workspace.md) for the original panels.
