@@ -207,38 +207,46 @@ static gboolean _respond_to_copy(gpointer data)
 
 static void _key(const guint key)
 {
-  // where a layout has the key on a shifted level, such as the period on a
-  // French keyboard, shortcuts store the plain key and shift. Send that press
-  // to the window, whose dispatcher reads both
   GtkWidget *window = dt_ui_main_window(darktable.gui->ui);
   GdkDisplay *display = gtk_widget_get_display(window);
   GdkKeymap *keymap = gdk_keymap_get_for_display(display);
-  GdkKeymapKey *keys = NULL;
+  g_autofree GdkKeymapKey *keys = NULL;
   int count = 0;
-  if(gdk_keymap_get_entries_for_keyval(keymap, key, &keys, &count) && keys[0].level == 1)
+  gdk_keymap_get_entries_for_keyval(keymap, key, &keys, &count);
+
+  // on Windows the first entry for comma can be the keypad decimal.
+  // check the translation before comparing groups and levels
+  const GdkKeymapKey *press = NULL;
+  for(int i = 0; i < count; i++)
   {
-    const GdkKeymapKey shifted = keys[0];
-    g_free(keys);
-    for(int i = 0; i < 2; i++)
-    {
-      GdkEvent *event = gdk_event_new(i ? GDK_KEY_RELEASE : GDK_KEY_PRESS);
-      event->key.window = g_object_ref(gtk_widget_get_window(window));
-      event->key.send_event = TRUE;
-      event->key.keyval = key;
-      event->key.hardware_keycode = shifted.keycode;
-      event->key.group = shifted.group;
-      event->key.state = GDK_SHIFT_MASK;
-      event->key.time = g_get_monotonic_time() / 1000 + 25 * i;
-      gdk_event_set_device(event, gdk_seat_get_keyboard(gdk_display_get_default_seat(display)));
-      gtk_main_do_event(event);
-      gdk_event_free(event);
-    }
-    return;
+    const GdkKeymapKey *candidate = &keys[i];
+    if(candidate->level > 1) continue;
+    const GdkModifierType state = candidate->level ? GDK_SHIFT_MASK : 0;
+    guint mapped;
+    if(!gdk_keymap_translate_keyboard_state(keymap, candidate->keycode, state, candidate->group,
+                                            &mapped, NULL, NULL, NULL) || mapped != key)
+      continue;
+    if(!press || candidate->group < press->group
+       || (candidate->group == press->group && candidate->level < press->level))
+      press = candidate;
   }
-  g_free(keys);
+  if(!press) g_error("unavailable key %s", gdk_keyval_name(key));
+
   const guint now = g_get_monotonic_time() / 1000;
-  dt_shortcut_key_press(0, now, key);
-  dt_shortcut_key_release(0, now + 25, key);
+  for(int i = 0; i < 2; i++)
+  {
+    GdkEvent *event = gdk_event_new(i ? GDK_KEY_RELEASE : GDK_KEY_PRESS);
+    event->key.window = g_object_ref(gtk_widget_get_window(window));
+    event->key.send_event = TRUE;
+    event->key.keyval = key;
+    event->key.hardware_keycode = press->keycode;
+    event->key.group = press->group;
+    event->key.state = press->level ? GDK_SHIFT_MASK : 0;
+    event->key.time = now + 25 * i;
+    gdk_event_set_device(event, gdk_seat_get_keyboard(gdk_display_get_default_seat(display)));
+    gtk_main_do_event(event);
+    gdk_event_free(event);
+  }
 }
 
 static GtkTreeView *_import_files(GtkWidget *widget)
@@ -1243,6 +1251,8 @@ static gboolean _exercise(gpointer unused)
       CHECK(dt_cull_current() == second);
       _key(GDK_KEY_Left);
       CHECK(dt_cull_current() == first);
+      CHECK(gtk_widget_is_focus(dt_ui_center(darktable.gui->ui)));
+      CHECK(dt_bauhaus_combobox_get(zoom->target) == 0);
       _key(GDK_KEY_period);
       CHECK(dt_bauhaus_combobox_get(zoom->target) == 1);
       step = 70;
@@ -1264,8 +1274,11 @@ static gboolean _exercise(gpointer unused)
       CHECK(dt_action_process("lib/albums/pan previews", 0, "up", "move", 9.0f) == 0.0f);
       CHECK(dt_action_process("lib/albums/pan previews", 0, "center", "move", 1.0f) == 0.5f);
       CHECK(dt_cull_current() == first);
+      CHECK(gtk_widget_is_focus(dt_ui_center(darktable.gui->ui)));
+      CHECK(dt_bauhaus_combobox_get(zoom->target) == 2);
       _key(GDK_KEY_comma);
       CHECK(dt_bauhaus_combobox_get(zoom->target) == 0);
+      CHECK(dt_cull_current() == first);
       _key(GDK_KEY_Right);
       CHECK(dt_cull_current() == second);
       dt_action_t *pin = dt_action_locate(NULL, (gchar *[]){"lib", "albums", "pin reference", NULL}, FALSE);
