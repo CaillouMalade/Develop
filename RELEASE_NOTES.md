@@ -834,6 +834,10 @@ changes (where available).
 
 ## Bug Fixes
 
+- Fixed a case where Export pending could overwrite another photo
+  after a batch failed partway through. Retries now keep the original
+  file numbering and respect each recipe's setting for existing files.
+
 - Fixed HEIC export with Kvazaar for supported 4:2:0 images. With
   libheif 1.18 or newer, export now fails if the encoder changes the
   requested bit depth or chroma subsampling.
