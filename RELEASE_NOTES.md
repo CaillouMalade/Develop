@@ -834,6 +834,9 @@ changes (where available).
 
 ## Bug Fixes
 
+- Fixed a jump in the Studio tool panel that could undo the first
+  scroll wheel movement after opening a section.
+
 - Fixed Studio opening the wrong photo when several were selected.
   Reopening the catalog returns to the last active photo if it is
   still visible and available. Opening a file directly takes priority.
