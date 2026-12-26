@@ -5,6 +5,8 @@
 #include "common/colorlabels.h"
 #include "common/database.h"
 #include "common/delivery.h"
+#include "common/enhance.h"
+#include "control/jobs/enhance_jobs.h"
 #include "common/dtdata.h"
 #include "common/image_cache.h"
 #include "common/presets.h"
@@ -608,14 +610,15 @@ static gboolean _test_disk_recipe(void)
   return TRUE;
 }
 
-static gboolean _recipe(const char *name, const char *format, const char *folder)
+static gboolean _recipe(const char *name, const char *format, const char *folder,
+                        const char *pattern, const int conflict)
 {
   dt_lib_module_t *lib = dt_lib_get_module("export");
   if(!lib || !lib->get_params) return FALSE;
-  gchar *destination = g_build_filename(g_getenv("DEVELOP_TEST_ROOT"), folder, "$(FILE_NAME)", NULL);
+  gchar *destination = g_build_filename(g_getenv("DEVELOP_TEST_ROOT"), folder, pattern, NULL);
   dt_conf_set_string("plugins/imageio/storage/disk/file_directory", destination);
   g_free(destination);
-  dt_conf_set_int("plugins/imageio/storage/disk/overwrite", 0);
+  dt_conf_set_int("plugins/imageio/storage/disk/overwrite", conflict);
   dt_conf_set_string("plugins/lighttable/export/format_name", format);
   dt_conf_set_string("plugins/lighttable/export/storage_name", "disk");
   int size = 0;
@@ -660,6 +663,170 @@ static gboolean _exported(const dt_imgid_t id)
   const gboolean written = image && image->export_timestamp > 0;
   if(image) dt_image_cache_read_release(image);
   return written;
+}
+
+static gboolean _logged(const char *message)
+{
+  GList *lines = dt_control_log_history_get_entries();
+  gboolean found = FALSE;
+  for(const GList *l = lines; l && !found; l = l->next)
+    found = strstr(l->data, message) != NULL;
+  g_list_free_full(lines, g_free);
+  return found;
+}
+
+static gboolean _batch(gpointer unused)
+{
+  static int step, waits;
+  static dt_imgid_t ids[3];
+  static GList middle;
+  const int stage = step++;
+  switch(stage)
+  {
+    case 0:
+    {
+      CHECK(!dt_view_manager_switch(darktable.view_manager, "lighttable"));
+      DT_CONTROL_SIGNAL_CONNECT(DT_SIGNAL_FILMROLLS_IMPORTED, _on_import, NULL);
+      g_autofree gchar *dest = g_build_filename(g_getenv("DEVELOP_TEST_ROOT"), "store", NULL);
+      dt_conf_set_string("session/base_directory_pattern", dest);
+      _import_pair("shot-1.dng", "shot-2.dng", "shot-3.dng");
+      break;
+    }
+    case 1:
+      if(!imports || dt_collection_get_count_no_group(darktable.collection) != 3)
+      {
+        step--;
+        break;
+      }
+      DT_CONTROL_SIGNAL_DISCONNECT(_on_import, NULL);
+      dt_selection_select_all(darktable.selection);
+      break;
+    case 2:
+    {
+      GList *list = dt_act_on_get_images(TRUE, TRUE, TRUE);
+      CHECK(g_list_length(list) == 3);
+      for(int i = 0; i < 3; i++) ids[i] = GPOINTER_TO_INT(g_list_nth_data(list, i));
+      g_list_free(list);
+#ifdef HAVE_AI
+      dt_ai_registry_set_enabled(FALSE);
+#endif
+      dt_develop_t dev;
+      dt_dev_init(&dev, FALSE);
+      dt_dev_load_image(&dev, ids[1]);
+      dt_dev_pop_history_items_ext(&dev, dev.history_end);
+      dt_iop_module_t *m = dt_iop_get_module_by_op_priority(dev.iop, "developenhance", 0);
+      CHECK(m != NULL);
+      dt_enhance_params_t *p = (dt_enhance_params_t *)m->params;
+      p->method = DT_ENHANCE_RAW_DENOISE;
+      p->amount = 100.f;
+      m->enabled = TRUE;
+      dt_dev_add_history_item_ext(&dev, m, FALSE, TRUE);
+      dt_dev_write_history_ext(&dev, ids[1]);
+      dt_dev_cleanup(&dev);
+      middle.data = GINT_TO_POINTER(ids[1]);
+      CHECK(dt_enhance_submit(&middle) == 1);
+      CHECK(_test_disk_recipe());
+      dt_conf_set_int("plugins/imageio/format/png/bpp", 8);
+      dt_conf_set_bool("plugins/lighttable/export/ask_before_export_overwrite", FALSE);
+      CHECK(_recipe("numbered", "png", "numbered", "$(SEQUENCE)", 1));
+      CHECK(_recipe("named", "png", "named", "$(FILE_NAME)", 0));
+      DT_CONTROL_SIGNAL_RAISE(DT_SIGNAL_PRESETS_CHANGED, g_strdup("export"));
+      break;
+    }
+    case 3:
+      if(dt_enhance_working(ids[1])) { step--; break; }
+#ifdef HAVE_AI
+      CHECK(dt_enhance_state(ids[1], NULL, NULL, NULL) == DT_ENHANCE_FAILED);
+#endif
+      CHECK(_activate_recipe_action("start batch export"));
+      break;
+    case 4:
+    case 6:
+    {
+      if(_exporting(ids[0]) || _exporting(ids[1]) || _exporting(ids[2])) { step--; break; }
+      const gboolean retry = stage == 6;
+      const char *counts = retry ? "written 1, skipped 0, failed 0, missing 0, changed 0, not attempted 0"
+                                 : "written 2, skipped 0, failed 1, missing 0, changed 0, not attempted 0";
+      g_autofree gchar *named = g_strconcat("named - ", counts, NULL);
+      g_autofree gchar *numbered = g_strconcat("numbered - ", counts, NULL);
+      const gboolean reported = _logged(named) && _logged(numbered);
+      if(!reported && waits++ < 20) { step--; break; }
+      CHECK(reported);
+      for(int i = 0; i < 3; i++)
+      {
+        const gboolean written = i != 1 || retry;
+        CHECK(_exported(ids[i]) == written);
+        CHECK(dt_is_tag_attached(dt_tag_get_tag_id_by_name("darktable|exported"), ids[i]) == written);
+        CHECK(_receipt_has(ids[i], written ? "numbered - written" : "numbered - failed"));
+        CHECK(_receipt_has(ids[i], written ? "named - written" : "named - failed"));
+        g_autofree gchar *details = dt_delivery_details(ids[i]);
+        g_autofree gchar *slot = g_strdup_printf("%04d.png", i + 1);
+        CHECK(details && strstr(details, slot));
+      }
+      if(retry)
+      {
+        dt_delivery_open_album(DT_DELIVERY_FAILED_RULE, FALSE);
+        CHECK(!dt_collection_get_count_no_group(darktable.collection));
+        dt_delivery_open_album(DT_DELIVERY_COMPLETE_RULE, FALSE);
+        CHECK(dt_collection_get_count_no_group(darktable.collection) == 3);
+        dt_selection_select_all(darktable.selection);
+        break;
+      }
+      CHECK(_logged("'shot-2.dng' is not exported:"));
+      CHECK(!g_file_test("named/shot-2.png", G_FILE_TEST_EXISTS));
+      CHECK(_equal_files("numbered/0002.png", "previous"));
+      dt_delivery_open_album(DT_DELIVERY_FAILED_RULE, FALSE);
+      CHECK(dt_collection_get_count_no_group(darktable.collection) == 1);
+      dt_selection_select_all(darktable.selection);
+      CHECK(dt_act_on_get_main_image() == ids[1]);
+#ifdef HAVE_AI
+      dt_ai_registry_set_enabled(TRUE);
+      CHECK(dt_enhance_submit(&middle) == 1);
+#else
+      dt_history_delete_on_image(ids[1]);
+#endif
+      break;
+    }
+    case 5:
+      if(dt_enhance_working(ids[1])) { step--; break; }
+#ifdef HAVE_AI
+      CHECK(dt_enhance_state(ids[1], NULL, NULL, NULL) == DT_ENHANCE_READY);
+#endif
+      CHECK(!_exported(ids[1]) && _equal_files("numbered/0002.png", "previous"));
+      CHECK(_activate_recipe_action("export pending"));
+      break;
+    case 7:
+      CHECK(dt_act_on_get_images_nb(TRUE, TRUE) == 3);
+      CHECK(_activate_recipe_action("export pending"));
+      CHECK(_logged("recipe 'numbered' is up to date") && _logged("recipe 'named' is up to date"));
+      dt_selection_select_single(darktable.selection, ids[1]);
+      dt_selection_select(darktable.selection, ids[2]);
+      CHECK(_recipe("expanded", "png", "expanded", "proof", 1));
+      DT_CONTROL_SIGNAL_RAISE(DT_SIGNAL_PRESETS_CHANGED, g_strdup("export"));
+      break;
+    case 8:
+      CHECK(dt_act_on_get_images_nb(TRUE, TRUE) == 2);
+      CHECK(_activate_recipe_action("export pending"));
+      break;
+    case 9:
+      if(_exporting(ids[1]) || _exporting(ids[2])
+         || (!_logged("expanded - written 2") && waits++ < 20)) { step--; break; }
+      CHECK(_logged("expanded - written 2, skipped 0, failed 0"));
+      dt_selection_select_all(darktable.selection);
+      break;
+    case 10:
+      CHECK(dt_act_on_get_images_nb(TRUE, TRUE) == 3);
+      CHECK(_activate_recipe_action("export pending"));
+      break;
+    case 11:
+      if(_exporting(ids[0]) || (!_logged("expanded - written 1") && waits++ < 20)) { step--; break; }
+      CHECK(_logged("expanded - written 1, skipped 0, failed 0"));
+      CHECK(_receipt_has(ids[0], "expanded - written"));
+      result = EXIT_SUCCESS;
+      dt_control_quit();
+      return G_SOURCE_REMOVE;
+  }
+  return G_SOURCE_CONTINUE;
 }
 
 static gboolean _verify_groups(void)
@@ -1323,9 +1490,8 @@ static gboolean _exercise(gpointer unused)
     case 33:
       dt_selection_select_single(darktable.selection, second);
       CHECK(dt_act_on_get_main_image() == second);
-      CHECK(_test_disk_recipe());
-      CHECK(_recipe("batch proof", "tiff", "batch-print"));
-      CHECK(_recipe("batch screen", "jpeg", "batch-web"));
+      CHECK(_recipe("batch proof", "tiff", "batch-print", "$(FILE_NAME)", 0));
+      CHECK(_recipe("batch screen", "jpeg", "batch-web", "$(FILE_NAME)", 0));
       CHECK(g_file_set_contents("batch-print", "busy", -1, NULL));
       DT_CONTROL_SIGNAL_RAISE(DT_SIGNAL_PRESETS_CHANGED, g_strdup("export"));
       break;
@@ -1734,8 +1900,9 @@ static gboolean _segment(const char *models)
 int main(int argc, char **argv)
 {
   gchar *root = g_get_current_dir();
-  if(argc != 1 || g_strcmp0(g_getenv("DEVELOP_TEST_ROOT"), root)
-     || !g_file_test("card/raw.dng", G_FILE_TEST_IS_REGULAR))
+  const gboolean batch = argc == 2 && !strcmp(argv[1], "batch");
+  if((!batch && argc != 1) || g_strcmp0(g_getenv("DEVELOP_TEST_ROOT"), root)
+     || !g_file_test(batch ? "card/shot-1.dng" : "card/raw.dng", G_FILE_TEST_IS_REGULAR))
     return EXIT_FAILURE;
   gchar *input = g_build_filename(root, "card", "raw.dng", NULL);
   gchar *config = g_build_filename(root, "gui", NULL);
@@ -1743,12 +1910,17 @@ int main(int argc, char **argv)
   gchar *temp = g_build_filename(root, "tmp", NULL);
   if(g_file_test(config, G_FILE_TEST_EXISTS) || g_mkdir_with_parents(config, 0700))
     return EXIT_FAILURE;
+  g_autofree gchar *fixtures = g_strdup_printf("plugins/ai/models_path=%s/models", root);
   char *args[] = { argv[0], "--configdir", config, "--cachedir", cache, "--tmpdir", temp,
                    "--library", ":memory:", "--disable-opencl", "-t", "4",
-                   "--conf", "ui_last/develop_workspace=false", input, NULL };
+                   "--conf", "ui_last/develop_workspace=false", batch ? "--conf" : input,
+                   batch ? fixtures : NULL, "--conf", "plugins/ai/enabled=TRUE",
+                   "--conf", "plugins/ai/provider=CPU", "--conf", "plugins/ai/auto_check_updates=FALSE",
+                   "--conf", "plugins/ai/models/active/rawdenoise=test-rawdenoise", NULL };
   g_setenv("DEVELOP_AUDIT_CONTROLS", "check", FALSE);
-  if(dt_init(G_N_ELEMENTS(args) - 1, args, TRUE, TRUE, NULL)) return EXIT_FAILURE;
-  g_timeout_add(850, _exercise, NULL);
+  if(dt_init(g_strv_length(args), args, TRUE, TRUE, NULL)) return EXIT_FAILURE;
+  if(batch) g_timeout_add(250, _batch, NULL);
+  else g_timeout_add(850, _exercise, NULL);
   dt_gui_gtk_run(darktable.gui);
   const char *models = g_getenv("DEVELOP_TEST_MODELS");
   if(result == EXIT_SUCCESS && models && *models)

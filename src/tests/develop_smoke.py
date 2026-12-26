@@ -529,6 +529,37 @@ def studio_test(executable, root, *, render=None, audit_scale=0):
             raise RuntimeError("rendering changed the source or imported copy")
 
 
+def batch_test(executable, root):
+    """Retry the failed middle image through the same disk recipes."""
+    root.mkdir(parents=True, exist_ok=False)
+    env = isolated(root)
+    env.update(DEVELOP_TEST_ROOT=str(root), GTK_CSD="0", GTK_IM_MODULE="gtk-im-context-simple")
+    env.pop("DEVELOP_TEST_MODELS", None)
+    shutil.copytree(Path(__file__).parent / "unittests/ai/rawdenoise", root / "models")
+    card = root / "card"
+    card.mkdir()
+    for i in range(1, 4):
+        write_dng(card / f"shot-{i}.dng", noise=random.Random(i))
+    original = {p.name: p.read_bytes() for p in card.iterdir()}
+    numbered = root / "numbered"
+    numbered.mkdir()
+    (root / "previous").write_bytes(b"previous render")
+    shutil.copyfile(root / "previous", numbered / "0002.png")
+    subprocess.run([executable, "batch"], cwd=root, env=env, timeout=180, check=True)
+    for folder in (card, root / "store"):
+        if {p.name: p.read_bytes() for p in folder.iterdir()} != original:
+            raise RuntimeError("batch export changed a source, import copy or sidecar")
+    for folder in (numbered, root / "named", root / "expanded"):
+        if len(list(folder.glob("*.png"))) != 3:
+            raise RuntimeError(f"unexpected number of outputs in {folder.name}")
+    for i, slot in enumerate((3, 1, 2), start=1):
+        sample = _rgb(root / "named" / f"shot-{i}.png")
+        if _rgb(numbered / f"{i:04}.png") != sample:
+            raise RuntimeError(f"batch export wrote the wrong photo to slot {i}")
+        if _rgb(root / "expanded" / f"proof_{slot:04}.png") != sample:
+            raise RuntimeError(f"adding a photo to the batch displaced shot {i}")
+
+
 def masks_test(executable, root, without_ai=None):
     """Masks found by a model, with a synthetic one, and what a build without AI makes of them."""
     root.mkdir(parents=True, exist_ok=False)
@@ -679,6 +710,7 @@ def smoke(cli, root, workflow=None, burst=False, studio=None, masks=False, witho
                 run(str(card / (name + ".png")), str(photos / (name + ".jpg")), "--apply-custom-presets", "false")
             desktop_relaunch(desktop, root / "Relaunch check", photos)
     if workflow:
+        batch_test(workflow, root / "batch")
         env["DEVELOP_TEST_ROOT"] = str(root)
         env["GTK_CSD"] = "0"
         subprocess.run([workflow], cwd=root, env=env, timeout=240, check=True)
