@@ -242,6 +242,11 @@ typedef struct dt_dev_pixelpipe_t
   uint64_t runs; // used only for pixelpipe cache statistics
   // input buffer
   float *input;
+  // what makes it differ from the photo's own data, see common/enhance.h, and
+  // the pixels of such an input. 0 and NULL for the usual one
+  dt_hash_t input_variant;
+  struct dt_enhance_buffer_t *enhanced;
+  gint original_input; // atomic: use the photo's own data for now
   // width and height of input buffer
   int iwidth, iheight;
   // input actually just downscaled buffer? iscale*iwidth = actual width

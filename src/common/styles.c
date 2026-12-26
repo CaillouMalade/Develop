@@ -29,6 +29,7 @@
 #include "common/mask_refresh.h"
 #include "common/tags.h"
 #include "control/control.h"
+#include "control/jobs/enhance_jobs.h"
 #include "develop/develop.h"
 #include "gui/accelerators.h"
 #include "gui/styles.h"
@@ -1148,6 +1149,7 @@ static void _styles_apply_to_image_ext(const char *name,
 
     // write history and forms to db
     dt_dev_write_history_ext(dev_dest, newimgid);
+    dt_enhance_localize(newimgid, NO_IMGID);
 
     if(undo)
     {
@@ -1202,6 +1204,7 @@ static void _styles_apply_to_image_ext(const char *name,
     DT_CONTROL_SIGNAL_RAISE(DT_SIGNAL_DEVELOP_MIPMAP_UPDATED, newimgid);
 
     dt_mask_refresh_image(newimgid);
+    dt_enhance_image(newimgid);
   }
 }
 

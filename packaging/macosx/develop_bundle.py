@@ -224,7 +224,8 @@ def verify(app):
     for name in ("albums", "workflow", "cursors", "modulegroups", "snapshots", "export"):
         if not list((resources / "lib/darktable/plugins/lighttable").glob(f"*{name}.*")):
             raise ValueError(f"missing module {name}")
-    for name in ("developcolor", "developcurve", "developdetail", "developlayer", "developlevels"):
+    for name in ("developcolor", "developcurve", "developdetail", "developlayer", "developlevels",
+                 "developenhance"):
         if not any(p.is_file() and p.stat().st_size
                    for p in (resources / "lib/darktable/plugins").glob(f"*{name}.*")):
             raise ValueError(f"missing processing module {name}")

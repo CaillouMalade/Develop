@@ -42,7 +42,7 @@ REQUIRED = (
     "lib/darktable/plugins/lighttable/libmodulegroups.dll", "lib/darktable/plugins/lighttable/libexport.dll",
     "lib/darktable/plugins/libdevelopcolor.dll", "lib/darktable/plugins/libdevelopcurve.dll",
     "lib/darktable/plugins/libdevelopdetail.dll", "lib/darktable/plugins/libdeveloplayer.dll",
-    "lib/darktable/plugins/libdeveloplevels.dll",
+    "lib/darktable/plugins/libdeveloplevels.dll", "lib/darktable/plugins/libdevelopenhance.dll",
     "lib/darktable/views/libdarkroom.dll", "lib/darktable/views/liblighttable.dll",
     "lib/darktable/plugins/imageio/storage/libdisk.dll", "AUTHORS", "LICENSE", "REVISION",
     "Notices/MODIFICATIONS.txt",

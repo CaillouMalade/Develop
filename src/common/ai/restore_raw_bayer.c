@@ -344,14 +344,15 @@ static void _pack_bayer_tile(const float *cfa,
   }
 }
 
-int dt_restore_raw_bayer(dt_restore_context_t *ctx,
-                         const dt_image_t *img,
-                         const float *cfa_in,
-                         int width,
-                         int height,
-                         uint16_t *cfa_out,
-                         float strength,
-                         struct _dt_job_t *control_job)
+static int _denoise(dt_restore_context_t *ctx,
+                    const dt_image_t *img,
+                    const float *cfa_in,
+                    int width,
+                    int height,
+                    uint16_t *cfa_out,
+                    float strength,
+                    gboolean keep_highlights,
+                    struct _dt_job_t *control_job)
 {
   if(!ctx || !img || !cfa_in || !cfa_out
      || width <= 0 || height <= 0)
@@ -369,7 +370,7 @@ int dt_restore_raw_bayer(dt_restore_context_t *ctx,
   const float    white   = prep.white;
   const float *const black   = prep.black;
   const float *const wb_norm = prep.wb_norm;
-  const float    clip_max = prep.clip_max;
+  const float    clip_max = keep_highlights ? UINT16_MAX : prep.clip_max;
 
   // initialize output with source CFA (covers margins directly)
   // margins are the 0-2 rows/cols outside the bayer-aligned working
@@ -797,6 +798,29 @@ int dt_restore_raw_bayer(dt_restore_context_t *ctx,
   }
 
   return res;
+}
+
+int dt_restore_raw_bayer(dt_restore_context_t *ctx,
+                         const dt_image_t *img,
+                         const float *cfa_in,
+                         int width,
+                         int height,
+                         uint16_t *cfa_out,
+                         float strength,
+                         struct _dt_job_t *control_job)
+{
+  return _denoise(ctx, img, cfa_in, width, height, cfa_out, strength, FALSE, control_job);
+}
+
+int dt_restore_raw_bayer_full(dt_restore_context_t *ctx,
+                              const dt_image_t *img,
+                              const float *cfa_in,
+                              int width,
+                              int height,
+                              uint16_t *cfa_out,
+                              struct _dt_job_t *control_job)
+{
+  return _denoise(ctx, img, cfa_in, width, height, cfa_out, 1.0f, TRUE, control_job);
 }
 
 // preview: single-tile bayer inference + re-mosaic onto a patched CFA,

@@ -328,6 +328,39 @@ Both variants then auto-import into the library, group with the source
 image, and inherit user tags (same `_import_image` path as denoise /
 upscale).
 
+### Raw Denoise in the Edit
+
+`src/iop/developenhance.c` uses the Bayer variant without a second file. The
+module only holds settings: on or off, the amount and the name of a result.
+
+1. `src/control/jobs/enhance_jobs.c` runs `dt_restore_raw_bayer_full()` at full
+   strength in the background, one photo at a time, the open one first. It holds
+   `dt_ai_inference_lock()`, and tries once more on the processor when the
+   graphics card fails
+2. the result keeps values above white. The mix with the raw data is limited
+   to white, so 25% is the same as from `dt_restore_raw_bayer()` at that strength
+3. `src/common/enhance.c` stores it as
+   `<configdir>/assets/<library-uuid>/enhance/<imgid>/<key>.denh`: a header of
+   256 bytes, an index, and chunks of 256 rows (differences to the sample of the
+   same color on the left, split into low and high bytes, zlib) with a CRC each.
+   It is written to a temporary file, flushed, read back and renamed. The header
+   has SHA-256 sums of the raw data, the model and the pixels. A result with one
+   changed byte is refused
+4. the key is a SHA-256 of the raw data, its size and pattern, the model files
+   and `DT_ENHANCE_ALGORITHM`. The amount is not a part of it
+5. `dt_enhance_pipe_input()` exchanges the raw data where a pipe gets its input,
+   and `pipe->input_variant` makes it a part of every cache hash. The smaller
+   input of the preview is made from the mix by the function that makes it from
+   the raw data
+6. the name is filled in, in every undo step that waits for it. This is not an
+   edit. A result that is gone or damaged is never made anew unasked, and
+   an export fails until it is
+7. deleting unused results spares those that the history or an undo step refers
+   to. Steps of a photo edited in this session can keep one until the next launch
+
+Supported are 16-bit Bayer files. X-Trans, monochrome, linear and float raws,
+four-color patterns and rotated Fuji sensors are not.
+
 ### Model Requirements
 
 **Bayer (`input_kind: bayer_v1`):**

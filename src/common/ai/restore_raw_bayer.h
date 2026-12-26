@@ -71,6 +71,17 @@ int dt_restore_raw_bayer(dt_restore_context_t *ctx,
                          float strength,
                          struct _dt_job_t *control_job);
 
+// @brief The same at strength 1, for blending later: values the model puts
+// above the white level are kept, as the strength blend of
+// dt_restore_raw_bayer() comes before its clipping.
+int dt_restore_raw_bayer_full(dt_restore_context_t *ctx,
+                              const struct dt_image_t *img,
+                              const float *cfa_in,
+                              int width,
+                              int height,
+                              uint16_t *cfa_out,
+                              struct _dt_job_t *control_job);
+
 // @brief Bayer preview through darktable's real pixelpipe — "preview = batch".
 //
 // Runs model inference on the displayed crop, re-mosaics the output back

@@ -1,0 +1,20 @@
+{
+  "id": "test-rawdenoise",
+  "name": "Test Raw Denoise",
+  "description": "Test model: a blur of Bayer data",
+  "task": "rawdenoise",
+  "backend": "onnx",
+  "version": "1.0",
+  "attributes": {
+    "input_sizes": [
+      128
+    ],
+    "model_bayer": {
+      "input_kind": "bayer_v1",
+      "bayer_orientation": "force_rggb",
+      "edge_pad": "mirror_cropped",
+      "wb_norm": "none",
+      "output_scale": "match_gain"
+    }
+  }
+}

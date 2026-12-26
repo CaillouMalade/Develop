@@ -33,6 +33,7 @@
 #include "common/utility.h"
 #include "common/workflow.h"
 #include "control/control.h"
+#include "control/jobs/enhance_jobs.h"
 #include "develop/blend.h"
 #include "develop/develop.h"
 #include "develop/masks.h"
@@ -1276,6 +1277,7 @@ static gboolean _copy_and_paste(const dt_imgid_t imgid,
 
   // a mask that finds its subject has to do so in this photo
   dt_mask_refresh_localize(dest_imgid);
+  dt_enhance_localize(dest_imgid, imgid);
 
   dt_history_snapshot_undo_create(hist->imgid, &hist->after, &hist->after_history_end);
   dt_undo_start_group(darktable.undo, DT_UNDO_LT_HISTORY);
@@ -1320,6 +1322,7 @@ static gboolean _copy_and_paste(const dt_imgid_t imgid,
 
   dt_unlock_image_pair(imgid, dest_imgid);
   dt_mask_refresh_image(dest_imgid);
+  dt_enhance_image(dest_imgid);
 
   return !ret_val;
 }

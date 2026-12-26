@@ -18,6 +18,7 @@
 
 #include "common/color_picker.h"
 #include "common/colorspaces.h"
+#include "common/enhance.h"
 #include "common/histogram.h"
 #include "common/interpolation.h"
 #include "common/opencl.h"
@@ -297,6 +298,9 @@ static gboolean _dev_pixelpipe_init_cached(dt_dev_pixelpipe_t *pipe,
   pipe->fit_source = (dt_iop_roi_t){ 0 };
   pipe->fit_pos = 0;
   pipe->backbuf = NULL;
+  pipe->enhanced = NULL;
+  pipe->input_variant = 0;
+  pipe->original_input = FALSE;
   pipe->frame = NULL;
   pipe->output_imgid = NO_IMGID;
 
@@ -408,6 +412,7 @@ void dt_dev_pixelpipe_set_input(dt_dev_pixelpipe_t *pipe,
   pipe->iwidth = width;
   pipe->iheight = height;
   pipe->iscale = iscale;
+  dt_enhance_pipe_release(pipe);
   pipe->input = input;
   pipe->image = dev->image_storage;
   get_output_format(NULL, pipe, NULL, &pipe->dsc);
@@ -449,6 +454,7 @@ void dt_dev_pixelpipe_cleanup(dt_dev_pixelpipe_t *pipe)
   dt_dev_pixelpipe_cleanup_nodes(pipe);
   // so now it's safe to clean up cache:
   dt_dev_pixelpipe_cache_cleanup(pipe);
+  dt_enhance_pipe_release(pipe);
   dt_free_align(pipe->bcache_data);
   pipe->bcache_size = 0;
   _free_distort_bufs(pipe);

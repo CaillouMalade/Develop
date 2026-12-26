@@ -27,6 +27,7 @@
 
 #include "common/atomic.h"
 #include "common/debug.h"
+#include "common/enhance.h"
 #include "common/history.h"
 #include "common/image_cache.h"
 #include "common/mipmap_cache.h"
@@ -935,6 +936,8 @@ restart:
   */
   if(changing || port_loading)
     dt_dev_pixelpipe_change(pipe, dev);
+  // the settings are known now. Without a result the photo is shown as it is
+  dt_enhance_pipe_input(pipe, &buf);
 
   float scale = 1.0f;
   int window_width = G_MAXINT;

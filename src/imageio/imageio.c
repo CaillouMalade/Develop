@@ -27,6 +27,7 @@
 #include "common/styles.h"
 #include "control/conf.h"
 #include "control/control.h"
+#include "control/jobs/enhance_jobs.h"
 #include "develop/blend.h"
 #include "develop/develop.h"
 #include "develop/imageop.h"
@@ -1238,7 +1239,7 @@ gboolean dt_imageio_export_with_flags(const dt_imgid_t imgid,
     // before anything is written: a mask that applies nowhere would give a
     // different picture without a word
     char *reason = NULL;
-    if(!dt_mask_refresh_resolve(&dev, &reason))
+    if(!dt_mask_refresh_resolve(&dev, &reason) || !dt_enhance_resolve(&dev, FALSE, &reason))
     {
       dt_print(DT_DEBUG_ALWAYS, "[imageio] '%s' is not exported: %s", img->filename, reason);
       dt_control_log(_("'%s' is not exported: %s"), img->filename, reason);
@@ -1252,6 +1253,15 @@ gboolean dt_imageio_export_with_flags(const dt_imgid_t imgid,
                              buf.width, buf.height, buf.iscale);
   dt_dev_pixelpipe_create_nodes(&pipe, &dev);
   dt_dev_pixelpipe_synch_all(&pipe, &dev);
+
+  const dt_enhance_status_t enhanced = dt_enhance_pipe_input(&pipe, &buf);
+  if(!thumbnail_export && enhanced > DT_ENHANCE_READY)
+  {
+    // it was there a moment ago: never export the photo without it
+    dt_print(DT_DEBUG_ALWAYS, "[imageio] '%s' is not exported: its AI denoise result is damaged", img->filename);
+    dt_control_log(_("'%s' is not exported: %s"), img->filename, _("AI denoise needs to run again"));
+    goto error;
+  }
 
   if(darktable.unmuted & DT_DEBUG_IMAGEIO)
   {

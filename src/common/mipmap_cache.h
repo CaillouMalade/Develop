@@ -144,6 +144,11 @@ void dt_mipmap_cache_remove_at_size(const dt_imgid_t imgid, const dt_mipmap_size
 
 // evict thumbnails from cache. They will be written to disc if not existing
 void dt_mipmap_cache_evict(const dt_imgid_t imgid);
+
+/** reduce the 16-bit raw data of a Bayer photo as for DT_MIPMAP_F. FALSE when
+    that does not give width x height */
+gboolean dt_mipmap_reduce_raw(const dt_image_t *image, const uint16_t *in, uint16_t *out,
+                              const int width, const int height);
 void dt_mipmap_cache_evict_at_size(const dt_imgid_t imgid, const dt_mipmap_size_t mip);
 
 // return the closest mipmap size

@@ -14,6 +14,7 @@
 #include "common/undo.h"
 #include "control/control.h"
 #include "control/jobs.h"
+#include "control/jobs/enhance_jobs.h"
 #include "control/signal.h"
 #include "develop/blend.h"
 #include "develop/develop.h"
@@ -442,6 +443,7 @@ static void _refresh(const dt_imgid_t imgid)
   dt_mipmap_cache_remove(imgid);
   dt_image_synch_xmp(imgid);
   DT_CONTROL_SIGNAL_RAISE(DT_SIGNAL_DEVELOP_MIPMAP_UPDATED, imgid);
+  dt_enhance_image(imgid);
 }
 
 /* batches */

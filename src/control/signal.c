@@ -49,6 +49,7 @@ typedef struct dt_signal_description
 
 
 static GType uint_arg[] = { G_TYPE_UINT };
+static GType uint_2arg[] = { G_TYPE_UINT, G_TYPE_UINT };
 static GType pointer_arg[] = { G_TYPE_POINTER };
 static GType pointer_2arg[] = { G_TYPE_POINTER, G_TYPE_POINTER };
 static GType pointer_trouble[] = { G_TYPE_POINTER, G_TYPE_STRING, G_TYPE_STRING };
@@ -159,6 +160,8 @@ static dt_signal_description _signal_description[DT_SIGNAL_COUNT] = {
     NULL, NULL, G_TYPE_NONE, g_cclosure_marshal_VOID__VOID, 0, NULL, NULL, FALSE },
   [DT_SIGNAL_MASK_REFRESH_CHANGED] = { "dt-mask-refresh-changed",
     NULL, NULL, G_TYPE_NONE, g_cclosure_marshal_VOID__VOID, 0, NULL, NULL, FALSE },
+  [DT_SIGNAL_ENHANCE_CHANGED] = { "dt-enhance-changed",
+    NULL, NULL, G_TYPE_NONE, g_cclosure_marshal_generic, 2, uint_2arg, NULL, FALSE },
   [DT_SIGNAL_DEVELOP_PREVIEW_PIPE_FINISHED] = { "dt-develop-preview-pipe-finished",
     NULL, NULL, G_TYPE_NONE, g_cclosure_marshal_VOID__VOID, 0, NULL, NULL, FALSE },
   [DT_SIGNAL_DEVELOP_PREVIEW2_PIPE_FINISHED] = { "dt-develop-preview2-pipe-finished",

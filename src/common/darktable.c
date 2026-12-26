@@ -40,6 +40,7 @@
 #include "develop/masks/verify.h"
 #include "common/assets.h"
 #include "common/datetime.h"
+#include "common/enhance.h"
 #include "common/exif.h"
 #include "common/pwstorage/pwstorage.h"
 #include "common/selection.h"
@@ -74,6 +75,7 @@
 #include "control/control.h"
 #include "control/crawler.h"
 #include "control/jobs/control_jobs.h"
+#include "control/jobs/enhance_jobs.h"
 #include "control/jobs/film_jobs.h"
 #include "control/jobs/sidecar_jobs.h"
 #include "control/signal.h"
@@ -2601,6 +2603,7 @@ int dt_init(int argc,
     darktable.lib = (dt_lib_t *)calloc(1, sizeof(dt_lib_t));
     dt_lib_init(darktable.lib);
     dt_mask_refresh_init();
+    dt_enhance_jobs_init();
     dt_studio_init();
   }
 
@@ -2803,6 +2806,7 @@ void dt_cleanup()
     dt_studio_cleanup();
     dt_edit_batch_cleanup();
     dt_mask_refresh_cleanup();
+    dt_enhance_jobs_cleanup();
     dt_ctl_switch_mode_to("");
     dt_dbus_destroy(darktable.dbus);
 
@@ -2857,6 +2861,8 @@ void dt_cleanup()
 
   dt_mask_refresh_cleanup();
   dt_masks_pixel_cache_cleanup();
+  dt_enhance_jobs_cleanup();
+  dt_enhance_cleanup();
   dt_assets_cleanup();
   dt_image_cache_cleanup();
   dt_mipmap_cache_cleanup();

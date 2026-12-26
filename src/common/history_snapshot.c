@@ -22,6 +22,7 @@
 #include "common/debug.h"
 #include "common/history.h"
 #include "control/signal.h"
+#include "control/jobs/enhance_jobs.h"
 
 dt_undo_lt_history_t *dt_history_snapshot_item_init(void)
 {
@@ -324,6 +325,7 @@ void dt_history_snapshot_undo_pop(gpointer user_data,
 
     *imgs = g_list_append(*imgs, GINT_TO_POINTER(hist->imgid));
     dt_mask_refresh_image(hist->imgid);
+    dt_enhance_image(hist->imgid);
   }
 }
 

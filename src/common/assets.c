@@ -39,7 +39,7 @@ static gboolean _info_set(const char *key, const char *value)
 // as the original library still has them to finish
 static void _copy_assets(const char *from, const char *to)
 {
-  static const char *kinds[] = { "masks" };
+  static const char *kinds[] = { "masks", "enhance" };
   char config[PATH_MAX] = { 0 };
   dt_loc_get_user_config_dir(config, sizeof(config));
   GQueue dirs = G_QUEUE_INIT;

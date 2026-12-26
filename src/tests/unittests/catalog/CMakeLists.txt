@@ -41,3 +41,24 @@ target_compile_definitions(test_private_masks PRIVATE
 if(WIN32)
   _copy_required_library(test_private_masks lib_darktable)
 endif(WIN32)
+
+# also starts itself again, to be killed while it writes
+add_cmocka_test(test_enhance
+                SOURCES test_enhance.c
+                LINK_LIBRARIES lib_darktable cmocka)
+target_compile_definitions(test_enhance PRIVATE
+  DT_TEST_DATADIR="${CMAKE_BINARY_DIR}/share/darktable"
+  DT_TEST_MODULEDIR="${CMAKE_BINARY_DIR}/${CMAKE_INSTALL_LIBDIR}/darktable"
+  DT_TEST_MODELS="${CMAKE_CURRENT_SOURCE_DIR}/../ai/rawdenoise")
+if(WIN32)
+  _copy_required_library(test_enhance lib_darktable)
+  # as in ../ai: System32 has an older runtime of the same name
+  if(USE_AI AND NOT ONNXRuntime_SYSTEM_PACKAGE)
+    file(GLOB _ORT_TEST_DLLS "${ONNXRuntime_LIB_DIR}/onnxruntime*.dll")
+    foreach(_ort_dll ${_ORT_TEST_DLLS})
+      add_custom_command(TARGET test_enhance POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${_ort_dll}" "$<TARGET_FILE_DIR:test_enhance>")
+    endforeach()
+  endif()
+endif(WIN32)

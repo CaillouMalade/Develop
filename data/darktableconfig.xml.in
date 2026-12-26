@@ -27,6 +27,7 @@
   <dttab name="storage" title="storage">
     <section name="database" title="database"/>
     <section name="XMP" title="XMP sidecar files"/>
+    <section name="enhance" title="AI denoise"/>
   </dttab>
   <dttab name="misc" title="miscellaneous">
     <section name="interface" title="interface"/>
@@ -402,6 +403,13 @@
     <default>10</default>
     <shortdescription>auto-save interval</shortdescription>
     <longdescription>automatically save history while developing using the given interval (in seconds); set to zero to disable auto-saving. auto-saving might be disabled on slow drives.</longdescription>
+  </dtconfig>
+  <dtconfig prefs="storage" section="enhance">
+    <name>enhance_storage_limit</name>
+    <type min="0" max="100000">int</type>
+    <default>50</default>
+    <shortdescription>storage limit in GB</shortdescription>
+    <longdescription>AI denoise stores its result once for each photo, in the library's own folder. when they would take more than this, results that no edit uses are deleted, and if that is not enough no more are made. set to zero for no limit.</longdescription>
   </dtconfig>
   <dtconfig prefs="misc" section="tags">
     <name>omit_tag_hierarchy</name>

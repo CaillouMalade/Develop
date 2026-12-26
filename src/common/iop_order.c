@@ -80,6 +80,7 @@ const char *dt_iop_order_string(const dt_iop_order_t order)
 
 const dt_iop_order_entry_t legacy_order[] = {
   { { 1.0f }, "rawprepare", 0},
+  { { 1.5f }, "developenhance", 0},
   { { 2.0f }, "invert", 0},
   { { 3.0f }, "temperature", 0},
   { { 3.1f }, "rasterfile", 0},
@@ -188,6 +189,7 @@ const dt_iop_order_entry_t legacy_order[] = {
 // default order for RAW files, assumed to be linear from start
 const dt_iop_order_entry_t v30_order[] = {
   { { 1.0 }, "rawprepare", 0},
+  { { 1.5 }, "developenhance", 0},
   { { 2.0 }, "invert", 0},
   { { 3.0f }, "temperature", 0},
   { { 3.1f }, "rasterfile", 0},
@@ -317,6 +319,7 @@ const dt_iop_order_entry_t v30_order[] = {
 
 const dt_iop_order_entry_t v50_order[] = {
   { { 1.0 }, "rawprepare", 0},
+  { { 1.5 }, "developenhance", 0},
   { { 2.0 }, "invert", 0},
   { { 3.0f }, "temperature", 0},
   { { 3.1f }, "rasterfile", 0},
@@ -448,6 +451,7 @@ const dt_iop_order_entry_t v50_order[] = {
 const dt_iop_order_entry_t v30_jpg_order[] = {
   // the following modules are not used anyway for non-RAW images :
   { { 1.0 }, "rawprepare", 0 },
+  { { 1.5 }, "developenhance", 0 },
   { { 2.0 }, "invert", 0 },
   { { 3.0f }, "temperature", 0 },
   { { 3.1f }, "rasterfile", 0},
@@ -580,6 +584,7 @@ const dt_iop_order_entry_t v30_jpg_order[] = {
 const dt_iop_order_entry_t v50_jpg_order[] = {
   // the following modules are not used anyway for non-RAW images :
   { { 1.0 }, "rawprepare", 0 },
+  { { 1.5 }, "developenhance", 0 },
   { { 2.0 }, "invert", 0 },
   { { 3.0f }, "temperature", 0 },
   { { 3.1f }, "rasterfile", 0},
@@ -798,6 +803,7 @@ void dt_ioppr_migrate_legacy_iop_order_list(GList *iop_order_list)
   _insert_before_after(iop_order_list, "demosaic", "demosaicscale", FALSE);
   _insert_before_after(iop_order_list, "colorbalance", "colorharmonizer", TRUE);
   _insert_before_after(iop_order_list, "channelmixerrgb", "developdetail", TRUE);
+  _insert_before_after(iop_order_list, "rawprepare", "developenhance", FALSE);
   _insert_before_after(iop_order_list, "satcurvergb", "developlayer", TRUE);
   _insert_before_after(iop_order_list, "developlayer", "develophdr", TRUE);
   _insert_before_after(iop_order_list, "colorbalancergb", "developcolor", TRUE);

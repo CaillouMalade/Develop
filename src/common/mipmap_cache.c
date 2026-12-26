@@ -1352,6 +1352,36 @@ void dt_mipmap_cache_evict(const dt_imgid_t imgid)
   }
 }
 
+// how a photo is reduced to fit into width and height
+static void _reduced_roi(const dt_image_t *image, const uint32_t width, const uint32_t height,
+                         dt_iop_roi_t *roi_in, dt_iop_roi_t *roi_out)
+{
+  roi_in->x = roi_in->y = 0;
+  roi_in->width = image->width;
+  roi_in->height = image->height;
+  roi_in->scale = 1.0f;
+
+  roi_out->x = roi_out->y = 0;
+
+  // now let's figure out the scaling,
+  roi_out->scale = fminf((float)width / (float)image->width,
+                         (float)height / (float)image->height);
+  roi_out->width = roi_out->scale * roi_in->width;
+  roi_out->height = roi_out->scale * roi_in->height;
+}
+
+gboolean dt_mipmap_reduce_raw(const dt_image_t *image, const uint16_t *in, uint16_t *out,
+                              const int width, const int height)
+{
+  const dt_mipmap_cache_t *cache = darktable.mipmap_cache;
+  dt_iop_roi_t roi_in, roi_out;
+  _reduced_roi(image, cache->max_width[DT_MIPMAP_F], cache->max_height[DT_MIPMAP_F], &roi_in, &roi_out);
+  if(roi_out.width != width || roi_out.height != height) return FALSE;
+  dt_iop_clip_and_zoom_mosaic_half_size(out, in, &roi_out, &roi_in, roi_out.width, roi_in.width,
+                                        image->buf_dsc.filters);
+  return TRUE;
+}
+
 static void _init_f(dt_mipmap_buffer_t *mipmap_buf,
                     float *out,
                     uint32_t *width,
@@ -1379,20 +1409,8 @@ static void _init_f(dt_mipmap_buffer_t *mipmap_buf,
   // writing during raw loading, to write to width/height.
   const dt_image_t *image = dt_image_cache_get(imgid, 'r');
 
-  dt_iop_roi_t roi_in;
-  roi_in.x = roi_in.y = 0;
-  roi_in.width = image->width;
-  roi_in.height = image->height;
-  roi_in.scale = 1.0f;
-
-  dt_iop_roi_t roi_out;
-  roi_out.x = roi_out.y = 0;
-
-  // now let's figure out the scaling,
-  roi_out.scale = fminf((float)wd / (float)image->width,
-                        (float)ht / (float)image->height);
-  roi_out.width = roi_out.scale * roi_in.width;
-  roi_out.height = roi_out.scale * roi_in.height;
+  dt_iop_roi_t roi_in, roi_out;
+  _reduced_roi(image, wd, ht, &roi_in, &roi_out);
 
   if(!buf.buf)
   {

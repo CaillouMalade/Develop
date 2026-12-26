@@ -37,6 +37,7 @@
 #include "control/conf.h"
 #include "control/control.h"
 #include "control/jobs.h"
+#include "control/jobs/enhance_jobs.h"
 #include "control/jobs/sidecar_jobs.h"
 #include "develop/lightroom.h"
 #include "imageio/imageio_common.h"
@@ -1997,6 +1998,7 @@ void dt_image_remove(const dt_imgid_t imgid)
   // also clear all thumbnails in mipmap_cache.
   dt_mipmap_cache_remove(imgid);
   dt_dtdata_remove_private(imgid);
+  dt_enhance_remove(imgid, NULL);
 
   DT_CONTROL_SIGNAL_RAISE(DT_SIGNAL_IMAGE_REMOVED, imgid, 0);
 }

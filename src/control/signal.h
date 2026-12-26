@@ -156,6 +156,14 @@ typedef enum dt_signal_t
     */
   DT_SIGNAL_MASK_REFRESH_CHANGED,
 
+  /** \brief This signal is raised when AI denoise of a photo is asked for,
+      starts, ends, fails or is canceled (see control/jobs/enhance_jobs.h)
+  1 uint32_t : the imgid, NO_IMGID when it is about several
+  2 uint32_t : the dt_enhance_status_t
+  no returned value
+    */
+  DT_SIGNAL_ENHANCE_CHANGED,
+
   /** \brief This signal is raised when develop preview pipe process is finished
   no param, no returned value
     */
