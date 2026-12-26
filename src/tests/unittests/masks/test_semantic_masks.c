@@ -516,6 +516,31 @@ static void test_missing_model(void **state)
   g_free(found);
 }
 
+static void test_lost_mask(void **state)
+{
+  const dt_imgid_t imgid = _photo("lost", 120, FALSE);
+  _add_layer(imgid, BACKGROUND);
+  g_autofree float *expected = _render(imgid, FALSE);
+  assert_non_null(expected);
+  _use_model(FALSE);
+  g_autofree float *stored = _render(imgid, FALSE);
+  assert_true(stored && _difference(stored, expected) == 0.);
+
+  // the icon position is still known after the pixels are gone
+  char path[PATH_MAX] = { 0 };
+  dt_dtdata_write_path(imgid, path, sizeof(path));
+  assert_true(g_str_has_prefix(path, _tmpdir));
+  g_autofree char *away = g_build_filename(_tmpdir, "lost.dtdata", NULL);
+  assert_int_equal(g_rename(path, away), 0);
+  g_usleep(G_USEC_PER_SEC); // the pixel cache checks the file once a second
+  g_autofree float *lost = _render(imgid, FALSE);
+  _use_model(TRUE);
+  assert_null(lost);
+
+  g_autofree float *again = _render(imgid, FALSE);
+  assert_true(again && _difference(again, expected) == 0.);
+}
+
 static void test_outdated(void **state)
 {
   const dt_imgid_t imgid = _photo("outdated", 200, FALSE), other = _photo("other", 200, FALSE);
@@ -752,6 +777,7 @@ int main(int argc, char *argv[])
     cmocka_unit_test(test_nothing),
     cmocka_unit_test(test_sky),
     cmocka_unit_test(test_missing_model),
+    cmocka_unit_test(test_lost_mask),
     cmocka_unit_test(test_outdated),
     cmocka_unit_test(test_update_stopped),
     cmocka_unit_test(test_update_during_export),

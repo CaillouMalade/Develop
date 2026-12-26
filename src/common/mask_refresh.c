@@ -1103,7 +1103,10 @@ gboolean dt_mask_refresh_resolve(dt_develop_t *dev, char **reason)
     if(!dt_masks_semantic_pending(form))
     {
       gboolean transient;
-      if(!dt_masks_pixel_readable(imgid, dt_masks_pixel_ref(form), &transient))
+      // a cached icon position can outlive the pixels the export needs
+      dt_masks_pixel_cache_t *pixels = dt_masks_pixel_get(imgid, dt_masks_pixel_ref(form), &transient);
+      if(pixels) dt_masks_pixel_release(pixels);
+      else
       {
         // lost pixels can be found again, but not the clicks on top of them
         if(transient) *reason = g_strdup(_("not enough memory for its masks"));
