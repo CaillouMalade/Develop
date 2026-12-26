@@ -311,6 +311,7 @@ void dt_studio_context_release(dt_studio_t *s);
 void dt_studio_context_free(dt_studio_t *s);
 void dt_studio_loupe_release(void);
 gboolean dt_studio_loupe_target(float x, float y);
+gboolean dt_studio_crop_dimensions(float width, float height, int *w, int *h);
 void dt_studio_crop_handles(cairo_t *cr, float left, float top, float width, float height, float zoom);
 
 // clang-format off

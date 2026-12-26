@@ -3282,10 +3282,17 @@ static gboolean _exercise(gpointer user_data)
       _key(GDK_KEY_c, 0);
       break;
     case 20:
+    {
       WAIT(s->tab == DS_TAB_SHAPE && gtk_widget_get_mapped(_find(s->sidebar, "studio-aspect")));
       CHECK(!gtk_widget_get_mapped(s->drawer) && dt_studio_tool_active(dt_studio_base_module("crop")));
+      float pw, ph;
+      int w, h;
+      CHECK(dt_dev_get_preview_size(darktable.develop, &pw, &ph));
+      CHECK(dt_studio_crop_dimensions(pw, ph, &w, &h) && w == 384 && h == 256);
+      CHECK(dt_studio_crop_dimensions(.9f * pw, .8f * ph, &w, &h) && w == 345 && h == 204);
       gtk_button_clicked(GTK_BUTTON(s->actions[DS_HEAL]));
       break;
+    }
     case 21:
       WAIT(s->tab == DS_TAB_RETOUCH && _marked(_find(s->sidebar, "studio-retouch-brush")));
       CHECK(!gtk_widget_get_mapped(s->drawer) && dt_studio_tool_active(dt_studio_base_module("retouch")));

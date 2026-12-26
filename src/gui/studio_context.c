@@ -1692,6 +1692,19 @@ void dt_studio_context_update(dt_studio_t *s)
   t->updating = FALSE;
 }
 
+gboolean dt_studio_crop_dimensions(const float width, const float height, int *w, int *h)
+{
+  float pw, ph;
+  int iw, ih;
+  if(!dt_dev_get_preview_size(darktable.develop, &pw, &ph)
+     || !dt_dev_get_processed_size(&darktable.develop->full, &iw, &ih))
+    return FALSE;
+
+  *w = floorf(iw * (width / pw));
+  *h = floorf(ih * (height / ph));
+  return TRUE;
+}
+
 // the guide rectangle is already corrected for orientation, zoom and the
 // active drag. Reconstructing it from history would lag behind the pointer
 void dt_studio_crop_handles(cairo_t *cr, const float left, const float top, const float width,
@@ -1729,14 +1742,12 @@ void dt_studio_crop_handles(cairo_t *cr, const float left, const float top, cons
   cairo_stroke(cr);
 
   // crop supplies the live, exact dimensions under the pointer during a drag
-  float pw = 0.f, ph = 0.f;
+  int cw, ch;
   if(w > 188. && h > 80. && !darktable.control->button_down
-     && dt_dev_get_preview_size(darktable.develop, &pw, &ph) && pw > 0.f && ph > 0.f)
+     && dt_studio_crop_dimensions(width, height, &cw, &ch))
   {
-    int iw = 0, ih = 0;
-    dt_dev_get_processed_size(&darktable.develop->full, &iw, &ih);
     char size[64];
-    g_snprintf(size, sizeof(size), "%d × %d", (int)round(width * iw / pw), (int)round(height * ih / ph));
+    g_snprintf(size, sizeof(size), "%d × %d", cw, ch);
     PangoLayout *layout = pango_cairo_create_layout(cr);
     PangoFontDescription *font = pango_font_description_from_string("Sans Medium");
     pango_font_description_set_absolute_size(font, 12. * PANGO_SCALE);
