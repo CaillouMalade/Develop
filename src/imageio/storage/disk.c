@@ -890,6 +890,7 @@ int set_params(dt_imageio_module_storage_t *self,
   gtk_entry_set_text(GTK_ENTRY(g->entry), d->filename);
   gtk_editable_set_position(GTK_EDITABLE(g->entry), strlen(d->filename));
   dt_bauhaus_combobox_set(g->onsave_action, d->onsave_action);
+  onsave_action_toggle_callback(g->onsave_action, self);
   return 0;
 }
 

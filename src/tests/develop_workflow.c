@@ -591,6 +591,23 @@ static void _disk_job(const dt_imgid_t image, const char *name, const char *form
                            FALSE, "", FALSE, DT_COLORSPACE_SRGB, "", DT_INTENT_PERCEPTUAL, 1000, "0");
 }
 
+static gboolean _test_disk_recipe(void)
+{
+  dt_imageio_module_storage_t *disk = dt_imageio_get_storage_by_name("disk");
+  CHECK(disk != NULL);
+  const char *key = "plugins/imageio/storage/disk/overwrite";
+  dt_conf_set_int(key, 0);
+  dt_imageio_module_data_t *saved = disk->get_params(disk);
+  CHECK(saved != NULL);
+  dt_conf_set_int(key, 1);
+  DT_ENTER_GUI_UPDATE();
+  const int err = disk->set_params(disk, saved, disk->params_size(disk));
+  DT_LEAVE_GUI_UPDATE();
+  disk->free_params(disk, saved);
+  CHECK(!err && dt_conf_get_int(key) == 0);
+  return TRUE;
+}
+
 static gboolean _recipe(const char *name, const char *format, const char *folder)
 {
   dt_lib_module_t *lib = dt_lib_get_module("export");
@@ -1306,6 +1323,7 @@ static gboolean _exercise(gpointer unused)
     case 33:
       dt_selection_select_single(darktable.selection, second);
       CHECK(dt_act_on_get_main_image() == second);
+      CHECK(_test_disk_recipe());
       CHECK(_recipe("batch proof", "tiff", "batch-print"));
       CHECK(_recipe("batch screen", "jpeg", "batch-web"));
       CHECK(g_file_set_contents("batch-print", "busy", -1, NULL));
