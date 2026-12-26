@@ -90,6 +90,7 @@ static struct
   gchar *path;
   gint64 size, time;
   dt_enhance_source_t made_from;
+  dt_hash_t result_hash;
   dt_enhance_buffer_t *full, *mixed;
   float amount;
   // what pipes found out about results: a status by the path of the file
@@ -386,7 +387,8 @@ static gboolean _named(const char *path, const _header_t *h, const int algorithm
   return g_str_has_prefix(name, asset);
 }
 
-uint16_t *dt_enhance_read(const char *path, const int algorithm, const dt_enhance_source_t *source)
+static uint16_t *_read_result(const char *path, const int algorithm, const dt_enhance_source_t *source,
+                              dt_hash_t *result_hash)
 {
   g_autofree gchar *data = NULL;
   gsize len = 0;
@@ -441,7 +443,13 @@ uint16_t *dt_enhance_read(const char *path, const int algorithm, const dt_enhanc
     dt_free_align(pixels);
     return NULL;
   }
+  if(result_hash) *result_hash = dt_hash(DT_INITHASH, sha256, sizeof(sha256));
   return pixels;
+}
+
+uint16_t *dt_enhance_read(const char *path, const int algorithm, const dt_enhance_source_t *source)
+{
+  return _read_result(path, algorithm, source, NULL);
 }
 
 // the file another photo has for this name
@@ -521,7 +529,7 @@ static dt_enhance_status_t _load(const char *path, const dt_imgid_t imgid, const
      && !memcmp(source, &_state.made_from, sizeof(*source)))
     return DT_ENHANCE_READY;
   _forget();
-  _state.full = _new_buffer(dt_enhance_read(path, algorithm, source));
+  _state.full = _new_buffer(_read_result(path, algorithm, source, &_state.result_hash));
   if(!_state.full)
   {
     dt_print(DT_DEBUG_ALWAYS, "[enhance] '%s' is damaged, or the raw file was replaced", path);
@@ -602,6 +610,7 @@ dt_enhance_status_t dt_enhance_pipe_input(dt_dev_pixelpipe_t *pipe, const dt_mip
                          img->raw_white_point ? img->raw_white_point : UINT16_MAX);
     }
     dt_enhance_buffer_t *mixed = status == DT_ENHANCE_READY ? _state.mixed : NULL;
+    const dt_hash_t result_hash = _state.result_hash;
     if(mixed) g_atomic_int_inc(&mixed->users);
     g_mutex_unlock(&_state.lock);
     if(mixed && reduced)
@@ -616,7 +625,8 @@ dt_enhance_status_t dt_enhance_pipe_input(dt_dev_pixelpipe_t *pipe, const dt_mip
     {
       pipe->enhanced = mixed;
       pipe->input = (float *)mixed->data;
-      pipe->input_variant = dt_hash(dt_hash(DT_INITHASH, p->asset, sizeof(p->asset)),
+      // a CPU retry can replace the pixels without changing the asset name
+      pipe->input_variant = dt_hash(dt_hash(result_hash, p->asset, sizeof(p->asset)),
                                     &p->amount, sizeof(p->amount));
     }
     else if(status == DT_ENHANCE_READY)

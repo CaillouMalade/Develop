@@ -467,6 +467,7 @@ typedef struct _output_t
   dt_imageio_module_data_t head;
   int bpp;
   float *pixels;
+  dt_hash_t variant;
 } _output_t;
 
 static int _keep(dt_imageio_module_data_t *data, const char *filename, const void *in,
@@ -475,6 +476,7 @@ static int _keep(dt_imageio_module_data_t *data, const char *filename, const voi
                  const int total, dt_dev_pixelpipe_t *pipe, const gboolean export_masks)
 {
   _output_t *out = (_output_t *)data;
+  out->variant = pipe->input_variant;
   g_free(out->pixels);
   const size_t size = sizeof(float) * 4 * data->width * data->height;
   out->pixels = g_malloc(size);
@@ -497,7 +499,7 @@ static const char *_mime(dt_imageio_module_data_t *data)
   return "memory";
 }
 
-static float *_render(const dt_imgid_t imgid, const int max, const gboolean thumbnail, size_t *samples)
+static _output_t _export(const dt_imgid_t imgid, const int max, const gboolean thumbnail)
 {
   dt_imageio_module_format_t format = { .mime = _mime, .levels = _levels, .bpp = _bpp, .write_image = _keep };
   _output_t out = { .head = { .max_width = max, .max_height = max, .style_append = TRUE }, .bpp = 32 };
@@ -505,8 +507,14 @@ static float *_render(const dt_imgid_t imgid, const int max, const gboolean thum
     (imgid, "memory", &format, (dt_imageio_module_data_t *)&out, TRUE, FALSE, TRUE, FALSE, FALSE, 1.0,
      thumbnail, NULL, FALSE, FALSE, DT_COLORSPACE_LIN_REC2020, NULL, DT_INTENT_LAST, NULL, NULL,
      1, 1, NULL, -1);
-  *samples = (size_t)out.head.width * out.head.height * 4;
   if(failed) assert_null(out.pixels);
+  return out;
+}
+
+static float *_render(const dt_imgid_t imgid, const int max, const gboolean thumbnail, size_t *samples)
+{
+  const _output_t out = _export(imgid, max, thumbnail);
+  *samples = (size_t)out.head.width * out.head.height * 4;
   return out.pixels;
 }
 
@@ -562,6 +570,19 @@ static void test_edit(void **state)
   double small;
   _difference(off, on, 150, &small);
   assert_true(small > .9 * full && small < 1.1 * full);
+
+  // running the same model again on another device can change the pixels under the same name
+  const _output_t first = _export(on, 150, TRUE);
+  assert_true(dt_enhance_write(path, &s, _model, 1, "test@1", raw, TRUE, &error));
+  const _output_t second = _export(on, 150, TRUE);
+  assert_true(dt_enhance_write(path, &s, _model, 1, "test@1", flat, TRUE, &error));
+  const _output_t restored = _export(on, 150, TRUE);
+  assert_true(first.pixels && second.pixels && restored.pixels);
+  assert_true(first.variant && second.variant && first.variant != second.variant);
+  assert_true(first.variant == restored.variant);
+  g_free(first.pixels);
+  g_free(second.pixels);
+  g_free(restored.pixels);
 
   // the raw data was replaced
   dt_enhance_status_t status = dt_enhance_stored(on, asset);
