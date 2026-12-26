@@ -179,6 +179,14 @@ changes (where available).
 - Object masks are now kept with sidecar files switched off. They are
   stored with the library.
 
+- Develop can remove the noise of a raw file with an AI model inside the
+  edit, without a second file. Turn on AI Denoise in Details > Noise
+  Reduction and set the amount, which changes at once. The model runs a
+  single time for each photo, also for those you copy the edit to, and
+  an export waits for it. This needs a raw denoise model and works with
+  Bayer raw files so far. Preferences > Storage shows the space the
+  results take.
+
 - Develop now moves between its states with short animations. Tool
   sections slide open and shut, the tool tabs, drawers, browser and
   review panels fade in, and buttons, check marks and thumbnails ease
