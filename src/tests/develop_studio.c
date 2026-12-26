@@ -11,6 +11,7 @@
 #include "common/delivery.h"
 #include "common/dtdata.h"
 #include "common/edit_batch.h"
+#include "common/enhance.h"
 #include "common/exif.h"
 #include "common/history.h"
 #include "common/image.h"
@@ -22,6 +23,7 @@
 #include "control/conf.h"
 #include "control/control.h"
 #include "control/jobs/control_jobs.h"
+#include "control/jobs/enhance_jobs.h"
 #include "develop/blend.h"
 #include "develop/develop.h"
 #include "develop/frame.h"
@@ -34,6 +36,7 @@
 #include "gui/studio_private.h"
 #include "gui/studio_files.h"
 #include "gui/gtkentry.h"
+#include "gui/preferences.h"
 #include "imageio/imageio_module.h"
 #include "libs/lib.h"
 #include "views/view.h"
@@ -4642,9 +4645,8 @@ static gchar *_export_file(const char *folder, const int i)
 }
 
 // a checksum of the pixels of a finished export
-static gchar *_exported(const char *folder, const int i)
+static gchar *_picture(const char *file)
 {
-  g_autofree gchar *file = _export_file(folder, i);
   gchar *sum = NULL;
   cairo_surface_t *surface = cairo_image_surface_create_from_png(file);
   if(cairo_surface_status(surface) == CAIRO_STATUS_SUCCESS)
@@ -4653,6 +4655,12 @@ static gchar *_exported(const char *folder, const int i)
                                         * cairo_image_surface_get_height(surface));
   cairo_surface_destroy(surface);
   return sum;
+}
+
+static gchar *_exported(const char *folder, const int i)
+{
+  g_autofree gchar *file = _export_file(folder, i);
+  return _picture(file);
 }
 
 #define MASKS 8
@@ -5132,6 +5140,957 @@ static gboolean _without_ai(gpointer data)
 #endif // HAVE_AI
 #undef MASKS
 
+/* AI denoise */
+
+#define PHOTOS 6 // the last one is no raw
+
+static gboolean _denoise_photos(dt_studio_t *s, dt_imgid_t *ids)
+{
+  GList *order = dt_studio_browser_order(s);
+  gboolean ok = g_list_length(order) == PHOTOS;
+  for(GList *it = order; it && ok; it = it->next)
+  {
+    const dt_image_t *image = dt_image_cache_get(GPOINTER_TO_INT(it->data), 'r');
+    const int i = image->filename[strlen("noisy-")] - '0';
+    dt_image_cache_read_release(image);
+    ok = i >= 0 && i < PHOTOS;
+    if(ok) ids[i] = GPOINTER_TO_INT(it->data);
+  }
+  g_list_free(order);
+  return ok;
+}
+
+static gboolean _denoise_line(dt_studio_t *s, const char *status, const char *action)
+{
+  const char *line = _label(s->sidebar, "studio-ai-denoise-status");
+  const char *button = _label(s->sidebar, "studio-ai-denoise-action");
+  if(g_str_has_prefix(line, status) && !!*line == !!*status && !strcmp(button, action)) return TRUE;
+  g_printerr("AI denoise shows '%s' and '%s', expected '%s' and '%s'\n", line, button, status, action);
+  return FALSE;
+}
+
+// the section reaches below the window
+static gboolean _capture_denoise(dt_studio_t *s, const char *name)
+{
+  return _capture(gtk_widget_get_parent(_find(s->sidebar, "studio-ai-denoise-row")), name);
+}
+
+static dt_enhance_status_t _denoise_status(void)
+{
+  return dt_enhance_state(darktable.develop->image_storage.id, NULL, NULL, NULL);
+}
+
+static gchar *_noisy(const int i)
+{
+  g_autofree gchar *name = g_strdup_printf("noisy-%d.png", i);
+  g_autofree gchar *file = g_build_filename(g_getenv("DEVELOP_TEST_ROOT"), "denoise-export", name, NULL);
+  return _picture(file);
+}
+
+static void _forget_noisy(const int i)
+{
+  g_autofree gchar *name = g_strdup_printf("noisy-%d.png", i);
+  g_autofree gchar *file = g_build_filename(g_getenv("DEVELOP_TEST_ROOT"), "denoise-export", name, NULL);
+  g_unlink(file);
+}
+
+static gboolean _exporting(void)
+{
+  dt_pthread_mutex_lock(&darktable.control->progress_system.mutex);
+  const gboolean busy = darktable.control->progress_system.list_length > 0;
+  dt_pthread_mutex_unlock(&darktable.control->progress_system.mutex);
+  return busy;
+}
+
+#ifdef HAVE_AI
+// bring a control into view, where its next frames are painted
+static gint64 _show_control(GtkWidget *widget)
+{
+  GtkWidget *view = gtk_widget_get_ancestor(widget, GTK_TYPE_SCROLLED_WINDOW);
+  int x, y;
+  if(!view || !gtk_widget_translate_coordinates(widget, view, 0, 0, &x, &y)) return G_MAXINT64;
+  GtkAdjustment *scroll = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(view));
+  gtk_adjustment_set_value(scroll, gtk_adjustment_get_value(scroll) + y - gtk_widget_get_allocated_height(view) / 2);
+  return g_get_monotonic_time() + G_USEC_PER_SEC;
+}
+
+// what the window shows, not a new drawing of it: does the check mark agree with the state?
+static gboolean _shows_check(GtkWidget *toggle, const gboolean on, const char *name)
+{
+  GtkWidget *view = gtk_widget_get_ancestor(toggle, GTK_TYPE_SCROLLED_WINDOW);
+  GtkWidget *box = _child(_child(toggle, 0), 0);
+  GdkWindow *window = gtk_widget_get_window(gtk_widget_get_toplevel(toggle));
+  const int w = gtk_widget_get_allocated_width(box), h = gtk_widget_get_allocated_height(box);
+  int x, y, left, top;
+  if(!view || !gtk_widget_translate_coordinates(box, gtk_widget_get_toplevel(toggle), 0, 0, &x, &y)
+     || !gtk_widget_translate_coordinates(view, gtk_widget_get_toplevel(toggle), 0, 0, &left, &top)
+     || y < top || y + h > top + gtk_widget_get_allocated_height(view)) return FALSE;
+  g_autoptr(GdkPixbuf) seen = gdk_pixbuf_get_from_window(window, x, y, w, h);
+  g_autoptr(GdkPixbuf) panel = gdk_pixbuf_get_from_window(window, left, top, gtk_widget_get_allocated_width(view),
+                                                          gtk_widget_get_allocated_height(view));
+  if(!seen || !panel) return FALSE;
+  int orange = 0, painted = 0;
+  const int channels = gdk_pixbuf_get_n_channels(seen);
+  for(int j = 0; j < gdk_pixbuf_get_height(seen); j++)
+    for(int i = 0; i < gdk_pixbuf_get_width(seen); i++)
+    {
+      const guchar *p = gdk_pixbuf_read_pixels(seen) + j * gdk_pixbuf_get_rowstride(seen) + i * channels;
+      orange += p[0] > p[2] + 100;
+      painted += p[1] > 100;
+    }
+  const gboolean active = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(toggle));
+  g_print("%s: %s is %s, and the window shows %d orange of %d painted pixels\n", name,
+          gtk_widget_get_name(toggle), active ? "on" : "off", orange, painted);
+  return gdk_pixbuf_save(panel, name, "png", NULL, NULL) && active == on && painted > 20
+         && (on ? orange > w * h / 4 : !orange);
+}
+
+
+// the pixels a pipe shows. A screen pipe has no backbuf, it publishes a frame
+static cairo_surface_t *_seen_by(dt_dev_pixelpipe_t *pipe)
+{
+  dt_frame_t *frame = dt_dev_pixelpipe_frame(pipe);
+  cairo_surface_t *shown = frame ? dt_frame_surface(frame, NULL) : NULL, *copy = NULL;
+  if(shown)
+  {
+    copy = cairo_image_surface_create(CAIRO_FORMAT_RGB24, cairo_image_surface_get_width(shown),
+                                      cairo_image_surface_get_height(shown));
+    cairo_t *cr = cairo_create(copy);
+    cairo_set_source_surface(cr, shown, 0, 0);
+    cairo_paint(cr);
+    cairo_destroy(cr);
+    cairo_surface_flush(copy);
+  }
+  dt_frame_unref(frame);
+  return copy;
+}
+
+static cairo_surface_t *_seen(void)
+{
+  return _seen_by(darktable.develop->full.pipe);
+}
+
+// how far a is from the part of b whose corner is at x, y: the mean over all
+// samples, and the largest difference. -1 when it does not lie in b
+static double _apart(cairo_surface_t *a, cairo_surface_t *b, const int x, const int y, int *most)
+{
+  if(most) *most = 255;
+  if(!a || !b) return -1.;
+  const int width = cairo_image_surface_get_width(a), height = cairo_image_surface_get_height(a);
+  if(x < 0 || y < 0 || x + width > cairo_image_surface_get_width(b)
+     || y + height > cairo_image_surface_get_height(b)) return -1.;
+  int largest = 0;
+  gint64 sum = 0;
+  for(int row = 0; row < height; row++)
+  {
+    const uint8_t *p = cairo_image_surface_get_data(a) + (size_t)row * cairo_image_surface_get_stride(a);
+    const uint8_t *q = cairo_image_surface_get_data(b) + (size_t)(row + y) * cairo_image_surface_get_stride(b)
+                       + 4 * x;
+    for(int k = 0; k < 4 * width; k++)
+    {
+      if(k % 4 == 3) continue;
+      const int d = abs(p[k] - q[k]);
+      sum += d;
+      largest = MAX(largest, d);
+    }
+  }
+  if(most) *most = largest;
+  return (double)sum / (3. * width * height);
+}
+
+// with OpenCL some stages can move between the processor and the device, which
+// round differently
+static gboolean _looks_in(dt_dev_pixelpipe_t *pipe, cairo_surface_t *expected)
+{
+  cairo_surface_t *now = _seen_by(pipe);
+  int most;
+  const gboolean same = now && expected
+    && cairo_image_surface_get_width(now) == cairo_image_surface_get_width(expected)
+    && cairo_image_surface_get_height(now) == cairo_image_surface_get_height(expected)
+    && _apart(now, expected, 0, 0, &most) >= 0. && most <= (dt_opencl_is_enabled() ? 1 : 0);
+  if(now) cairo_surface_destroy(now);
+  return same;
+}
+
+static gboolean _looks(cairo_surface_t *expected)
+{
+  return _looks_in(darktable.develop->full.pipe, expected);
+}
+
+static dt_enhance_progress_t _denoise_progress(void)
+{
+  dt_enhance_progress_t progress;
+  dt_enhance_progress(&progress);
+  return progress;
+}
+
+static gboolean _denoise_pill(dt_studio_t *s, const char *text)
+{
+  const char *shown = gtk_label_get_text(GTK_LABEL(gtk_bin_get_child(GTK_BIN(s->enhance_pill))));
+  if(gtk_widget_get_mapped(s->enhance_pill) && !g_strcmp0(shown, text)) return TRUE;
+  g_printerr("AI denoise shows '%s', expected '%s'\n", shown, text);
+  return FALSE;
+}
+
+static gchar *_result_file(const dt_imgid_t id)
+{
+  char path[PATH_MAX] = { 0 };
+  dt_iop_module_t *m = dt_studio_base_module("developenhance");
+  dt_enhance_path(id, ((dt_enhance_params_t *)m->params)->asset, FALSE, path, sizeof(path));
+  return g_strdup(path);
+}
+
+static gboolean _look_at_storage(gpointer seen)
+{
+  GList *windows = gtk_window_list_toplevels();
+  GtkWidget *dialog = NULL;
+  for(GList *l = windows; l; l = l->next)
+    if(GTK_IS_DIALOG(l->data) && gtk_widget_get_mapped(l->data)) dialog = l->data;
+  g_list_free(windows);
+  if(!dialog) return G_SOURCE_CONTINUE;
+  GtkWidget *usage = _find(dialog, "preferences-enhance-usage"), *delete = _find(dialog, "preferences-enhance-delete");
+  if(usage && delete)
+  {
+    gtk_stack_set_visible_child_name(GTK_STACK(gtk_widget_get_ancestor(usage, GTK_TYPE_STACK)), "storage");
+    while(gtk_events_pending()) gtk_main_iteration();
+    g_autofree gchar *audit = g_strdup(g_getenv("DEVELOP_AUDIT_CONTROLS"));
+    g_unsetenv("DEVELOP_AUDIT_CONTROLS");
+    gboolean ok = _capture(dialog, "denoise-storage.png");
+    if(audit) g_setenv("DEVELOP_AUDIT_CONTROLS", audit, TRUE);
+    gint64 before, used, unused;
+    dt_enhance_usage(NO_IMGID, &before, &unused);
+    ok = ok && unused > 0 && gtk_widget_is_sensitive(delete);
+    gtk_button_clicked(GTK_BUTTON(delete));
+    dt_enhance_usage(NO_IMGID, &used, &unused);
+    ok = ok && !unused && used > 0 && used < before && !gtk_widget_is_sensitive(delete);
+    *(gint *)seen = ok ? 1 : -1;
+  }
+  else *(gint *)seen = -1;
+  gtk_dialog_response(GTK_DIALOG(dialog), GTK_RESPONSE_CLOSE);
+  return G_SOURCE_REMOVE;
+}
+
+static gboolean _is_full_size(void)
+{
+  dt_frame_t *frame = dt_dev_pixelpipe_frame(darktable.develop->full.pipe);
+  const gboolean full = frame && fabsf(dt_frame_geometry(frame)->scale - 1.f) < .001f;
+  dt_frame_unref(frame);
+  return full;
+}
+
+static int _gpu_events(void)
+{
+  int events = 0;
+#ifdef HAVE_OPENCL
+  for(int i = 0; dt_opencl_is_enabled() && i < darktable.opencl->num_devs; i++)
+    events += darktable.opencl->dev[i].totalevents;
+#endif
+  return events;
+}
+
+static gboolean _find_export(const char *folder)
+{
+  g_autofree gchar *file = g_build_filename(g_getenv("DEVELOP_TEST_ROOT"), folder, "noisy-0.png", NULL);
+  return g_file_test(file, G_FILE_TEST_EXISTS);
+}
+
+static void _drop_export(const char *folder)
+{
+  g_autofree gchar *file = g_build_filename(g_getenv("DEVELOP_TEST_ROOT"), folder, "noisy-0.png", NULL);
+  g_unlink(file);
+}
+
+// the viewer shows the photo as it is exported, at 100% pixel by pixel, and
+// fitted without another color or place
+static gboolean _shows_export(const char *folder, const gboolean fit)
+{
+  g_autofree gchar *file = g_build_filename(g_getenv("DEVELOP_TEST_ROOT"), folder, "noisy-0.png", NULL);
+  cairo_surface_t *shown = _seen(), *out = cairo_image_surface_create_from_png(file);
+  if(!shown || cairo_surface_status(out) != CAIRO_STATUS_SUCCESS) return FALSE;
+  const int width = cairo_image_surface_get_width(shown), height = cairo_image_surface_get_height(shown);
+  const int out_width = cairo_image_surface_get_width(out), out_height = cairo_image_surface_get_height(out);
+  // of the picture as it is, or a pixel off in each direction
+  double apart[5] = { 0. };
+  int most = 0;
+  for(int i = 0; i < 5; i++)
+  {
+    const int dx = i == 1 ? -1 : i == 2 ? 1 : 0, dy = i == 3 ? -1 : i == 4 ? 1 : 0;
+    cairo_surface_t *part = cairo_image_surface_create(CAIRO_FORMAT_RGB24, width, height);
+    cairo_t *cr = cairo_create(part);
+    if(fit)
+    {
+      cairo_translate(cr, dx, dy);
+      cairo_scale(cr, (double)width / out_width, (double)height / out_height);
+      cairo_set_source_surface(cr, out, 0, 0);
+      cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_GOOD);
+      cairo_pattern_set_extend(cairo_get_source(cr), CAIRO_EXTEND_PAD);
+    }
+    else cairo_set_source_surface(cr, out, dx - (out_width - width) / 2, dy - (out_height - height) / 2);
+    cairo_paint(cr);
+    cairo_destroy(cr);
+    cairo_surface_flush(part);
+    int largest;
+    apart[i] = _apart(shown, part, 0, 0, &largest);
+    if(!i) most = largest;
+    cairo_surface_destroy(part);
+  }
+  cairo_surface_destroy(shown);
+  cairo_surface_destroy(out);
+  g_print("%s: viewer %dx%d and export %dx%d differ by %.3f of 255 on average, %d at most, a pixel off by %.3f\n",
+          folder, width, height, out_width, out_height, apart[0], most,
+          MIN(MIN(apart[1], apart[2]), MIN(apart[3], apart[4])));
+  for(int i = 1; i < 5; i++) if(apart[0] >= apart[i]) return FALSE;
+  return apart[0] < (fit ? 2. : .5);
+}
+
+// what is shown after changes faster than a render, fitted and at 100%, is what
+// the same settings showed when there was time, and what is exported. Run on
+// the processor and with OpenCL
+static gboolean _denoise_pixels(gpointer phase)
+{
+  enum { OFF, HALF, FULL, STATES };
+  static dt_imgid_t ids[PHOTOS];
+  static cairo_surface_t *shown[2][STATES];
+  static int size, state, storm, events;
+  static gint64 started;
+  static const char *const names[STATES] = { "off", "50", "100" };
+  const gboolean gpu = !strcmp(phase, "denoise-opencl");
+  const char *folder = gpu ? "denoise-opencl" : "denoise-cpu";
+  dt_studio_t *s = dt_studio_instance();
+  CHECK(s && dt_studio_active());
+  _activate(s->window);
+  if(step && !_settled(s))
+  {
+    CHECK(g_get_monotonic_time() < deadline);
+    return G_SOURCE_CONTINUE;
+  }
+  GtkWidget *toggle = _find(s->sidebar, "studio-ai-denoise");
+  const char *const amount = "studio-developenhance-amount";
+  dt_iop_module_t *m = dt_studio_base_module("developenhance");
+  const dt_enhance_params_t *p = m ? (dt_enhance_params_t *)m->params : NULL;
+  switch(step++)
+  {
+    case 0:
+      // it starts in the background, and compiles its kernels the first time
+      if(gpu && !dt_opencl_is_enabled())
+      {
+        if(!started) started = g_get_monotonic_time();
+        if(g_get_monotonic_time() - started < 90 * G_USEC_PER_SEC)
+        {
+          step = 0;
+          return G_SOURCE_CONTINUE;
+        }
+        g_print("AI denoise with OpenCL was NOT tested: there is no device\n");
+        return _end();
+      }
+      break;
+    case 1:
+      WAIT(s->count == PHOTOS && s->ready);
+      CHECK(_denoise_photos(s, ids));
+      dt_studio_select(ids[0], 0);
+      dt_selection_select_single(darktable.selection, ids[0]);
+      break;
+    case 2:
+      WAIT(_ready(s, ids[0]) && _rendered(s));
+      dt_studio_tab(DS_TAB_REFINE);
+      CHECK(_open_section(s, "studio-section-denoise"));
+      break;
+    case 3:
+      WAIT(_rendered(s) && gtk_widget_get_mapped(toggle) && _denoise_status() == DT_ENHANCE_READY);
+      events = _gpu_events();
+      if(!size) CHECK(darktable.develop->full.zoom == DT_ZOOM_FIT && !_is_full_size());
+      CHECK(_edit(s, amount, "100"));
+      break;
+    case 4:
+      WAIT(_rendered(s) && p->amount == 100.f && _is_full_size() == !!size);
+      shown[size][FULL] = _seen();
+      CHECK(_edit(s, amount, "50"));
+      break;
+    case 5:
+      WAIT(_rendered(s) && p->amount == 50.f);
+      shown[size][HALF] = _seen();
+      CHECK(_click(toggle, .5, .5));
+      break;
+    case 6:
+      WAIT(_rendered(s) && !m->enabled);
+      shown[size][OFF] = _seen();
+      // each is another picture, and a half is between the two
+      const double all = _apart(shown[size][OFF], shown[size][FULL], 0, 0, NULL);
+      const double part = _apart(shown[size][OFF], shown[size][HALF], 0, 0, NULL);
+      CHECK(part > .1 && all > 1.5 * part);
+      storm = 0;
+      CHECK(_click(toggle, .5, .5));
+      break;
+    case 7:
+      // settings change many times between two renders, and end anywhere
+      WAIT(_rendered(s) && m->enabled && gtk_widget_is_sensitive(_child(_find(s->sidebar, amount), 2)));
+      CHECK(_edit(s, amount, "100"));
+      CHECK(_edit(s, amount, "50"));
+      CHECK(_edit(s, amount, "100"));
+      CHECK(_click(toggle, .5, .5));
+      CHECK(_click(toggle, .5, .5));
+      for(int i = 0; i < storm; i++) _key(GDK_KEY_z, GDK_CONTROL_MASK);
+      for(int i = 0; i < storm / 2; i++) _key(GDK_KEY_y, GDK_CONTROL_MASK);
+      break;
+    case 8:
+      // the redraw a change asks for may not have started
+      WAIT(_rendered(s));
+      state = !m->enabled ? OFF : p->amount == 50.f ? HALF : p->amount == 100.f ? FULL : STATES;
+      CHECK(state < STATES);
+      WAIT(_looks(shown[size][state]));
+      g_print("%s at %s: %d undone after rapid changes shows %s\n", folder, size ? "100%" : "fit", storm - storm / 2,
+              names[state]);
+      if(m->enabled == (storm == 7)) CHECK(_click(toggle, .5, .5));
+      if(storm++ < 7) step = 7;
+      break;
+    case 9:
+      WAIT(_rendered(s) && _looks(shown[size][OFF]) && !m->enabled);
+      dt_dev_write_history(darktable.develop);
+      _export_png(ids, 1, folder);
+      break;
+    case 10:
+      WAIT(!_exporting() && _find_export(folder));
+      CHECK(_shows_export(folder, !size));
+      _drop_export(folder);
+      CHECK(_click(toggle, .5, .5));
+      break;
+    case 11:
+      WAIT(_rendered(s) && gtk_widget_is_sensitive(_child(_find(s->sidebar, amount), 2)));
+      CHECK(_edit(s, amount, "100"));
+      break;
+    case 12:
+      WAIT(_rendered(s) && _looks(shown[size][FULL]));
+      dt_dev_write_history(darktable.develop);
+      _export_png(ids, 1, folder);
+      break;
+    case 13:
+      WAIT(!_exporting() && _find_export(folder));
+      CHECK(_shows_export(folder, !size));
+      _drop_export(folder);
+      if(gpu)
+      {
+        CHECK(_gpu_events() > events);
+        g_print("OpenCL ran %d kernels and copies for it\n", _gpu_events() - events);
+      }
+      if(size++)
+      {
+        g_print("%s: rapid changes showed no old picture, and the viewer matched the export\n", folder);
+        return _end();
+      }
+      _key(GDK_KEY_period, 0);
+      break;
+    case 14:
+      WAIT(darktable.develop->full.zoom != DT_ZOOM_FIT && _rendered(s) && _is_full_size());
+      step = 3;
+      break;
+    default: return _fail("unexpected denoise step", __LINE__);
+  }
+  deadline = g_get_monotonic_time() + 20 * G_USEC_PER_SEC;
+  return G_SOURCE_CONTINUE;
+}
+
+static gboolean _denoise(gpointer phase)
+{
+  static dt_imgid_t ids[PHOTOS];
+  static cairo_surface_t *off, *half, *full, *loupe;
+  static gchar *exported[PHOTOS];
+  static gint64 start;
+  static int rows, seen;
+  const gboolean reopen = !strcmp(phase, "denoise-reopen"), none = !strcmp(phase, "denoise-none");
+  dt_studio_t *s = dt_studio_instance();
+  CHECK(s && dt_studio_active());
+  _activate(s->window);
+  if(step && !_settled(s))
+  {
+    CHECK(g_get_monotonic_time() < deadline);
+    return G_SOURCE_CONTINUE;
+  }
+  GtkWidget *toggle = _find(s->sidebar, "studio-ai-denoise");
+  GtkWidget *profiled = _find(s->sidebar, "studio-enhanced-denoise");
+  static gint64 painted;
+  switch(step++)
+  {
+    case 0:
+    {
+      if(reopen || none) break;
+      const char *root = g_getenv("DEVELOP_TEST_ROOT");
+      g_autofree gchar *dest = g_build_filename(root, "denoise-session", NULL);
+      dt_conf_set_string("session/base_directory_pattern", dest);
+      GList *files = NULL;
+      for(int i = PHOTOS - 1; i >= 0; i--)
+      {
+        g_autofree gchar *name = g_strdup_printf("noisy-%d.%s", i, i == PHOTOS - 1 ? "png" : "dng");
+        files = g_list_prepend(files, g_build_filename(root, "denoise-card", name, NULL));
+      }
+      dt_control_import(files, NULL, FALSE);
+      break;
+    }
+    case 1:
+      WAIT(s->count == PHOTOS && s->ready);
+      CHECK(_denoise_photos(s, ids));
+      dt_studio_select(ids[none ? 1 : 0], 0);
+      dt_selection_select_single(darktable.selection, ids[none ? 1 : 0]);
+      break;
+    case 2:
+      WAIT(_ready(s, ids[none ? 1 : 0]) && s->selected == 1 && _rendered(s));
+      dt_studio_tab(DS_TAB_REFINE);
+      CHECK(_open_section(s, "studio-section-denoise"));
+      step = none ? 60 : reopen ? 50 : 3;
+      break;
+    case 3:
+      WAIT(_rendered(s) && gtk_widget_get_mapped(toggle));
+      CHECK(gtk_widget_is_sensitive(toggle) && !gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(toggle)));
+      CHECK(_denoise_line(s, "", "") && !gtk_widget_get_mapped(s->enhance_pill));
+      CHECK(!gtk_widget_is_sensitive(_find(s->sidebar, "studio-developenhance-amount")));
+      dt_dev_write_history(darktable.develop);
+      rows = darktable.develop->history_end;
+      off = _seen();
+      _hold_model(TRUE);
+      CHECK(_click(toggle, .5, .5));
+      break;
+    case 4:
+      WAIT(_denoise_status() == DT_ENHANCE_PENDING && dt_enhance_working(ids[0]) && _rendered(s)
+           && g_str_has_prefix(_label(s->sidebar, "studio-ai-denoise-status"), "Denoising..."));
+      CHECK(darktable.develop->history_end == rows + 1 && _looks(off));
+      CHECK(_denoise_line(s, "Denoising... 0%", "Cancel"));
+      CHECK(_capture(s->window, "denoise-pending.png") && _capture_denoise(s, "denoise-pending-panel.png"));
+      _key(GDK_KEY_z, GDK_CONTROL_MASK);
+      break;
+    case 5:
+      // the result comes after the tool it was meant for is off
+      WAIT(_denoise_status() == DT_ENHANCE_OFF);
+      _hold_model(FALSE);
+      start = g_get_monotonic_time();
+      break;
+    case 6:
+      WAIT(!_exporting() && g_get_monotonic_time() - start > G_USEC_PER_SEC && _rendered(s));
+      CHECK(_looks(off) && _denoise_line(s, "", ""));
+      _key(GDK_KEY_y, GDK_CONTROL_MASK);
+      break;
+    case 7:
+WAIT(_denoise_status() == DT_ENHANCE_READY && _rendered(s) && !_looks(off));
+      // finishing is no step
+      CHECK(darktable.develop->history_end == rows + 1 && _denoise_line(s, "", ""));
+      half = _seen();
+      CHECK(_edit(s, "studio-developenhance-amount", "100"));
+      break;
+    case 8:
+      WAIT(_rendered(s) && !_looks(half));
+      CHECK(!dt_enhance_working(ids[0]) && !_looks(off));
+      full = _seen();
+      CHECK(_capture(s->window, "denoise-ready.png"));
+      // faster than any of them can be shown
+      for(int i = 0; i < 6; i++)
+      {
+        _key(GDK_KEY_z, GDK_CONTROL_MASK);
+        _key(GDK_KEY_z, GDK_CONTROL_MASK);
+        _key(GDK_KEY_y, GDK_CONTROL_MASK);
+        if(i % 2) _key(GDK_KEY_y, GDK_CONTROL_MASK);
+        else _key(GDK_KEY_z, GDK_CONTROL_MASK), _key(GDK_KEY_y, GDK_CONTROL_MASK), _key(GDK_KEY_y, GDK_CONTROL_MASK);
+      }
+      break;
+    case 9:
+      WAIT(_rendered(s) && _looks(full));
+      _key(GDK_KEY_z, GDK_CONTROL_MASK);
+      break;
+    case 10:
+      WAIT(_rendered(s) && _looks(half));
+      _key(GDK_KEY_z, GDK_CONTROL_MASK);
+      break;
+    case 11:
+      WAIT(_rendered(s) && _looks(off));
+      CHECK(!gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(toggle)));
+      _key(GDK_KEY_y, GDK_CONTROL_MASK);
+      _key(GDK_KEY_y, GDK_CONTROL_MASK);
+      break;
+    case 12:
+    {
+      // holding the focus view shows it without the tool, there only
+      GtkWidget *view = _find(s->sidebar, "studio-focus-pixels");
+      dt_dev_pixelpipe_t *pipe = darktable.develop->preview2.pipe;
+      WAIT(_rendered(s) && _looks(full) && view && gtk_widget_get_mapped(view)
+           && darktable.develop->preview2.widget == view && _pipe_rendered(pipe, ids[0])
+           && pipe->input_timestamp >= darktable.develop->full.pipe->input_timestamp);
+      loupe = _seen_by(pipe);
+      _send(view, GDK_BUTTON_PRESS, 30, 30, 0, 0);
+      step = 40;
+      break;
+    }
+    case 40:
+      WAIT(_pipe_rendered(darktable.develop->preview2.pipe, ids[0])
+           && !_looks_in(darktable.develop->preview2.pipe, loupe));
+      CHECK(_looks(full) && _capture(s->window, "denoise-hold.png"));
+      _send(_find(s->sidebar, "studio-focus-pixels"), GDK_BUTTON_RELEASE, 30, 30, GDK_BUTTON1_MASK, 0);
+      break;
+    case 41:
+      WAIT(_pipe_rendered(darktable.develop->preview2.pipe, ids[0])
+           && _looks_in(darktable.develop->preview2.pipe, loupe));
+      CHECK(!gtk_widget_get_mapped(_find(s->sidebar, "studio-ai-denoise-single")));
+      CHECK(_click(_find(s->sidebar, "studio-enhanced-denoise"), .5, .5));
+      step = 13;
+      break;
+    case 13:
+      WAIT(_rendered(s) && gtk_widget_get_mapped(_find(s->sidebar, "studio-ai-denoise-single")));
+      CHECK(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(toggle)));
+      CHECK(_capture(s->window, "denoise-both.png"));
+      painted = _show_control(profiled);
+      step = 42;
+      break;
+    case 42:
+      WAIT(g_get_monotonic_time() > painted);
+      CHECK(dt_studio_base_module("denoiseprofile")->enabled && _shows_check(profiled, TRUE, "denoise-check-on.png"));
+      CHECK(_capture_denoise(s, "denoise-both-panel.png"));
+      gtk_button_clicked(GTK_BUTTON(_find(s->sidebar, "studio-ai-denoise-single")));
+      break;
+    case 43:
+      WAIT(_rendered(s) && !gtk_widget_get_mapped(_find(s->sidebar, "studio-ai-denoise-single")));
+      painted = _show_control(profiled);
+      break;
+    case 44:
+      WAIT(g_get_monotonic_time() > painted);
+      CHECK(!dt_studio_base_module("denoiseprofile")->enabled && _shows_check(profiled, FALSE, "denoise-check-off.png"));
+      CHECK(_click(profiled, .5, .5));
+      painted = g_get_monotonic_time() + G_USEC_PER_SEC;
+      break;
+    case 45:
+      WAIT(_rendered(s) && g_get_monotonic_time() > painted);
+      CHECK(dt_studio_base_module("denoiseprofile")->enabled && _shows_check(profiled, TRUE, "denoise-check-on-again.png"));
+      CHECK(_click(profiled, .5, .5));
+      painted = g_get_monotonic_time() + G_USEC_PER_SEC;
+      break;
+    case 46:
+      WAIT(_rendered(s) && g_get_monotonic_time() > painted);
+      CHECK(_shows_check(profiled, FALSE, "denoise-check-off-again.png"));
+      painted = _show_control(toggle);
+      step = 14;
+      break;
+    case 14:
+      WAIT(_rendered(s) && g_get_monotonic_time() > painted);
+      CHECK(!dt_studio_base_module("denoiseprofile")->enabled && _looks(full));
+      _hold_model(TRUE);
+      gtk_button_clicked(GTK_BUTTON(_child(_find(s->sidebar, "studio-ai-denoise-row"), 1)));
+      break;
+    case 15:
+      CHECK(_capture(s->window, "denoise-menu.png"));
+      CHECK(_popup_click(s, "studio-ai-denoise-again"));
+      break;
+    case 16:
+      WAIT(g_str_has_prefix(_label(s->sidebar, "studio-ai-denoise-status"), "Denoising..."));
+      CHECK(_looks(full));
+      gtk_button_clicked(GTK_BUTTON(_find(s->sidebar, "studio-ai-denoise-action")));
+      break;
+    case 17:
+      // the result there was is used on
+      WAIT(!dt_enhance_working(ids[0]) && !*_label(s->sidebar, "studio-ai-denoise-status"));
+      _hold_model(FALSE);
+      CHECK(_denoise_status() == DT_ENHANCE_READY);
+      break;
+    case 18:
+      WAIT(_rendered(s) && _looks(full) && !_exporting());
+      dt_studio_copy(FALSE);
+      _hold_model(TRUE);
+      _select_first(ids, PHOTOS);
+      break;
+    case 19:
+      WAIT(s->selected == PHOTOS);
+      dt_studio_apply(FALSE);
+      break;
+    case 20:
+      WAIT(_denoise_progress().running && _denoise_progress().total == PHOTOS - 1 && dt_enhance_working(ids[1]));
+      WAIT(_denoise_pill(s, "0 of 5 photos denoised"));
+      CHECK(_capture(s->window, "denoise-batch.png"));
+      _hold_model(FALSE);
+      break;
+    case 21:
+      WAIT(!_denoise_progress().running && _settled(s) && _denoise_progress().done == PHOTOS - 2);
+      CHECK(_denoise_progress().issues == 1);
+      WAIT(_denoise_pill(s, "4 of 5 photos denoised, review 1"));
+      gtk_button_clicked(GTK_BUTTON(s->enhance_pill));
+      break;
+    case 22:
+      CHECK(_popup_click(s, "studio-enhance-review"));
+      break;
+    case 23:
+      WAIT(s->count == 1 && s->ready && _ready(s, ids[PHOTOS - 1]) && _rendered(s));
+      // the pasted settings do nothing here, and can only be turned off
+      CHECK(gtk_widget_is_sensitive(toggle) && gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(toggle)));
+      CHECK(_denoise_line(s, "AI denoise isn't available for this file yet", "Denoise a copy"));
+      CHECK(_capture(s->window, "denoise-unsupported.png") && _capture_denoise(s, "denoise-unsupported-panel.png"));
+      gtk_button_clicked(GTK_BUTTON(_find(s->sidebar, "studio-ai-denoise-action")));
+      CHECK(s->drawer_panel && !strcmp(s->drawer_panel->plugin_name, "neural_restore"));
+      dt_studio_drawer_close();
+      painted = _show_control(profiled);
+      step = 47;
+      break;
+    case 47:
+      WAIT(g_get_monotonic_time() > painted);
+      CHECK(_shows_check(profiled, dt_studio_base_module("denoiseprofile")->enabled, "denoise-check-unsupported.png"));
+      gtk_button_clicked(GTK_BUTTON(toggle));
+      gtk_button_clicked(GTK_BUTTON(s->enhance_pill));
+      painted = _show_control(toggle);
+      step = 24;
+      break;
+    case 24:
+      WAIT(!gtk_widget_is_sensitive(toggle) && !gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(toggle)));
+      CHECK(_popup_click(s, "studio-enhance-dismiss"));
+      break;
+    case 25:
+      WAIT(s->count == PHOTOS && !gtk_widget_get_mapped(s->enhance_pill));
+      dt_studio_select(ids[1], 0);
+      dt_selection_select_single(darktable.selection, ids[1]);
+      break;
+    case 26:
+      WAIT(_ready(s, ids[1]) && _rendered(s) && _denoise_status() == DT_ENHANCE_READY);
+      dt_dev_write_history(darktable.develop);
+      _export_png(ids, 5, "denoise-export");
+      break;
+    case 27:
+    {
+      gboolean all = TRUE;
+      for(int i = 0; i < 5; i++)
+      {
+        g_free(exported[i]);
+        exported[i] = _noisy(i);
+        all &= exported[i] != NULL;
+      }
+      WAIT(all && !_exporting());
+      // one byte in the middle of the result
+      g_autofree gchar *file = _result_file(ids[1]);
+      gchar *data = NULL;
+      gsize len = 0;
+      CHECK(g_file_get_contents(file, &data, &len, NULL) && len > 1000);
+      data[len / 2] ^= 1;
+      CHECK(g_file_set_contents(file, data, len, NULL));
+      g_free(data);
+      _forget_noisy(0);
+      _export_png((dt_imgid_t[]){ ids[1], ids[0] }, 2, "denoise-export");
+      break;
+    }
+    case 28:
+    {
+      g_autofree gchar *other = _noisy(0), *kept = _noisy(1);
+      WAIT(other && !_exporting());
+      CHECK(!strcmp(other, exported[0]) && kept && !strcmp(kept, exported[1]));
+      dt_studio_select(ids[0], 0);
+      break;
+    }
+    case 29:
+      WAIT(_ready(s, ids[0]) && _rendered(s));
+      dt_studio_select(ids[1], 0);
+      break;
+    case 30:
+      WAIT(_ready(s, ids[1]) && _rendered(s) && _denoise_status() == DT_ENHANCE_FAILED);
+      WAIT(!strcmp(_label(s->sidebar, "studio-ai-denoise-action"), "Run again"));
+      CHECK(_denoise_line(s, "AI denoise needs to run again", "Run again") && !dt_enhance_working(ids[1]));
+      CHECK(_capture(s->window, "denoise-damaged.png") && _capture_denoise(s, "denoise-damaged-panel.png"));
+      gtk_button_clicked(GTK_BUTTON(_find(s->sidebar, "studio-ai-denoise-action")));
+      break;
+    case 31:
+      WAIT(_denoise_status() == DT_ENHANCE_READY && _rendered(s) && !_exporting());
+      _forget_noisy(1);
+      _export_png(ids + 1, 1, "denoise-export");
+      break;
+    case 32:
+    {
+      g_autofree gchar *again = _noisy(1);
+      WAIT(again && !_exporting());
+      CHECK(!strcmp(again, exported[1]));
+      gtk_button_clicked(GTK_BUTTON(_child(_find(s->sidebar, "studio-ai-denoise-row"), 1)));
+      break;
+    }
+    case 33:
+      CHECK(_popup_click(s, "studio-ai-denoise-delete"));
+      break;
+    case 34:
+      WAIT(_denoise_status() == DT_ENHANCE_FAILED && _rendered(s)
+           && !strcmp(_label(s->sidebar, "studio-ai-denoise-action"), "Run again"));
+      gtk_button_clicked(GTK_BUTTON(_find(s->sidebar, "studio-ai-denoise-action")));
+      break;
+    case 35:
+    {
+      WAIT(_denoise_status() == DT_ENHANCE_READY && _rendered(s) && !_exporting());
+      // what no edit uses, for the settings to delete
+      g_autofree gchar *file = _result_file(ids[1]);
+      g_autofree gchar *mine = g_path_get_dirname(file), *all = g_path_get_dirname(mine);
+      g_autofree gchar *folder = g_strdup_printf("%s" G_DIR_SEPARATOR_S "%d", all, ids[4]);
+      g_autofree gchar *name = g_strdup_printf("%064d.denh", 0);
+      g_autofree gchar *unused = g_build_filename(folder, name, NULL);
+      gchar *data = NULL;
+      gsize len = 0;
+      CHECK(g_file_get_contents(file, &data, &len, NULL) && g_file_set_contents(unused, data, len, NULL));
+      g_free(data);
+      seen = 0;
+      g_timeout_add(500, _look_at_storage, &seen);
+      dt_gui_preferences_show();
+      break;
+    }
+    case 36:
+      CHECK(seen == 1);
+      for(int i = 2; i < 5; i++) dt_enhance_remove(ids[i], NULL);
+      dt_studio_copy(FALSE);
+      _hold_model(TRUE);
+      _select_first(ids + 1, 4);
+      break;
+    case 37:
+      WAIT(s->selected == 4);
+      dt_studio_apply(FALSE);
+      break;
+    case 38:
+    {
+      WAIT(_denoise_progress().running && _denoise_progress().total == 3);
+      // and the beginning of a file, as when it is stopped while it is written
+      g_autofree gchar *file = _result_file(ids[1]);
+      g_autofree gchar *partial = g_strconcat(file, ".7.tmp", NULL);
+      CHECK(g_file_set_contents(partial, "DENH", 4, NULL));
+      g_print("AI denoise interrupted\n");
+      // no cleanup of any kind, as after a crash
+      fflush(NULL);
+      _exit(EXIT_SUCCESS);
+    }
+
+    // after the interruption
+    case 50:
+    {
+      WAIT(gtk_widget_get_mapped(s->enhance_pill) && _denoise_status() == DT_ENHANCE_READY);
+      CHECK(_denoise_pill(s, "3 photos left to denoise"));
+      g_autofree gchar *file = _result_file(ids[0]);
+      g_autofree gchar *folder = g_path_get_dirname(file), *all = g_path_get_dirname(folder);
+      g_autofree gchar *partial = g_strdup_printf("%s" G_DIR_SEPARATOR_S "%d", all, ids[1]);
+      GDir *d = g_dir_open(partial, 0, NULL);
+      CHECK(d);
+      for(const char *name; (name = g_dir_read_name(d));) CHECK(g_str_has_suffix(name, ".denh"));
+      g_dir_close(d);
+      gtk_button_clicked(GTK_BUTTON(s->enhance_pill));
+      break;
+    }
+    case 51:
+      CHECK(_capture(s->window, "denoise-interrupted.png"));
+      CHECK(_popup_click(s, "studio-enhance-finish"));
+      break;
+    case 52:
+      WAIT(!_denoise_progress().running && _denoise_progress().total == 3 && _denoise_progress().done == 3);
+      dt_studio_select(ids[4], 0);
+      break;
+    case 53:
+      WAIT(_ready(s, ids[4]) && _rendered(s) && _denoise_status() == DT_ENHANCE_READY);
+      CHECK(!dt_enhance_interrupted());
+      g_print("interrupted photos were denoised at the next launch\n");
+      return _end();
+
+    // without a model
+    case 60:
+      WAIT(_rendered(s) && _denoise_status() == DT_ENHANCE_READY);
+      // what is stored needs no model
+      CHECK(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(toggle)) && _denoise_line(s, "", ""));
+      full = _seen();
+      CHECK(_edit(s, "studio-developenhance-amount", "30"));
+      break;
+    case 61:
+      WAIT(_rendered(s) && !_looks(full));
+      dt_enhance_remove(ids[1], NULL);
+      CHECK(_edit(s, "studio-developenhance-amount", "100"));
+      break;
+    case 62:
+      WAIT(_rendered(s) && _denoise_status() == DT_ENHANCE_FAILED
+           && !strcmp(_label(s->sidebar, "studio-ai-denoise-action"), "Choose model"));
+      CHECK(_denoise_line(s, "AI denoise needs to run again", "Choose model") && !_looks(full));
+      CHECK(_capture(s->window, "denoise-no-model.png") && _capture_denoise(s, "denoise-no-model-panel.png"));
+      dt_dev_write_history(darktable.develop);
+      exported[0] = _noisy(0);
+      exported[1] = _noisy(1);
+      CHECK(exported[0] && exported[1]);
+      _forget_noisy(0);
+      _export_png((dt_imgid_t[]){ ids[1], ids[0] }, 2, "denoise-export");
+      break;
+    case 63:
+    {
+      g_autofree gchar *with = _noisy(0), *kept = _noisy(1);
+      WAIT(with && !_exporting());
+      CHECK(!strcmp(with, exported[0]) && kept && !strcmp(kept, exported[1]));
+      g_print("stored results stayed without a model, and an export without one was refused\n");
+      return _end();
+    }
+    default: return _fail("unexpected denoise step", __LINE__);
+  }
+  deadline = g_get_monotonic_time() + 20 * G_USEC_PER_SEC;
+  return G_SOURCE_CONTINUE;
+}
+
+#else // HAVE_AI
+
+// what a build with AI left behind: photo 0 with a result, photo 1 without
+static gboolean _denoise(gpointer phase)
+{
+  static dt_imgid_t ids[PHOTOS];
+  static gchar *with[2];
+  dt_studio_t *s = dt_studio_instance();
+  CHECK(s && dt_studio_active());
+  _activate(s->window);
+  if(step && !_settled(s))
+  {
+    CHECK(g_get_monotonic_time() < deadline);
+    return G_SOURCE_CONTINUE;
+  }
+  GtkWidget *toggle = _find(s->sidebar, "studio-ai-denoise");
+  switch(step++)
+  {
+    case 0:
+      break;
+    case 1:
+      WAIT(s->count == PHOTOS && s->ready);
+      CHECK(_denoise_photos(s, ids));
+      dt_studio_select(ids[0], 0);
+      dt_selection_select_single(darktable.selection, ids[0]);
+      break;
+    case 2:
+      WAIT(_ready(s, ids[0]) && _rendered(s));
+      dt_studio_tab(DS_TAB_REFINE);
+      CHECK(_open_section(s, "studio-section-denoise"));
+      break;
+    case 3:
+      WAIT(_rendered(s) && gtk_widget_get_mapped(toggle));
+      CHECK(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(toggle)));
+      CHECK(_denoise_status() == DT_ENHANCE_READY && _denoise_line(s, "", ""));
+      CHECK(_capture(s->window, "denoise-without-ai.png") && _capture_denoise(s, "denoise-without-ai-panel.png"));
+      with[0] = _noisy(0);
+      with[1] = _noisy(1);
+      CHECK(with[0] && with[1]);
+      _forget_noisy(0);
+      _export_png((dt_imgid_t[]){ ids[1], ids[0] }, 2, "denoise-export");
+      break;
+    case 4:
+    {
+      g_autofree gchar *now = _noisy(0), *kept = _noisy(1);
+      WAIT(now && !_exporting());
+      CHECK(!strcmp(now, with[0]) && kept && !strcmp(kept, with[1]));
+      dt_studio_select(ids[1], 0);
+      dt_selection_select_single(darktable.selection, ids[1]);
+      break;
+    }
+    case 5:
+      WAIT(_ready(s, ids[1]) && _rendered(s) && _denoise_status() == DT_ENHANCE_FAILED);
+      CHECK(_denoise_line(s, "AI denoise needs to run again", ""));
+      CHECK(_click(toggle, .5, .5));
+      break;
+    case 6:
+      WAIT(_rendered(s) && _denoise_status() == DT_ENHANCE_OFF);
+      // there is nothing it could be turned on with
+      CHECK(_click(toggle, .5, .5));
+      break;
+    case 7:
+      WAIT(!gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(toggle)));
+      CHECK(_denoise_status() == DT_ENHANCE_OFF);
+      g_print("without AI a stored result exported the same pixels, and one to be computed was refused\n");
+      return _end();
+    default: return _fail("unexpected denoise step without AI", __LINE__);
+  }
+  deadline = g_get_monotonic_time() + 20 * G_USEC_PER_SEC;
+  return G_SOURCE_CONTINUE;
+}
+
+#endif // HAVE_AI
+#undef PHOTOS
+
 int main(int argc, char **argv)
 {
   gchar *root = g_get_current_dir();
@@ -5143,8 +6102,10 @@ int main(int argc, char **argv)
          && strcmp(argv[1], "controls") && strcmp(argv[1], "controls-2x")
 #ifdef HAVE_AI
          && strcmp(argv[1], "masks") && strcmp(argv[1], "masks-reopen") && strcmp(argv[1], "masks-none")
+         && strcmp(argv[1], "denoise") && strcmp(argv[1], "denoise-reopen") && strcmp(argv[1], "denoise-none")
+         && strcmp(argv[1], "denoise-pixels") && strcmp(argv[1], "denoise-opencl")
 #else
-         && strcmp(argv[1], "masks-without-ai")
+         && strcmp(argv[1], "masks-without-ai") && strcmp(argv[1], "denoise-without-ai")
 #endif
          )
      || !g_file_test("card/frame-05.dng", G_FILE_TEST_IS_REGULAR))
@@ -5157,9 +6118,10 @@ int main(int argc, char **argv)
   const gboolean linked = g_str_has_prefix(argv[1], "linked");
   const gboolean mixed = !strcmp(argv[1], "mixed");
   const gboolean large = g_str_has_prefix(argv[1], "large");
-  const gboolean masks = g_str_has_prefix(argv[1], "masks");
-  const gboolean reopen = !strcmp(argv[1], "large-reopen") || (masks && strcmp(argv[1], "masks")) || preview || motion || linked || !strcmp(argv[1], "reopen") || !strcmp(argv[1], "editor-reopen");
-  gchar *config = g_build_filename(root, masks ? strcmp(argv[1], "masks-without-ai") ? "masks" : argv[1] : mixed ? "mixed" : large ? "large" : preview ? "preview" : linked ? "linked" : "studio", NULL);
+  const gboolean denoise = g_str_has_prefix(argv[1], "denoise");
+  const gboolean masks = g_str_has_prefix(argv[1], "masks") || denoise;
+  const gboolean reopen = !strcmp(argv[1], "large-reopen") || (masks && strchr(argv[1], '-')) || preview || motion || linked || !strcmp(argv[1], "reopen") || !strcmp(argv[1], "editor-reopen");
+  gchar *config = g_build_filename(root, masks ? !g_str_has_suffix(argv[1], "-without-ai") ? denoise ? "denoise" : "masks" : argv[1] : mixed ? "mixed" : large ? "large" : preview ? "preview" : linked ? "linked" : "studio", NULL);
   gchar *db = g_build_filename(config, "disposable.db", NULL);
   gchar *cache = g_build_filename(root, "cache", NULL);
   gchar *temp = g_build_filename(root, "tmp", NULL);
@@ -5167,14 +6129,23 @@ int main(int argc, char **argv)
             : g_file_test(config, G_FILE_TEST_EXISTS) || g_mkdir_with_parents(config, 0700))
     return EXIT_FAILURE;
   g_autofree gchar *models = g_strdup_printf("plugins/ai/models_path=%s%s", root,
-                                             !strcmp(argv[1], "masks-none") ? "/no-models" : "/models");
+                                             g_str_has_suffix(argv[1], "-none") ? "/no-models" : "/models");
+  const gboolean gpu = !strcmp(argv[1], "denoise-opencl");
   char *args[] = { argv[0], "--configdir", config, "--cachedir", cache, "--tmpdir", temp,
-                   "--library", db, "--disable-opencl", "-t", "4", "--conf",
+                   "--library", db, gpu ? "--conf" : "--disable-opencl",
+                   gpu ? "opencl=TRUE" : "--disable-opencl", "-t", "4", "--conf",
                    audit_scale == 2 ? TEST_DPI_2X : TEST_DPI,
-                   // the last ones, for the masks only
+                   // the last ones, for what needs a model only
                    masks ? "--conf" : NULL, models, "--conf", "plugins/ai/enabled=TRUE",
-                   "--conf", "plugins/ai/provider=CPU", "--conf", "plugins/ai/auto_check_updates=FALSE", NULL };
+                   "--conf", "plugins/ai/provider=CPU", "--conf", "plugins/ai/auto_check_updates=FALSE",
+                   "--conf", "plugins/ai/models/active/rawdenoise=test-rawdenoise", NULL };
   if(dt_init(g_strv_length(args), args, TRUE, TRUE, NULL)) return EXIT_FAILURE;
+#ifdef HAVE_AI
+  if(gpu || !strcmp(argv[1], "denoise-pixels")) g_timeout_add(200, _denoise_pixels, argv[1]);
+  else
+#endif
+  if(denoise) g_timeout_add(200, _denoise, argv[1]);
+  else
 #ifdef HAVE_AI
   if(masks) g_timeout_add(200, _found_masks, argv[1]);
 #else

@@ -153,7 +153,7 @@ gestures without embedding a second copy of the processing module.
 | Shape | `crop`, `flip`, `ashift`, `lens`, `cacorrectrgb`, `liquify` | In-place crop handles, pixel bounds, ratio and guides. Rotation, flip, perspective and lens settings expand inline. |
 | Style | `sigmoid`, `colorin`, `grain/strength`, `vignette`, `monochrome`, `lut3d` | These use the original profiles and tone mapping. |
 | Retouch | `retouch`, `diffuse`, `spots` | Heal or Clone with brush, circle, ellipse or path. Size, hardness and shape opacity use existing masks. Advanced opens the complete tool. |
-| Refine | `developdetail`, `sharpen`, `denoiseprofile`, `defringe`, `hotpixels`, `demosaic`, `colorout` | Manual sharpening and noise controls share a processing operation. The original unsharp mask and profiled denoise remain available. |
+| Refine | `developenhance`, `developdetail`, `sharpen`, `denoiseprofile`, `defringe`, `hotpixels`, `demosaic`, `colorout` | Manual sharpening and noise controls share a processing operation. The original unsharp mask and profiled denoise remain available. |
 | Local adjustments | `developlayer`, [cursor actions](../../src/libs/tools/cursors.c) and darktable masks | Click + to select a new empty layer. Paint or choose Fill to apply the adjustments. Object selection requires the backend and a compatible model. |
 | View and navigation | [Darkroom](../../src/views/darkroom.c), [navigation](../../src/libs/navigation.c), [thumbnail actions](../../src/dtgtk/thumbtable.c) | The active editor handles zoom and pan. A pending switch blocks writes to the outgoing editor. The durable edit history survives navigation. The transient undo stack remains image-local. |
 

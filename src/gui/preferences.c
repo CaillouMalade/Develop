@@ -23,6 +23,7 @@
 #include "bauhaus/bauhaus.h"
 #include "common/darktable.h"
 #include "common/debug.h"
+#include "common/enhance.h"
 #include "common/file_location.h"
 #include "common/l10n.h"
 #include "common/presets.h"
@@ -830,6 +831,53 @@ static GtkWidget *_settings_navigation(GtkWidget *stack)
 
 static gboolean _show_ai = FALSE;
 
+/* what the results of AI denoise take, below their limit */
+
+static dt_imgid_t _open_photo(void)
+{
+  return darktable.develop ? darktable.develop->image_storage.id : NO_IMGID;
+}
+
+static void _show_enhance_usage(GtkWidget *label, GtkWidget *button)
+{
+  gint64 used, unused;
+  dt_enhance_usage(_open_photo(), &used, &unused);
+  g_autofree gchar *all = g_format_size_full(used, G_FORMAT_SIZE_IEC_UNITS);
+  g_autofree gchar *part = g_format_size_full(unused, G_FORMAT_SIZE_IEC_UNITS);
+  g_autofree gchar *text = g_strdup_printf(_("%s, %s of it unused"), all, part);
+  gtk_label_set_text(GTK_LABEL(label), text);
+  gtk_widget_set_sensitive(button, unused > 0);
+}
+
+static void _delete_enhance_unused(GtkButton *button, GtkWidget *label)
+{
+  dt_enhance_delete_unused(_open_photo());
+  _show_enhance_usage(label, GTK_WIDGET(button));
+}
+
+static void _add_enhance_usage(GtkWidget *stack)
+{
+  GtkWidget *page = gtk_stack_get_child_by_name(GTK_STACK(stack), _("storage"));
+  while(page && !GTK_IS_GRID(page)) page = GTK_IS_CONTAINER(page) ? dt_gui_container_first_child(GTK_CONTAINER(page)) : NULL;
+  if(!page) return;
+  GtkWidget *name = gtk_label_new(_("results stored by AI denoise"));
+  gtk_widget_set_halign(name, GTK_ALIGN_START);
+  GtkWidget *label = gtk_label_new(NULL);
+  gtk_widget_set_name(label, "preferences-enhance-usage");
+  GtkWidget *button = gtk_button_new_with_label(_("delete unused"));
+  gtk_widget_set_name(button, "preferences-enhance-delete");
+  gtk_widget_set_tooltip_text(button, _("delete results that no edit and no step in its history uses"));
+  g_signal_connect(button, "clicked", G_CALLBACK(_delete_enhance_unused), label);
+  _show_enhance_usage(label, button);
+  gtk_grid_attach_next_to(GTK_GRID(page), name, NULL, GTK_POS_BOTTOM, 1, 1);
+  // below the settings, whose names and values have a column with marks between them
+  int row;
+  gtk_container_child_get(GTK_CONTAINER(page), name, "top-attach", &row, NULL);
+  GtkWidget *box = dt_gui_hbox(label, button);
+  gtk_box_set_spacing(GTK_BOX(box), DT_PIXEL_APPLY_DPI(10));
+  gtk_grid_attach(GTK_GRID(page), box, 2, row, 2, 1);
+}
+
 void dt_gui_preferences_show()
 {
   dt_stop_backthumbs_crawler(FALSE);
@@ -865,6 +913,7 @@ void dt_gui_preferences_show()
   //setup tabs
   init_tab_general(_preferences_dialog, stack, tweak_widgets);
   init_tab_generated(_preferences_dialog, stack);
+  _add_enhance_usage(stack);
   init_tab_accels(stack);
   init_tab_presets(stack);
 #ifdef HAVE_AI

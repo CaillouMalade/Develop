@@ -70,7 +70,7 @@ typedef struct dt_studio_t
   guint refresh_id, pending_id;
   int count, selected, viewer_width, viewer_height;
   gboolean short_view, linked, relative;
-  GtkWidget *link, *link_pill, *link_relative, *mask_pill;
+  GtkWidget *link, *link_pill, *link_relative, *mask_pill, *enhance_pill;
   GtkWidget *loading;
   dt_imgid_t preview_id, fit_image;
   double fit_stops;
@@ -188,11 +188,13 @@ void dt_studio_select(dt_imgid_t id, GdkModifierType state);
 void dt_studio_tab(dt_studio_tab_t tab);
 void dt_studio_open_tool(const char *op);
 void dt_studio_activate(const char *path);
+void dt_studio_open_panel(const char *name);
 
 dt_studio_browser_t *dt_studio_browser_new(dt_studio_t *s);
 void dt_studio_browser_free(dt_studio_browser_t *browser);
 void dt_studio_browser_update(dt_studio_browser_t *browser, gboolean changed);
 void dt_studio_browser_layout(dt_studio_t *s, gboolean grid);
+void dt_studio_browser_redraw(dt_studio_browser_t *browser);
 void dt_studio_browser_invalidate(dt_studio_browser_t *browser, dt_imgid_t id);
 dt_imgid_t dt_studio_browser_resolve(dt_studio_t *s, dt_imgid_t id);
 void dt_studio_browser_range(dt_studio_t *s, dt_imgid_t id);
@@ -286,6 +288,11 @@ GtkWidget *dt_studio_masks_actions(void);
 const char *dt_studio_masks_status(const struct dt_iop_module_t *module, GtkWidget *actions,
                                    const char **reason);
 gboolean dt_studio_masks_pending(const struct dt_iop_module_t *module);
+GtkWidget *dt_studio_enhance_new(dt_studio_t *s);
+void dt_studio_enhance_update(dt_studio_t *s);
+void dt_studio_enhance_cleanup(dt_studio_t *s);
+// add AI denoise to the section whose first row is its amount
+void dt_studio_enhance_build(GtkWidget *body);
 void dt_studio_link_balance(const char *field, float value);
 // keep changes that were measured from one image away from the others
 void dt_studio_link_pause(gboolean pause);

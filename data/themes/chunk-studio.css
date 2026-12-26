@@ -1290,6 +1290,15 @@ scrollbar.ds-scroll.horizontal slider { min-width: 22.5pt; }
    reference's does */
 #studio #studio-section-sharp .ds-section-body { padding-top: 3pt; }
 #studio #studio-section-denoise .ds-section-body { padding-bottom: 6pt; }
+#studio #studio-section-denoise button#studio-ai-denoise {
+  min-height: 17.25pt;
+  padding: 0 0 0 8.25pt;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+#studio #studio-section-denoise button#studio-ai-denoise-action,
+#studio #studio-section-denoise button#studio-ai-denoise-single { padding: 0 6pt; }
 #studio #studio-section-denoise button#studio-enhanced-denoise {
   margin-top: 6.75pt;
   min-height: 17.25pt;

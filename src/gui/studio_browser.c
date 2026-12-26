@@ -10,6 +10,7 @@
 #include "common/selection.h"
 #include "control/conf.h"
 #include "control/control.h"
+#include "control/jobs/enhance_jobs.h"
 #include "develop/develop.h"
 #include "develop/frame.h"
 #include "gui/cull.h"
@@ -480,6 +481,27 @@ static void _thumbnail_path(cairo_t *cr, double x, double y, double w, double h,
   cairo_close_path(cr);
 }
 
+// a ring that closes while AI denoise works on a photo, and stays open while it
+// waits
+static void _progress_mark(cairo_t *cr, const dt_imgid_t id, const double x, const double y)
+{
+  double progress;
+  dt_enhance_state(id, &progress, NULL, NULL);
+  const double r = DT_PIXEL_APPLY_DPI(5.);
+  cairo_new_path(cr);
+  cairo_arc(cr, x, y, r + DT_PIXEL_APPLY_DPI(3.5), 0., 2. * M_PI);
+  cairo_set_source_rgba(cr, .10, .10, .10, .86);
+  cairo_fill(cr);
+  cairo_set_line_width(cr, DT_PIXEL_APPLY_DPI(2.));
+  cairo_arc(cr, x, y, r, 0., 2. * M_PI);
+  cairo_set_source_rgb(cr, .45, .45, .45);
+  cairo_stroke(cr);
+  if(progress <= 0.) return;
+  cairo_arc(cr, x, y, r, -.5 * M_PI, (2. * progress - .5) * M_PI);
+  cairo_set_source_rgb(cr, .94, .94, .94);
+  cairo_stroke(cr);
+}
+
 static void _tile(dt_studio_browser_t *b, cairo_t *cr, PangoLayout *layout,
                   const int i, const int x, const int y)
 {
@@ -547,6 +569,7 @@ static void _tile(dt_studio_browser_t *b, cairo_t *cr, PangoLayout *layout,
     const int pad = DT_PIXEL_APPLY_DPI(4);
     dt_studio_check(cr, px + pad, py + pad, DT_PIXEL_APPLY_DPI(17), TRUE);
   }
+  if(dt_enhance_working(id)) _progress_mark(cr, id, px + iw - DT_PIXEL_APPLY_DPI(13), py + DT_PIXEL_APPLY_DPI(13));
   double space;
   const double start = _rating_origin(strip, review, b->cell, &space);
   const double rating_y = h - DT_PIXEL_APPLY_DPI(strip ? 23 : 28);
@@ -876,6 +899,11 @@ static void _read_collection(dt_studio_browser_t *b)
   b->studio->count = b->items->len;
   b->studio->searching = *search || b->filter_by || b->only;
   _browser_header(b);
+}
+
+void dt_studio_browser_redraw(dt_studio_browser_t *b)
+{
+  gtk_widget_queue_draw(b->area);
 }
 
 void dt_studio_browser_update(dt_studio_browser_t *b, gboolean changed)

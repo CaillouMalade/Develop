@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import os
 from pathlib import Path
+import random
 import shutil
 import struct
 import subprocess
@@ -12,7 +13,7 @@ from xml.etree import ElementTree
 import zlib
 
 
-def write_dng(path, width=512, height=384, *, optics=False, alternate=False):
+def write_dng(path, width=512, height=384, *, optics=False, alternate=False, noise=None):
     entries = {}
 
     def tag(key, fmt, values):
@@ -84,6 +85,8 @@ def write_dng(path, width=512, height=384, *, optics=False, alternate=False):
                 value = (x * 8500 // width) + (y * 2400 // height)
                 if (x // 48 + y // 48) % 2:
                     value += 2000
+                if noise is not None:
+                    value += noise.randrange(1200)
                 samples.append(128 + value * (2, 4, 4, 3)[(y % 2) * 2 + x % 2] // 4)
             out.write(struct.pack("<" + "H" * width, *samples))
 
@@ -553,6 +556,34 @@ def masks_test(executable, root, without_ai=None):
                 raise RuntimeError("masks changed a source, import copy or sidecar")
 
 
+def denoise_test(executable, root, without_ai=None):
+    """AI denoise with a synthetic model, and what a build without AI makes of its results."""
+    root.mkdir(parents=True, exist_ok=False)
+    env = isolated(root)
+    env.update(DEVELOP_TEST_ROOT=str(root), GTK_CSD="0", GTK_IM_MODULE="gtk-im-context-simple")
+    env.setdefault("DEVELOP_AUDIT_CONTROLS", "check")
+    (root / "card").mkdir()
+    write_dng(root / "card" / "frame-05.dng")
+    shutil.copytree(Path(__file__).parent / "unittests/ai/rawdenoise", root / "models")
+    (root / "no-models").mkdir()
+    card = root / "denoise-card"
+    card.mkdir()
+    for i in range(5):
+        write_dng(card / f"noisy-{i}.dng", noise=random.Random(i))
+    write_png(card / "noisy-5.png")
+    original = {p.name: p.read_bytes() for p in card.iterdir()}
+    phases = [(executable, phase) for phase in ("denoise", "denoise-reopen", "denoise-none", "denoise-pixels", "denoise-opencl")]
+    if without_ai:
+        phases.append((without_ai, "denoise-without-ai"))
+    for program, phase in phases:
+        if phase == "denoise-without-ai":
+            shutil.copytree(root / "denoise", root / phase)
+        subprocess.run([program, phase], cwd=root, env=env, timeout=180, check=True)
+        for folder in (card, root / "denoise-session"):
+            if {p.name: p.read_bytes() for p in folder.iterdir()} != original:
+                raise RuntimeError("AI denoise changed a source, import copy or sidecar")
+
+
 def smoke(cli, root, workflow=None, burst=False, studio=None, masks=False, without_ai=None):
     root.mkdir(parents=True, exist_ok=False)
     env = isolated(root)
@@ -659,6 +690,7 @@ def smoke(cli, root, workflow=None, burst=False, studio=None, masks=False, witho
                 studio_test(studio, root / f"controls-{scale}x", audit_scale=scale)
     if masks:
         masks_test(studio, root / "masks", without_ai)
+        denoise_test(studio, root / "denoise", without_ai)
     if fingerprints() != before:
         raise RuntimeError("input files changed or sidecars appeared")
     print("synthetic RAW and RGB renders passed")
@@ -671,7 +703,7 @@ if __name__ == "__main__":
     parser.add_argument("--workflow", type=Path, help="optional GTK workflow test executable")
     parser.add_argument("--studio", type=Path, help="test the continuous workspace and reopen its profile")
     parser.add_argument("--burst", action="store_true", help="exercise 500 synthetic images in the GTK test")
-    parser.add_argument("--masks", action="store_true", help="test masks found by a model, in a build with AI")
+    parser.add_argument("--masks", action="store_true", help="test masks found by a model and AI denoise, in a build with AI")
     parser.add_argument("--without-ai", type=Path,
                         help="with --masks: the continuous workspace test of a build without AI")
     args = parser.parse_args()

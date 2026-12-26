@@ -2,9 +2,11 @@
 
 #include "gui/studio_private.h"
 #include "bauhaus/bauhaus.h"
+#include "common/enhance.h"
 #include "common/focus_peaking.h"
 #include "control/conf.h"
 #include "control/control.h"
+#include "control/jobs/enhance_jobs.h"
 #include "develop/develop.h"
 #include "develop/frame.h"
 #include "develop/pixelpipe_hb.h"
@@ -29,7 +31,7 @@ struct dt_studio_context_t
   GtkWidget *loupe, *tone_auto, *tone_pick, *tone_color;
   dt_dev_viewport_t prior;
   dt_imgid_t photo;
-  guint inspect;
+  guint inspect, hold;
   double last_x, last_y;
   double pinch;
   gboolean updating, nav_drag;
@@ -781,9 +783,12 @@ void dt_studio_loupe_release(void)
     g_source_remove(t->inspect);
     t->inspect = 0;
   }
+  if(t->hold) g_source_remove(t->hold);
+  t->hold = 0;
   dt_develop_t *dev = darktable.develop;
   if(!dev || dev->preview2.widget != t->loupe) return;
   dt_dev_pixelpipe_t *pipe = dev->preview2.pipe;
+  g_atomic_int_set(&pipe->original_input, FALSE);
   dt_pthread_mutex_lock(&pipe->mutex);
   dev->preview2 = t->prior;
   pipe->window = DT_COLORSPACE_DISPLAY2;
@@ -923,8 +928,31 @@ static gboolean _loupe_draw(GtkWidget *widget, cairo_t *cr, dt_studio_context_t 
   return FALSE;
 }
 
+// the photo without AI denoise, while the loupe is held
+static void _loupe_original(dt_studio_context_t *t, const gboolean show)
+{
+  if(t->hold) g_source_remove(t->hold);
+  t->hold = 0;
+  dt_dev_pixelpipe_t *pipe = darktable.develop->preview2.pipe;
+  if(!pipe || g_atomic_int_get(&pipe->original_input) == show) return;
+  g_atomic_int_set(&pipe->original_input, show);
+  pipe->status = DT_DEV_PIXELPIPE_DIRTY;
+  _queue_inspect(t);
+}
+
+static gboolean _loupe_held(gpointer data)
+{
+  dt_studio_context_t *t = data;
+  t->hold = 0;
+  if(dt_studio_can_edit() && darktable.develop->preview2.widget == t->loupe
+     && dt_enhance_state(t->s->primary, NULL, NULL, NULL) == DT_ENHANCE_READY)
+    _loupe_original(t, TRUE);
+  return G_SOURCE_REMOVE;
+}
+
 static void _loupe_start(GtkGestureDrag *gesture, double x, double y, dt_studio_context_t *t)
 {
+  if(!t->hold) t->hold = g_timeout_add(250, _loupe_held, t);
   t->last_x = t->last_y = 0.;
   gtk_widget_grab_focus(t->loupe);
 }
@@ -937,7 +965,18 @@ static void _loupe_drag(GtkGestureDrag *gesture, double dx, double dy, dt_studio
   dt_dev_zoom_move(port, DT_ZOOM_MOVE, -1.f / mag, 0, dx - t->last_x, dy - t->last_y, TRUE);
   t->last_x = dx;
   t->last_y = dy;
+  if(t->hold && hypot(dx, dy) > DT_PIXEL_APPLY_DPI(3))
+  {
+    g_source_remove(t->hold);
+    t->hold = 0;
+  }
   _queue_inspect(t);
+}
+
+static void _loupe_end(GtkGestureDrag *gesture, double dx, double dy, dt_studio_context_t *t)
+{
+  _loupe_drag(gesture, dx, dy, t);
+  _loupe_original(t, FALSE);
 }
 
 static void _inspect_zoom(GtkWidget *range, dt_studio_context_t *t)
@@ -1042,10 +1081,11 @@ static GtkWidget *_focus_controls(dt_studio_context_t *t)
   gtk_widget_set_name(t->loupe, "studio-focus-pixels");
   gtk_widget_set_can_focus(t->loupe, TRUE);
   gtk_widget_set_size_request(t->loupe, -1, DT_PIXEL_APPLY_DPI(128));
-  gtk_widget_set_tooltip_text(t->loupe, _("drag or use the arrow keys to inspect an area, Home to center"));
+  gtk_widget_set_tooltip_text(t->loupe, _("drag or use the arrow keys to inspect an area, Home to center.\n"
+                                           "hold to see the photo without AI denoise"));
   atk_object_set_name(gtk_widget_get_accessible(t->loupe), _("detail preview"));
   g_signal_connect(t->loupe, "draw", G_CALLBACK(_loupe_draw), t);
-  dt_gui_connect_drag(t->loupe, _loupe_start, _loupe_drag, _loupe_drag, t);
+  dt_gui_connect_drag(t->loupe, _loupe_start, _loupe_end, _loupe_drag, t);
   dt_gui_connect_key(t->loupe, _loupe_key, t);
 
   t->magnify = dt_studio_range_new(25., 400., 5., 100., _("focus zoom (%)"));

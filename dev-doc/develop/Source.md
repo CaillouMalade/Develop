@@ -127,6 +127,9 @@ The model is optional and excluded from the archives.
 `--masks` tests the masks of a subject or the sky with a synthetic model that
 is part of the source: undo while one is computed, copies to several photos,
 cancel and retry, updates during an export, a killed session and a missing model.
+It tests AI denoise the same way, compares the pixels in the viewer after rapid
+changes with those shown before and with the export, fitted and at 100%, and
+repeats that with OpenCL. The output says so when there is no OpenCL device.
 `--without-ai <develop-test-studio.exe>` of a build with `-DUSE_AI=OFF` then opens
 the same library.
 

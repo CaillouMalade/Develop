@@ -20,6 +20,7 @@
 #include "develop/masks.h"
 #include "control/conf.h"
 #include "control/control.h"
+#include "control/jobs/enhance_jobs.h"
 #include "develop/develop.h"
 #include "develop/frame.h"
 #include "develop/imageop.h"
@@ -190,7 +191,8 @@ static const dt_studio_section_def_t _sections[] = {
         .log_scale = .00375 },
       { N_("halo suppression"), "developdetail", "halo suppression", 0., 1., 1., 0 } } },
   { DS_TAB_REFINE, "denoise", N_("noise reduction"), "developdetail", TRUE, FALSE,
-    { { N_("luminance"), "developdetail", "luminance", 0., 1., 1., 0 },
+    { { N_("amount"), "developenhance", "amount", 0., 100., 1., 0 },
+      { N_("luminance"), "developdetail", "luminance", 0., 1., 1., 0 },
       { N_("details"), "developdetail", "details", 0., 1., 1., 0 },
       { N_("color"), "developdetail", "color", 0., 1., 1., 0 },
       { N_("single pixel"), "developdetail", "single pixel", 0., 1., 1., 0 },
@@ -285,6 +287,11 @@ static gboolean _available(const dt_studio_row_t *row)
   {
     const dt_iop_module_t *profile = dt_studio_base_module("denoiseprofile");
     if(!profile || !profile->enabled) return FALSE;
+  }
+  if(!strcmp(row->spec->op, "developenhance"))
+  {
+    const dt_iop_module_t *enhance = dt_studio_base_module("developenhance");
+    if(!enhance || !enhance->enabled) return FALSE;
   }
   return row->source && gtk_widget_is_sensitive(row->source)
          && (strcmp(row->spec->op, "retouch") || row->spec->setting
@@ -1887,7 +1894,11 @@ static gboolean _apply_copies(const GArray *copies, const dt_imgid_t dest)
   }
   for(GList *it = touched; it; it = it->next)
     dt_dev_add_history_item_ext(&dev, it->data, FALSE, TRUE);
-  if(touched) dt_dev_write_history_ext(&dev, dest);
+  if(touched)
+  {
+    dt_dev_write_history_ext(&dev, dest);
+    dt_enhance_localize(dest, darktable.develop->image_storage.id);
+  }
   dt_dev_cleanup(&dev);
   const gboolean changed = touched != NULL;
   g_list_free(touched);
@@ -1907,6 +1918,7 @@ static gboolean _apply_copies(const GArray *copies, const dt_imgid_t dest)
   dt_mipmap_cache_remove(dest);
   dt_image_synch_xmp(dest);
   DT_CONTROL_SIGNAL_RAISE(DT_SIGNAL_DEVELOP_MIPMAP_UPDATED, dest);
+  dt_enhance_image(dest);
   return TRUE;
 }
 
@@ -3211,6 +3223,7 @@ static void _section(dt_studio_tools_t *tools, dt_studio_section_t *section,
       GtkWidget *enhance = dt_studio_context_new(tools->studio, def->id);
       dt_gui_box_add(section->body, enhance);
       dt_studio_reparent(enhance, section->body, section->n - 1);
+      dt_studio_enhance_build(section->body);
     }
     if(!strcmp(def->id, "retouch"))
     {

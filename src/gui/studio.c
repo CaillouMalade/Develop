@@ -370,6 +370,12 @@ static void _panel_drawer(dt_studio_t *s, dt_lib_module_t *panel)
   dt_lib_gui_queue_update(panel);
 }
 
+void dt_studio_open_panel(const char *name)
+{
+  dt_lib_module_t *panel = dt_lib_get_module(name);
+  if(dt_studio_can_edit() && _panel_available(panel)) _panel_drawer(studio, panel);
+}
+
 static void _panel_tab(GtkButton *button, dt_studio_t *s)
 {
   if(!dt_studio_can_edit()) return;
@@ -1135,7 +1141,8 @@ static GtkWidget *_viewer_bar(dt_studio_t *s)
     _button(s, DS_GRID, NULL, _("show browser grid"), 17),
     _button(s, DS_BROWSER, NULL, _("show or hide the browser"), 17),
     _button(s, DS_STRIP, NULL, _("move the browser between the right side and the bottom"), 17),
-    s->adjustment, dt_studio_layer_add_button(add), dt_studio_link_new(s), dt_studio_masks_new(s), s->status,
+    s->adjustment, dt_studio_layer_add_button(add), dt_studio_link_new(s), dt_studio_masks_new(s), dt_studio_enhance_new(s),
+    s->status,
     _button(s, DS_MOVE, NULL, _("comparison options"), 16),
     s->zoom, _button(s, DS_ZOOM_OUT, NULL, _("zoom out"), 17), s->magnify,
     _button(s, DS_ZOOM_IN, NULL, _("zoom in"), 17));
@@ -1528,6 +1535,7 @@ static void _refresh_sensitive(dt_studio_t *s)
     gtk_label_set_text(GTK_LABEL(s->status), status);
   dt_studio_link_update(s);
   dt_studio_masks_update(s);
+  dt_studio_enhance_update(s);
 }
 
 static void _metadata(dt_studio_t *s)
@@ -2097,6 +2105,7 @@ void dt_studio_cleanup(void)
     DT_CONTROL_SIGNAL_DISCONNECT(_imported, s);
     dt_studio_link_cleanup(s);
     dt_studio_masks_cleanup(s);
+    dt_studio_enhance_cleanup(s);
     if(s->refresh_id) g_source_remove(s->refresh_id);
     if(s->pending_id) g_source_remove(s->pending_id);
     dt_studio_reparent(s->canvas, s->home, 1);

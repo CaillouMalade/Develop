@@ -255,6 +255,16 @@ shows and exports the masks that were found, and refuses to export the others.
   metadata support](../../src/iop/lens.cc) of the input. Embedded
   distortion and falloff are multipliers. Manual vignette strength
   is separate. A full profile chooser is still available.
+- **Details > Noise Reduction** starts with [AI denoise](../../src/iop/developenhance.c).
+  A model removes the noise from the raw data once, in the background, and the
+  result is stored with the library. The photo stays as it is until then. Amount
+  mixes the result with the raw data and does not run the model again. The
+  original file is not changed and no second file is made. Copied to other
+  photos, it runs in each, with a count beside linked editing. It needs a 16-bit
+  Bayer raw file and a [raw denoise model](../AI_Tasks.md#raw-denoise-in-the-edit). Other
+  files get a link to the tool that writes a new DNG. An export waits for the
+  result, and fails when it cannot be had. The size of all results, their limit
+  and **delete unused** are in **preferences > storage**.
 - **Details** exposes [manual detail processing](../../src/iop/developdetail.c).
   Single Pixel limits isolated outliers. Luminance and Color threshold
   independent components of a wavelet decomposition. Details restores
@@ -273,20 +283,22 @@ These are independent implementations. There is no measured rendering
 match to another editor, camera-specific noise calibration for the manual
 controls or claim about identical lens profiles. The crop remains bounded
 by the processed image. AI reference cropping, a dedicated perspective
-loupe, diffraction and moire controls, and neural denoise are outside this
+loupe, and diffraction and moire controls are outside this
 pass. The existing crop guides and advanced tools remain available.
 
 ## Compatibility
 
-The [order tables](../../src/common/iop_order.c) add six disabled-by-default
-operations without reordering previous ones. `developdetail`
+The [order tables](../../src/common/iop_order.c) add seven disabled-by-default
+operations without reordering previous ones. `developenhance` follows
+`rawprepare` and only holds settings: the raw data is exchanged before the first
+operation. An older build ignores it and shows the photo with its noise. `developdetail`
 precedes color calibration. `developcolor` follows the color equalizer.
 `develophdr` and `developlayer` precede the RGB saturation curve. `developlevels` and
 `developcurve` follow tone mapping. Their version 1 parameters, layer
 instances and masks travel in native history and export. The
 [HDR kernel](../../data/kernels/basic.cl) and CPU implementation use the
 same working-profile luminance and weights.
-The other five new operations run on CPU. OpenCL can run surrounding stages.
+The other new operations run on CPU. OpenCL can run surrounding stages.
 Mixed pipelines incur transfers. Haze removal version 4 restores previous
 parameters with automatic shadow tone.
 
