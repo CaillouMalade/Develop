@@ -7,6 +7,8 @@
 #include "common/file_location.h"
 #include "common/grealpath.h"
 
+#include <glib/gstdio.h>
+
 static gchar *_info_get(const char *key)
 {
   gchar *value = NULL;
@@ -103,6 +105,53 @@ gboolean dt_assets_dir(const char *kind, char *path, const size_t len)
     return FALSE;
   }
   return g_strlcpy(path, dir, len) < len;
+}
+
+// of an in-memory library, gone with it at exit
+static gchar *_session = NULL;
+static GMutex _session_lock;
+
+gboolean dt_assets_private_dir(const char *kind, char *path, const size_t len, const gboolean create)
+{
+  if(g_strcmp0(dt_database_get_path(darktable.db), ":memory:")) return dt_assets_dir(kind, path, len);
+  g_mutex_lock(&_session_lock);
+  if(!_session && create)
+  {
+    char tmp[PATH_MAX] = { 0 };
+    dt_loc_get_tmp_dir(tmp, sizeof(tmp));
+    gchar *made = g_build_filename(tmp, "develop-assets-XXXXXX", NULL);
+    if(g_mkdtemp_full(made, 0700)) _session = made;
+    else
+    {
+      dt_print(DT_DEBUG_ALWAYS, "[assets] cannot create a folder in '%s'", tmp);
+      g_free(made);
+    }
+  }
+  g_autofree gchar *dir = _session ? g_build_filename(_session, kind, NULL) : NULL;
+  g_mutex_unlock(&_session_lock);
+  return dir && !g_mkdir_with_parents(dir, 0700) && g_strlcpy(path, dir, len) < len;
+}
+
+static void _remove_folder(const char *path)
+{
+  GDir *d = g_dir_open(path, 0, NULL);
+  for(const char *name; d && (name = g_dir_read_name(d));)
+  {
+    g_autofree gchar *file = g_build_filename(path, name, NULL);
+    if(g_file_test(file, G_FILE_TEST_IS_DIR) && !g_file_test(file, G_FILE_TEST_IS_SYMLINK))
+      _remove_folder(file);
+    else g_unlink(file);
+  }
+  if(d) g_dir_close(d);
+  g_rmdir(path);
+}
+
+void dt_assets_cleanup(void)
+{
+  g_mutex_lock(&_session_lock);
+  if(_session) _remove_folder(_session);
+  g_clear_pointer(&_session, g_free);
+  g_mutex_unlock(&_session_lock);
 }
 
 // clang-format off

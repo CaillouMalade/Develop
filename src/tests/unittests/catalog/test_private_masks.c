@@ -369,7 +369,7 @@ static int _count_session(void)
 {
   int count = 0;
   GDir *d = g_dir_open(_session, 0, NULL);
-  for(const char *name; d && (name = g_dir_read_name(d));) count += g_str_has_prefix(name, "develop-masks-");
+  for(const char *name; d && (name = g_dir_read_name(d));) count += g_str_has_prefix(name, "develop-assets-");
   if(d) g_dir_close(d);
   return count;
 }

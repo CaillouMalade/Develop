@@ -38,8 +38,8 @@
 #include "develop/masks/undo.h"
 #include "develop/masks/lockcheck.h"
 #include "develop/masks/verify.h"
+#include "common/assets.h"
 #include "common/datetime.h"
-#include "common/dtdata.h"
 #include "common/exif.h"
 #include "common/pwstorage/pwstorage.h"
 #include "common/selection.h"
@@ -2857,7 +2857,7 @@ void dt_cleanup()
 
   dt_mask_refresh_cleanup();
   dt_masks_pixel_cache_cleanup();
-  dt_dtdata_cleanup();
+  dt_assets_cleanup();
   dt_image_cache_cleanup();
   dt_mipmap_cache_cleanup();
 

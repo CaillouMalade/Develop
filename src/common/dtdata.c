@@ -21,7 +21,6 @@
 #include "common/darktable.h"
 #include "common/database.h"
 #include "common/debug.h"
-#include "common/file_location.h"
 #include "common/mask_refresh.h"
 #include "common/image.h"
 #include "common/image_cache.h"
@@ -98,67 +97,24 @@ gboolean dt_dtdata_enabled(void)
   return dt_image_get_xmp_mode() != DT_WRITE_XMP_NEVER;
 }
 
-// the private masks of an in-memory library, gone with it at exit
-static gchar *_session_dir = NULL;
-static GMutex _session_lock;
-
-// FALSE when there is no private storage. Never a reason to write beside the
-// photo instead: the preference says not to
-static gboolean _private_dir(char *dir, const size_t len, const gboolean create)
-{
-  if(g_strcmp0(dt_database_get_path(darktable.db), ":memory:"))
-    return dt_assets_dir("masks", dir, len);
-  g_mutex_lock(&_session_lock);
-  if(!_session_dir && create)
-  {
-    char tmp[PATH_MAX] = { 0 };
-    dt_loc_get_tmp_dir(tmp, sizeof(tmp));
-    gchar *made = g_build_filename(tmp, "develop-masks-XXXXXX", NULL);
-    if(g_mkdtemp_full(made, 0700)) _session_dir = made;
-    else
-    {
-      dt_print(DT_DEBUG_ALWAYS, "[dtdata] cannot create a folder in '%s'", tmp);
-      g_free(made);
-    }
-  }
-  const gboolean ok = _session_dir && g_strlcpy(dir, _session_dir, len) < len;
-  g_mutex_unlock(&_session_lock);
-  return ok;
-}
-
 static void _private_path(const dt_imgid_t imgid, char *path, const size_t len, const gboolean create)
 {
   path[0] = 0;
   char dir[PATH_MAX] = { 0 };
-  if(dt_is_valid_imgid(imgid) && _private_dir(dir, sizeof(dir), create))
+  if(dt_is_valid_imgid(imgid) && dt_assets_private_dir("masks", dir, sizeof(dir), create))
     snprintf(path, len, "%s" G_DIR_SEPARATOR_S "%d%s", dir, imgid, DT_DTDATA_EXT);
 }
 
 gboolean dt_dtdata_writable(void)
 {
   char dir[PATH_MAX] = { 0 };
-  return dt_dtdata_enabled() || _private_dir(dir, sizeof(dir), TRUE);
+  return dt_dtdata_enabled() || dt_assets_private_dir("masks", dir, sizeof(dir), TRUE);
 }
 
 void dt_dtdata_write_path(const dt_imgid_t imgid, char *path, const size_t len)
 {
   if(dt_dtdata_enabled()) dt_dtdata_path(imgid, path, len);
   else _private_path(imgid, path, len, TRUE);
-}
-
-void dt_dtdata_cleanup(void)
-{
-  g_mutex_lock(&_session_lock);
-  GDir *d = _session_dir ? g_dir_open(_session_dir, 0, NULL) : NULL;
-  for(const char *name; d && (name = g_dir_read_name(d));)
-  {
-    g_autofree gchar *file = g_build_filename(_session_dir, name, NULL);
-    g_unlink(file);
-  }
-  if(d) g_dir_close(d);
-  if(_session_dir) g_rmdir(_session_dir);
-  g_clear_pointer(&_session_dir, g_free);
-  g_mutex_unlock(&_session_lock);
 }
 
 guint dt_dtdata_generation(void)

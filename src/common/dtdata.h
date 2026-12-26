@@ -86,9 +86,6 @@ gboolean dt_dtdata_is_private(const dt_imgid_t imgid);
 /** drop the private entries of an image that leaves the library */
 void dt_dtdata_remove_private(const dt_imgid_t imgid);
 
-/** delete the temporary folder of an in-memory library */
-void dt_dtdata_cleanup(void);
-
 /** a count of sidecar changes in this session, moved by every write, merge
     or removal, so a caller caching a failed read can retry when it moves
     rather than remembering the failure for good */
