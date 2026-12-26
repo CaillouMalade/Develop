@@ -26,6 +26,7 @@
 #include "common/image_cache.h"
 #include "common/math.h"
 #include "common/workflow.h"
+#include "control/control.h"
 #include "develop/blend.h"
 #include "develop/masks.h"
 
@@ -845,7 +846,11 @@ static const _scanner_t *_scanner_for(const char *op)
 // and not its pixels
 static gboolean _recomputed(const dt_masks_semantic_t *recipe, const gboolean same)
 {
-  return !same && !(recipe->flags & DT_MASKS_SEMANTIC_FROZEN);
+  if(same || (recipe->flags & DT_MASKS_SEMANTIC_FROZEN)) return FALSE;
+  static gint told = 0;
+  if((recipe->flags & DT_MASKS_SEMANTIC_EDITED) && g_atomic_int_compare_and_exchange(&told, 0, 1))
+    dt_control_log(_("clicks that corrected a mask are not copied: they belong to the first photo"));
+  return TRUE;
 }
 
 // collect only the pixel data the selected adjustment instances can carry.

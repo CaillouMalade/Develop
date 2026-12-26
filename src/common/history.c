@@ -870,6 +870,15 @@ static gboolean _history_copy_and_paste_on_image_merge(const dt_imgid_t imgid,
   dt_dev_pop_history_items_ext(dev_src, dev_src->history_end);
   dt_dev_pop_history_items_ext(dev_dest, dev_dest->history_end);
 
+  // reset only the incoming masks, before they share a history with local ones
+  if(dev_src->forms && !dt_mask_refresh_same_source(imgid, dest_imgid))
+    for(GList *l = dev_src->forms; l; l = l->next)
+    {
+      const dt_masks_semantic_t *recipe = dt_masks_semantic(l->data);
+      if(recipe && !(recipe->flags & DT_MASKS_SEMANTIC_FROZEN))
+        dt_masks_semantic_reset(l->data);
+    }
+
   dt_ioppr_check_iop_order(dev_src, imgid,
                            "_history_copy_and_paste_on_image_merge 1");
   dt_ioppr_check_iop_order(dev_dest, dest_imgid,
@@ -1159,6 +1168,9 @@ static gboolean _history_copy_and_paste_on_image_overwrite(const dt_imgid_t imgi
     sqlite3_step(stmt);
     sqlite3_finalize(stmt);
 
+    // all the masks here came from the source until the locked ones go back
+    if(!dt_mask_refresh_same_source(imgid, dest_imgid)) dt_mask_refresh_localize(dest_imgid);
+
     if(dev_locked)
     {
       // the copy above went straight through the database, so the locked
@@ -1275,8 +1287,6 @@ static gboolean _copy_and_paste(const dt_imgid_t imgid,
     g_list_free_full(iop_list, g_free);
   }
 
-  // a mask that finds its subject has to do so in this photo
-  dt_mask_refresh_localize(dest_imgid);
   dt_enhance_localize(dest_imgid, imgid);
 
   dt_history_snapshot_undo_create(hist->imgid, &hist->after, &hist->after_history_end);

@@ -364,6 +364,43 @@ static void test_copy_in_burst(void **state)
   g_free(expected);
 }
 
+// a previous paste left the same mask pixels here, for a different original
+static void test_paste_after_replacement(void **state)
+{
+  const dt_imgid_t from = _photo("paste-from", 120, FALSE), direct = _photo("paste-direct", 340, FALSE);
+  _same_file_data(from);
+  _add_layer(from, SUBJECT);
+  _add_layer(direct, SUBJECT);
+  g_autofree float *first = _render(from, FALSE), *expected = _render(direct, FALSE);
+  assert_true(first && expected);
+  for(int merge = 0; merge <= 1; merge++)
+  {
+    const char *folder = merge ? "merge" : "overwrite";
+    const dt_imgid_t to = _photo(folder, 120, FALSE);
+    _same_file_data(to);
+    assert_true(dt_mask_refresh_same_source(from, to));
+    assert_true(dt_history_copy_and_paste_on_image(from, to, merge, NULL, TRUE, TRUE, FALSE));
+    _use_model(FALSE);
+    g_autofree float *saved = _render(to, FALSE);
+    _use_model(TRUE);
+    assert_true(saved && _difference(saved, first) == 0.);
+
+    g_autofree char *file = g_build_filename(_tmpdir, folder, "photo.png", NULL);
+    _draw_photo(file, 340, FALSE);
+    _same_file_data(to);
+    dt_mipmap_cache_evict_at_size(to, DT_MIPMAP_FULL);
+    assert_false(dt_mask_refresh_same_source(from, to));
+    assert_true(dt_history_copy_and_paste_on_image(from, to, merge, NULL, TRUE, TRUE, FALSE));
+    dt_dtdata_ref_t ref;
+    dt_masks_semantic_t recipe;
+    dt_mask_status_t status;
+    assert_true(_mask(to, &ref, &recipe, &status));
+    assert_int_equal(status, DT_MASK_PENDING);
+    g_autofree float *copied = _render(to, FALSE);
+    assert_true(copied && _difference(copied, expected) == 0.);
+  }
+}
+
 // another picture in the place of a photo, which has its size and time
 static void test_replaced(void **state)
 {
@@ -772,6 +809,7 @@ int main(int argc, char *argv[])
     cmocka_unit_test(test_complement),
     cmocka_unit_test(test_copy),
     cmocka_unit_test(test_copy_in_burst),
+    cmocka_unit_test(test_paste_after_replacement),
     cmocka_unit_test(test_replaced),
     cmocka_unit_test(test_edits_keep_mask),
     cmocka_unit_test(test_nothing),

@@ -982,41 +982,17 @@ void dt_mask_refresh_cancel(const dt_imgid_t imgid)
 
 /* photos that got their masks from elsewhere */
 
-typedef struct _own_t
-{
-  dt_imgid_t imgid;
-  GList *entries;
-  gboolean *clicks; // whether any were dropped
-} _own_t;
-
 static gboolean _reset_foreign(dt_masks_form_t *form, gconstpointer data)
 {
-  const _own_t *own = data;
   const dt_masks_semantic_t *recipe = dt_masks_semantic(form);
   if((recipe->flags & DT_MASKS_SEMANTIC_FROZEN) || dt_masks_semantic_pending(form)) return FALSE;
-  if(recipe->flags & DT_MASKS_SEMANTIC_NOTHING)
-  {
-    uint8_t key[20];
-    if(_current_key(own->imgid, recipe, key) && !memcmp(key, recipe->key, sizeof(key))) return FALSE;
-  }
-  // its pixels are named by their content, so they are only here when they
-  // were made or copied for this photo
-  else if(g_list_find_custom(own->entries, dt_masks_pixel_ref(form)->entry, (GCompareFunc)strcmp))
-    return FALSE;
-  if(recipe->flags & DT_MASKS_SEMANTIC_EDITED) *own->clicks = TRUE;
   dt_masks_semantic_reset(form);
   return TRUE;
 }
 
 void dt_mask_refresh_localize(const dt_imgid_t imgid)
 {
-  static gint told = 0;
-  gboolean clicks = FALSE;
-  _own_t own = { imgid, dt_dtdata_list_entries(imgid), &clicks };
-  _change_rows(FALSE, imgid, _reset_foreign, &own);
-  g_list_free_full(own.entries, g_free);
-  if(clicks && g_atomic_int_compare_and_exchange(&told, 0, 1))
-    dt_control_log(_("clicks that corrected a mask are not copied: they belong to the first photo"));
+  _change_rows(FALSE, imgid, _reset_foreign, NULL);
 }
 
 static gboolean _reset(dt_masks_form_t *form, gconstpointer data)
