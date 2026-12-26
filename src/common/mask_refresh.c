@@ -301,6 +301,15 @@ static _task_t *_find(const dt_imgid_t imgid, const dt_masks_form_t *form)
   return NULL;
 }
 
+// the entry name and the cached icon position can both outlive the pixels
+static gboolean _has_pixels(const dt_imgid_t imgid, const dt_dtdata_ref_t *ref, gboolean *transient)
+{
+  dt_masks_pixel_cache_t *pixels = dt_masks_pixel_get(imgid, ref, transient);
+  if(!pixels) return FALSE;
+  dt_masks_pixel_release(pixels);
+  return TRUE;
+}
+
 #ifdef HAVE_AI
 
 // computed from the photo and with the model there are now
@@ -322,7 +331,7 @@ static gboolean _holds(const _task_t *t)
   GList *entries = dt_dtdata_list_entries(t->imgid);
   const gboolean found = g_list_find_custom(entries, t->ref.entry, (GCompareFunc)strcmp) != NULL;
   g_list_free_full(entries, g_free);
-  return found;
+  return found && _has_pixels(t->imgid, &t->ref, NULL);
 }
 
 #endif // HAVE_AI
@@ -1079,10 +1088,7 @@ gboolean dt_mask_refresh_resolve(dt_develop_t *dev, char **reason)
     if(!dt_masks_semantic_pending(form))
     {
       gboolean transient;
-      // a cached icon position can outlive the pixels the export needs
-      dt_masks_pixel_cache_t *pixels = dt_masks_pixel_get(imgid, dt_masks_pixel_ref(form), &transient);
-      if(pixels) dt_masks_pixel_release(pixels);
-      else
+      if(!_has_pixels(imgid, dt_masks_pixel_ref(form), &transient))
       {
         // lost pixels can be found again, but not the clicks on top of them
         if(transient) *reason = g_strdup(_("not enough memory for its masks"));

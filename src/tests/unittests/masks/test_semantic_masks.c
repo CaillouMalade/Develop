@@ -578,6 +578,39 @@ static void test_lost_mask(void **state)
   assert_true(again && _difference(again, expected) == 0.);
 }
 
+// a completed job can still name a mask that can no longer be decoded
+static void test_damaged_mask(void **state)
+{
+  const dt_imgid_t imgid = _photo("damaged", 120, FALSE);
+  _add_layer(imgid, SUBJECT);
+  g_autofree float *expected = _render(imgid, FALSE);
+  assert_non_null(expected);
+  dt_masks_pixel_cache_cleanup();
+
+  // damage the stored PNG, leaving its entry in the archive
+  char path[PATH_MAX] = { 0 };
+  dt_dtdata_write_path(imgid, path, sizeof(path));
+  assert_true(dt_dtdata_is_private(imgid) && g_str_has_prefix(path, _tmpdir));
+  g_autofree char *bytes = NULL;
+  gsize size = 0, pos = 0;
+  assert_true(g_file_get_contents(path, &bytes, &size, NULL));
+  while(pos + 8 <= size && memcmp(bytes + pos, "\x89PNG\r\n\x1a\n", 8)) pos++;
+  assert_true(pos + 8 <= size);
+  bytes[pos] = 0;
+  assert_true(g_file_set_contents(path, bytes, size, NULL));
+
+  dt_dtdata_ref_t ref;
+  dt_masks_semantic_t recipe;
+  assert_true(_mask(imgid, &ref, &recipe, NULL));
+  GList *entries = dt_dtdata_list_entries(imgid);
+  assert_non_null(g_list_find_custom(entries, ref.entry, (GCompareFunc)strcmp));
+  g_list_free_full(entries, g_free);
+  int w, h;
+  assert_null(dt_dtdata_read_gray(imgid, &ref, &w, &h));
+  g_autofree float *actual = _render(imgid, FALSE);
+  assert_true(!actual || _difference(actual, expected) == 0.);
+}
+
 static void test_outdated(void **state)
 {
   const dt_imgid_t imgid = _photo("outdated", 200, FALSE), other = _photo("other", 200, FALSE);
@@ -816,6 +849,7 @@ int main(int argc, char *argv[])
     cmocka_unit_test(test_sky),
     cmocka_unit_test(test_missing_model),
     cmocka_unit_test(test_lost_mask),
+    cmocka_unit_test(test_damaged_mask),
     cmocka_unit_test(test_outdated),
     cmocka_unit_test(test_update_stopped),
     cmocka_unit_test(test_update_during_export),
