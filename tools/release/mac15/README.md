@@ -33,7 +33,9 @@ python3 -B tools/release/mac15/freeze.py "$WORK" "$APP" "$REVIEW" "$OUTPUT"
 
 The SDK includes build metadata and headers using a relocatable prefix,
 a runtime tree, non-code resources, a project install map and its own
-generation recipe. The companion packs carry original sources, patches,
+generation recipe. A plugin added after the snapshot is listed in the
+lock's project array only. bundle.py takes it from the same install path.
+The companion packs carry original sources, patches,
 additional notices and the shared prefix build. The resource snapshot is
 a pinned input. It does not regenerate translations, artwork or caches.
 Review the resources against each new project revision. Refresh the

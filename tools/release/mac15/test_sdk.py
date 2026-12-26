@@ -124,6 +124,13 @@ class Tests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     abi.jpeg_audit(paths)
 
+    def test_later_plugin(self):
+        old, new = (bundle.PLUGINS + f"lib{n}.so" for n in ("old", "new"))
+        layout = dict(project={"Contents/MacOS/darktable": "bin/darktable", old: "lib/darktable/plugins/libold.so"})
+        lock = dict(project=["Contents/MacOS/other", "Contents/Resources/AUTHORS", old, new])
+        self.assertEqual(bundle.outputs(layout, lock), {**layout["project"], new: "lib/darktable/plugins/libnew.so"})
+        self.assertEqual(len(layout["project"]), 2)
+
     def test_order(self):
         app = Path("Develop.app")
         with patch.object(bundle.subprocess, "run") as call:

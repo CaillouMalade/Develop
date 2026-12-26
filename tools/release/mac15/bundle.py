@@ -14,9 +14,21 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import compliance
 import develop
 
+PLUGINS = "Contents/Resources/lib/darktable/plugins/"
+
+
+def outputs(layout, lock):
+    # The published SDK maps the plugins of the revision it was frozen from. Later ones are only in the lock.
+    paths = dict(layout["project"])
+    for name in lock["project"]:
+        if name.startswith(PLUGINS) and name.endswith(".so"):
+            paths.setdefault(name, name.removeprefix("Contents/Resources/"))
+    return paths
+
 
 def assemble(root, install, evidence, app, version, revision, number, key):
     layout = json.loads((root / "layout.json").read_bytes())
+    project = outputs(layout, json.loads((evidence / "lock.json").read_bytes()))
     shutil.copytree(root / "resources", app)
     metadata(app, version, revision, number)
     inputs = {}
@@ -31,7 +43,7 @@ def assemble(root, install, evidence, app, version, revision, number, key):
             raise ValueError(f"unverified input {name}")
         inputs[name] = expected
         paths[name] = src
-    for name, rel in layout["project"].items():
+    for name, rel in project.items():
         src = safe(install, rel)
         if name in paths or src.is_symlink() or not src.is_file():
             raise ValueError(name)
@@ -40,7 +52,7 @@ def assemble(root, install, evidence, app, version, revision, number, key):
     if key.encode() not in paths["Contents/Resources/lib/darktable/libdarktable.dylib"].read_bytes():
         raise ValueError("update public key missing")
     before = audit(paths)
-    jpeg_audit({name: paths[name] for name in layout["project"]})
+    jpeg_audit({name: paths[name] for name in project})
     for name, src in paths.items():
         dest = safe(app, name)
         if dest.exists() or dest.is_symlink():

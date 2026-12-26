@@ -4975,6 +4975,7 @@
     "Contents/Resources/lib/darktable/plugins/libdevelopcolor.so",
     "Contents/Resources/lib/darktable/plugins/libdevelopcurve.so",
     "Contents/Resources/lib/darktable/plugins/libdevelopdetail.so",
+    "Contents/Resources/lib/darktable/plugins/libdevelopenhance.so",
     "Contents/Resources/lib/darktable/plugins/libdevelophdr.so",
     "Contents/Resources/lib/darktable/plugins/libdeveloplayer.so",
     "Contents/Resources/lib/darktable/plugins/libdeveloplevels.so",

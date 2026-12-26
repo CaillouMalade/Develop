@@ -3448,6 +3448,7 @@
     "lib/darktable/plugins/libdevelopcolor.dll",
     "lib/darktable/plugins/libdevelopcurve.dll",
     "lib/darktable/plugins/libdevelopdetail.dll",
+    "lib/darktable/plugins/libdevelopenhance.dll",
     "lib/darktable/plugins/libdevelophdr.dll",
     "lib/darktable/plugins/libdeveloplayer.dll",
     "lib/darktable/plugins/libdeveloplevels.dll",

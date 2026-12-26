@@ -6,6 +6,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import tarfile
 import tempfile
@@ -53,6 +54,16 @@ class Release(unittest.TestCase):
         (self.assets / "extra").write_bytes(b"fixture")
         with self.assertRaises(ValueError):
             check()
+
+    def test_modules_in_locks(self):
+        root = Path(__file__).resolve().parents[2]
+        built = set(re.findall(r"^\s*add_iop\((\w+)", (root / "src/iop/CMakeLists.txt").read_text(), re.M))
+        self.assertIn("developlayer", built)
+        for platform, plugins, ext in (("windows-x64", "lib/darktable/plugins/", "dll"),
+                                       ("macos-arm64", "Contents/Resources/lib/darktable/plugins/", "so")):
+            project = json.loads((root / f"tools/release/{platform}.json").read_bytes())["project"]
+            listed = {m[1] for m in (re.fullmatch(rf"{plugins}lib(\w+)\.{ext}", p) for p in project) if m}
+            self.assertEqual(built, listed, platform)
 
     def test_version(self):
         key = "ab" * 32
