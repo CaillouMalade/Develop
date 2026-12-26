@@ -13,7 +13,7 @@ from xml.etree import ElementTree
 import zlib
 
 
-def write_dng(path, width=512, height=384, *, optics=False, alternate=False, noise=None):
+def write_dng(path, width=512, height=384, *, optics=False, alternate=False, noise=None, orientation=1):
     entries = {}
 
     def tag(key, fmt, values):
@@ -35,7 +35,7 @@ def write_dng(path, width=512, height=384, *, optics=False, alternate=False, noi
     model = b"Fixture B\0" if alternate else b"Fixture\0"
     tag(272, 2, model)
     tag(273, 4, [0])
-    tag(274, 3, [1])
+    tag(274, 3, [orientation])
     tag(277, 3, [1])
     tag(278, 4, [height])
     tag(279, 4, [width * height * 2])
@@ -487,7 +487,12 @@ def studio_test(executable, root, *, render=None, audit_scale=0):
         for i in range(2):
             write_dng(mixed / f"mixed-{i}.dng", alternate=bool(i))
         cameras = fingerprints(mixed)
-        phases += ("large", "large-reopen", "mixed")
+        portraits = root / "orientation-card"
+        portraits.mkdir()
+        for orientation in (1, 6, 8):
+            write_dng(portraits / f"exif-{orientation}.dng", 1536, 1024, orientation=orientation)
+        rotations = fingerprints(portraits)
+        phases += ("large", "large-reopen", "mixed", "orientation", "orientation-reopen")
     for phase in phases:
         if phase == "preview":
             # Use a copy so the unmodified profile also gets a normal second launch.
@@ -518,6 +523,9 @@ def studio_test(executable, root, *, render=None, audit_scale=0):
         if phase.startswith("large") and (fingerprints(large) != originals
                                           or fingerprints(root / "large-session") != originals):
             raise RuntimeError("linked editing changed a source, import copy or sidecar")
+        if phase.startswith("orientation") and (fingerprints(portraits) != rotations
+                                                or fingerprints(root / "orientation-session") != rotations):
+            raise RuntimeError("orientation test changed a source or import copy")
         if render or audit_scale:
             continue
         outputs = sorted((root / "Web").iterdir())

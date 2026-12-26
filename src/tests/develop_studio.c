@@ -3896,6 +3896,174 @@ static void _select_first(const dt_imgid_t *ids, const int n)
   g_list_free(list);
 }
 
+// the DNG brightens from left to right, so only EXIF 6 should brighten downward
+static gboolean _portrait_ramp(cairo_surface_t *surface, const gboolean clockwise)
+{
+  if(!surface) return FALSE;
+  const int w = cairo_image_surface_get_width(surface), h = cairo_image_surface_get_height(surface);
+  if(!w || w >= h) return FALSE;
+  cairo_surface_flush(surface);
+  const int stride = cairo_image_surface_get_stride(surface);
+  const uint8_t *pixels = cairo_image_surface_get_data(surface);
+  int delta = 0;
+  for(int x = 0; x < w; x++)
+    delta += pixels[(7 * h / 8) * stride + 4 * x + 1] - pixels[(h / 8) * stride + 4 * x + 1];
+  return clockwise ? delta > 0 : delta < 0;
+}
+
+static gboolean _portrait_jpeg(GdkPixbuf *upright, const char *path, const GdkPixbufRotation rotation)
+{
+  // read the stored pixels before a viewer can apply the EXIF tag a second time
+  g_autoptr(GdkPixbuf) jpeg = gdk_pixbuf_new_from_file(path, NULL);
+  if(!jpeg || gdk_pixbuf_get_width(jpeg) != 768 || gdk_pixbuf_get_height(jpeg) != 1344
+     || g_strcmp0(gdk_pixbuf_get_option(jpeg, "orientation"), "1")) return FALSE;
+
+  g_autoptr(GdkPixbuf) expected = gdk_pixbuf_rotate_simple(upright, rotation);
+  if(!expected) return FALSE;
+  // sample inside the DNG's 48-pixel squares, allowing for JPEG rounding
+  for(int y = 24; y < 1344; y += 48)
+    for(int x = 8; x < 768; x += 48)
+    {
+      const guchar *p = gdk_pixbuf_read_pixels(jpeg) + y * gdk_pixbuf_get_rowstride(jpeg) + 3 * x;
+      const guchar *q = gdk_pixbuf_read_pixels(expected) + (y + 192) * gdk_pixbuf_get_rowstride(expected)
+                        + 3 * (x + 256);
+      for(int c = 0; c < 3; c++)
+        if(abs(p[c] - q[c]) > 6) return FALSE;
+    }
+  return TRUE;
+}
+
+static gboolean _orientation(gpointer reopen)
+{
+  static const char *const names[] = { "exif-1.dng", "exif-6.dng", "exif-8.dng" };
+  static dt_imgid_t ids[3];
+  static int i;
+  dt_studio_t *s = dt_studio_instance();
+  CHECK(s && dt_studio_active());
+  _activate(s->window);
+  dt_develop_t *dev = darktable.develop;
+  dt_dev_pixelpipe_t *pipe = dev->full.pipe;
+  switch(step++)
+  {
+    case 0:
+    {
+      if(reopen) break;
+      const char *root = g_getenv("DEVELOP_TEST_ROOT");
+      g_autofree gchar *dest = g_build_filename(root, "orientation-session", NULL);
+      dt_conf_set_string("session/base_directory_pattern", dest);
+      GList *files = NULL;
+      for(int j = 2; j >= 0; j--)
+        files = g_list_prepend(files, g_build_filename(root, "orientation-card", names[j], NULL));
+      dt_control_import(files, NULL, FALSE);
+      break;
+    }
+    case 1:
+    {
+      WAIT(s->count == 3 && s->ready);
+      GList *order = dt_studio_browser_order(s);
+      CHECK(g_list_length(order) == 3);
+      for(int j = 0; j < 3; j++) ids[j] = GPOINTER_TO_INT(g_list_nth_data(order, j));
+      g_list_free(order);
+      dt_studio_select(ids[0], 0);
+      break;
+    }
+    case 2:
+      WAIT(_ready(s, ids[i]) && _rendered(s) && _settled(s));
+      CHECK(!strcmp(dev->image_storage.filename, names[i]) && dt_image_is_raw(&dev->image_storage));
+      CHECK(dev->full.zoom == DT_ZOOM_FIT);
+      if(!i)
+        CHECK(pipe->processed_width == 1536 && pipe->processed_height == 1024);
+      else
+      {
+        cairo_surface_t *thumb = NULL;
+        dt_view_image_get_surface(ids[i], 128, 128, &thumb, FALSE);
+        WAIT(thumb);
+        const gboolean thumbnail = _portrait_ramp(thumb, i == 1);
+        cairo_surface_destroy(thumb);
+        CHECK(thumbnail);
+        dt_frame_t *frame = dt_dev_pixelpipe_frame(pipe);
+        const gboolean fit = frame && _portrait_ramp(dt_frame_surface(frame, NULL), i == 1);
+        dt_frame_unref(frame);
+        CHECK(fit);
+      }
+      if(!i || reopen) step = 7;
+      else
+      {
+        CHECK(pipe->processed_width == 1024 && pipe->processed_height == 1536);
+        gtk_button_clicked(GTK_BUTTON(s->zoom));
+      }
+      break;
+    case 3:
+    {
+      WAIT(_rendered(s) && !g_strcmp0(gtk_button_get_label(GTK_BUTTON(s->zoom)), "100%"));
+      dt_frame_t *frame = dt_dev_pixelpipe_frame(pipe);
+      const gboolean actual = frame && fabsf(dt_frame_geometry(frame)->scale - 1.f) < .001f;
+      dt_frame_unref(frame);
+      CHECK(actual && fabsf(dev->full.zoom_x - 768.f) <= 1.f && fabsf(dev->full.zoom_y - 512.f) <= 1.f);
+      gtk_button_clicked(GTK_BUTTON(s->zoom));
+      break;
+    }
+    case 4:
+      WAIT(_rendered(s) && dev->full.zoom == DT_ZOOM_FIT);
+      dt_studio_open_tool("crop");
+      break;
+    case 5:
+    {
+      dt_iop_module_t *crop = dt_studio_base_module("crop");
+      WAIT(dt_studio_tool_active(crop) && _rendered(s) && _settled(s));
+      GtkWidget *left = dt_studio_control(crop, "left"), *top = dt_studio_control(crop, "top");
+      CHECK(left && top);
+      dt_studio_choose(left, .25f);
+      dt_studio_choose(top, .125f);
+      break;
+    }
+    case 6:
+      WAIT(_rendered(s));
+      dt_studio_drawer_close();
+      break;
+    case 7:
+      WAIT(_rendered(s) && _settled(s));
+      if(i) CHECK(pipe->processed_width == 768 && pipe->processed_height == 1344);
+      if(++i < 3)
+      {
+        dt_studio_select(ids[i], 0);
+        step = 2;
+        break;
+      }
+      if(!reopen) return _end();
+      _select_first(ids, 3);
+      break;
+    case 8:
+      WAIT(dt_studio_target_count() == 3);
+      dt_studio_export();
+      break;
+    case 9:
+    {
+      GtkWidget *path = _find(s->drawer, "studio-output-path");
+      GtkWidget *export = _find(s->drawer, "studio-output-export");
+      CHECK(GTK_IS_ENTRY(path) && GTK_IS_BUTTON(export));
+      gtk_entry_set_text(GTK_ENTRY(path), "$(FILE_FOLDER)/../JPEG/$(FILE_NAME)");
+      CHECK(gtk_widget_is_sensitive(export));
+      gtk_button_clicked(GTK_BUTTON(export));
+      break;
+    }
+    case 10:
+    {
+      WAIT(_written(ids[0]) && _written(ids[1]) && _written(ids[2]));
+      g_autoptr(GdkPixbuf) upright = gdk_pixbuf_new_from_file("JPEG/exif-1.jpg", NULL);
+      CHECK(upright && gdk_pixbuf_get_width(upright) == 1536 && gdk_pixbuf_get_height(upright) == 1024
+            && !g_strcmp0(gdk_pixbuf_get_option(upright, "orientation"), "1"));
+      CHECK(_portrait_jpeg(upright, "JPEG/exif-6.jpg", GDK_PIXBUF_ROTATE_CLOCKWISE));
+      CHECK(_portrait_jpeg(upright, "JPEG/exif-8.jpg", GDK_PIXBUF_ROTATE_COUNTERCLOCKWISE));
+      g_print("EXIF 6 and 8 kept the oriented crop through reopen and JPEG export\n");
+      return _end();
+    }
+    default: return _fail("unexpected orientation step", __LINE__);
+  }
+  deadline = g_get_monotonic_time() + 20 * G_USEC_PER_SEC;
+  return G_SOURCE_CONTINUE;
+}
+
 static gboolean _linked(gpointer reopen)
 {
   static dt_imgid_t ids[5];
@@ -6163,6 +6331,7 @@ int main(int argc, char **argv)
   if(argc != 2 || g_strcmp0(root, g_getenv("DEVELOP_TEST_ROOT"))
      || (strcmp(argv[1], "first") && strcmp(argv[1], "reopen") && strcmp(argv[1], "preview")
          && strcmp(argv[1], "open-file")
+         && strcmp(argv[1], "orientation") && strcmp(argv[1], "orientation-reopen")
          && strcmp(argv[1], "large") && strcmp(argv[1], "large-reopen") && strcmp(argv[1], "mixed")
          && strcmp(argv[1], "motion") && strcmp(argv[1], "linked") && strcmp(argv[1], "linked-reopen")
          && strcmp(argv[1], "editor") && strcmp(argv[1], "editor-reopen")
@@ -6185,15 +6354,17 @@ int main(int argc, char **argv)
   const gboolean motion = !strcmp(argv[1], "motion");
   const gboolean linked = g_str_has_prefix(argv[1], "linked");
   const gboolean mixed = !strcmp(argv[1], "mixed");
+  const gboolean orientation = g_str_has_prefix(argv[1], "orientation");
   const gboolean large = g_str_has_prefix(argv[1], "large");
   const gboolean denoise = g_str_has_prefix(argv[1], "denoise");
   const gboolean masks = g_str_has_prefix(argv[1], "masks") || denoise;
   const gboolean reopen = !strcmp(argv[1], "large-reopen") || (masks && strchr(argv[1], '-'))
                           || preview || open_file || motion || linked || !strcmp(argv[1], "reopen")
-                          || !strcmp(argv[1], "editor-reopen");
+                          || !strcmp(argv[1], "editor-reopen") || !strcmp(argv[1], "orientation-reopen");
   gchar *config = g_build_filename(root,
     masks ? !g_str_has_suffix(argv[1], "-without-ai") ? denoise ? "denoise" : "masks" : argv[1]
-    : mixed ? "mixed" : large ? "large" : preview || open_file ? argv[1] : linked ? "linked" : "studio", NULL);
+    : orientation ? "orientation" : mixed ? "mixed" : large ? "large"
+    : preview || open_file ? argv[1] : linked ? "linked" : "studio", NULL);
   gchar *db = g_build_filename(config, "disposable.db", NULL);
   gchar *cache = g_build_filename(root, "cache", NULL);
   gchar *temp = g_build_filename(root, "tmp", NULL);
@@ -6225,7 +6396,8 @@ int main(int argc, char **argv)
   if(masks) g_timeout_add(200, _without_ai, NULL);
 #endif
   else
-  if(large || mixed) g_timeout_add(200, _large_batch, argv[1]);
+  if(orientation) g_timeout_add(200, _orientation, GINT_TO_POINTER(reopen));
+  else if(large || mixed) g_timeout_add(200, _large_batch, argv[1]);
   else if(linked) g_timeout_add(200, _linked, GINT_TO_POINTER(!strcmp(argv[1], "linked-reopen")));
   else g_timeout_add(200, motion ? _motion : preview ? _upgrade : _exercise, reopen ? argv[1] : NULL);
   dt_gui_gtk_run(darktable.gui);
