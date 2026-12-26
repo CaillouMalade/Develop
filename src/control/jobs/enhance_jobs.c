@@ -554,7 +554,7 @@ static void _run(_worker_t *w, _task_t *t, const gboolean wait)
   _state.running = NULL;
   // asked for again after it had stopped: it is due once more
   t->state = state == TASK_CANCELED && !t->stop ? TASK_QUEUED : t->stop ? TASK_CANCELED : state;
-  if(t->state != TASK_QUEUED) t->again = FALSE;
+  if(t->state == TASK_DONE || t->state == TASK_CANCELED) t->again = FALSE;
   if(t->state == TASK_FAILED)
     dt_print(DT_DEBUG_ALWAYS, "[enhance] image %d: %s", t->imgid, t->error);
   const dt_enhance_status_t status = t->state == TASK_FAILED ? DT_ENHANCE_FAILED : DT_ENHANCE_PENDING;
@@ -655,7 +655,11 @@ static gboolean _busy(void)
 // called with the lock held
 static void _stop(_task_t *t)
 {
-  if(t->state == TASK_QUEUED) t->state = TASK_CANCELED;
+  if(t->state == TASK_QUEUED)
+  {
+    t->state = TASK_CANCELED;
+    t->again = FALSE;
+  }
   else if(t->state == TASK_RUNNING)
   {
     t->stop = TRUE;
@@ -687,6 +691,12 @@ typedef enum _submit_t
   SUBMIT_AGAIN, // even if there is one
 } _submit_t;
 
+// the previous result is still available to display while its replacement is pending or failed
+static gboolean _replacing(const _task_t *t, const dt_enhance_params_t *p)
+{
+  return t && t->again && !strncmp(t->lost, p->asset, sizeof(t->lost));
+}
+
 static gboolean _submit(const dt_imgid_t imgid, const gboolean open, const _submit_t how)
 {
   const gboolean retry = how != SUBMIT_EDIT;
@@ -694,13 +704,14 @@ static gboolean _submit(const dt_imgid_t imgid, const gboolean open, const _subm
   const gboolean on = _settings(imgid, &p);
   const dt_enhance_status_t stored = on ? dt_enhance_stored(imgid, p.asset) : DT_ENHANCE_OFF;
   const dt_develop_t *dev = _open_dev(imgid);
+  g_mutex_lock(&_state.lock);
+  _task_t *t = _find(imgid);
+  const gboolean again = how == SUBMIT_AGAIN || (how == SUBMIT_RETRY && _replacing(t, &p));
   const gboolean pending = (!dev || dt_enhance_supported(&dev->image_storage))
     && (stored == DT_ENHANCE_PENDING || (stored == DT_ENHANCE_FAILED && retry)
-        || (stored == DT_ENHANCE_READY && how == SUBMIT_AGAIN));
-  g_mutex_lock(&_state.lock);
+        || (stored == DT_ENHANCE_READY && again));
   if(!pending)
   {
-    _task_t *t = _find(imgid);
     // a result on its way to the settings is not theirs yet
     if(t && !on && t->state <= TASK_RUNNING)
     {
@@ -716,7 +727,7 @@ static gboolean _submit(const dt_imgid_t imgid, const gboolean open, const _subm
   if(!open && !_busy() && now - _state.submitted > 5 * G_USEC_PER_SEC)
     for(GList *l = _state.tasks; l; l = g_list_next(l)) ((_task_t *)l->data)->listed = FALSE;
   if(!open) _state.submitted = now;
-  _task_t *t = _request(imgid, &p);
+  t = _request(imgid, &p);
   // a redo brings back settings from before the result was there
   if(t->state == TASK_DONE && t->committed && !retry
      && dt_enhance_stored(imgid, t->asset) == DT_ENHANCE_READY)
@@ -726,7 +737,7 @@ static gboolean _submit(const dt_imgid_t imgid, const gboolean open, const _subm
     _commit_task(&result);
     return FALSE;
   }
-  t->again = how == SUBMIT_AGAIN;
+  t->again = again;
   // an undo stopped it, and a redo asks for it again
   const gboolean dropped = t->state == TASK_CANCELED && t->unwanted;
   if(t->state == TASK_RUNNING && (t->unwanted || retry)) t->stop = t->unwanted = FALSE;
@@ -886,12 +897,18 @@ gboolean dt_enhance_resolve(dt_develop_t *dev, const gboolean again, char **reas
     *reason = g_strdup(_("AI denoise isn't available for this file yet"));
     return FALSE;
   }
-  if(p.asset[0] && _check(dev, p.asset, p.algorithm) == DT_ENHANCE_READY) return TRUE;
-  if(p.asset[0] && !again) _forget_foreign(dev, &p);
-  if(p.asset[0] && !again)
+  g_mutex_lock(&_state.lock);
+  const gboolean replacing = _replacing(_find(dev->image_storage.id), &p);
+  g_mutex_unlock(&_state.lock);
+  if(p.asset[0] && !replacing)
   {
-    *reason = g_strdup(_("AI denoise needs to run again"));
-    return FALSE;
+    if(_check(dev, p.asset, p.algorithm) == DT_ENHANCE_READY) return TRUE;
+    if(!again) _forget_foreign(dev, &p);
+    if(p.asset[0] && !again)
+    {
+      *reason = g_strdup(_("AI denoise needs to run again"));
+      return FALSE;
+    }
   }
 #ifdef HAVE_AI
   // to stop the model when the application quits
@@ -903,8 +920,10 @@ gboolean dt_enhance_resolve(dt_develop_t *dev, const gboolean again, char **reas
   for(int runs = 0; !ready;)
   {
     // the background job or another export may be at it already
+    const gboolean waiting = t->state == TASK_RUNNING;
     while(t->state == TASK_RUNNING && _alive())
       g_cond_wait_until(&_state.changed, &_state.lock, g_get_monotonic_time() + G_USEC_PER_SEC / 5);
+    if(t->state == TASK_FAILED && (waiting || (replacing && !again))) break;
     gboolean good = t->state == TASK_DONE;
     if(good)
     {
@@ -956,7 +975,7 @@ dt_enhance_status_t dt_enhance_state(const dt_imgid_t imgid, double *progress, g
   dt_enhance_status_t status = dt_enhance_stored(imgid, p.asset);
   g_mutex_lock(&_state.lock);
   const _task_t *t = _find(imgid);
-  if(status == DT_ENHANCE_READY && !(t && t->again))
+  if(status == DT_ENHANCE_READY && !_replacing(t, &p))
   {
     g_mutex_unlock(&_state.lock);
     return status;

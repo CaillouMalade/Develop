@@ -735,6 +735,41 @@ static dt_enhance_params_t _settings(const dt_imgid_t imgid, int *steps)
 // arm the next inference failure and return the number of calls since the last one
 static int (*_fail_tile)(int tile, gboolean repeat);
 
+static void _check_rerun(const dt_imgid_t id, const int tiles, const float *cpu, const size_t n)
+{
+  const dt_enhance_params_t p = _settings(id, NULL);
+  size_t got;
+  dt_enhance_again(id);
+  assert_int_equal(dt_enhance_state(id, NULL, NULL, NULL), DT_ENHANCE_PENDING);
+  _fail_tile(1, TRUE);
+  assert_null(_render(id, 256, FALSE, &got));
+  assert_int_equal(_fail_tile(0, FALSE), 2);
+  const char *reason = NULL;
+  assert_int_equal(dt_enhance_state(id, NULL, NULL, &reason), DT_ENHANCE_FAILED);
+  assert_true(reason && *reason);
+  assert_string_equal(_settings(id, NULL).asset, p.asset);
+  assert_int_equal(dt_enhance_stored(id, p.asset), DT_ENHANCE_READY);
+  assert_null(_render(id, 256, FALSE, &got));
+  assert_int_equal(_fail_tile(1, FALSE), 0);
+
+  GList one = { .data = GINT_TO_POINTER(id) };
+  assert_int_equal(dt_enhance_submit(&one), 1);
+  g_autofree float *retry = _render(id, 256, FALSE, &got);
+  assert_non_null(retry);
+  assert_int_equal(got, n);
+  assert_memory_equal(retry, cpu, n * sizeof(float));
+  assert_int_equal(_fail_tile(0, FALSE), 1 + tiles);
+  assert_int_equal(dt_enhance_state(id, NULL, NULL, NULL), DT_ENHANCE_READY);
+
+  dt_enhance_again(id);
+  dt_enhance_cancel(id);
+  g_autofree float *kept = _render(id, 256, FALSE, &got);
+  assert_non_null(kept);
+  assert_int_equal(got, n);
+  assert_memory_equal(kept, cpu, n * sizeof(float));
+  assert_int_equal(_fail_tile(0, FALSE), 0);
+}
+
 static void test_fallback(void **state)
 {
   const dt_imgid_t id = _photo("fallback", 11);
@@ -757,6 +792,7 @@ static void test_fallback(void **state)
   assert_true(g_file_get_contents(path, &expected, &len, NULL));
 
   dt_conf_set_string("plugins/ai/provider", "auto");
+  _check_rerun(id, tiles, cpu, n);
   for(int i = 0; i < MIN(tiles, 2); i++)
   {
     const int tile = i ? tiles / 2 + 1 : 1;

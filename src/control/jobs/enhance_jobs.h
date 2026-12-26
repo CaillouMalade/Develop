@@ -57,8 +57,8 @@ int dt_enhance_submit(const GList *images);
 void dt_enhance_cancel(dt_imgid_t imgid);
 /** is this photo being processed, or waiting for it? */
 gboolean dt_enhance_working(dt_imgid_t imgid);
-/** make the result again with the model chosen now. The old one is used until
-    then */
+/** make the result again with the model chosen now. The editor keeps showing
+    the old result. Exports wait for the replacement and report any failure */
 void dt_enhance_again(dt_imgid_t imgid);
 
 /** settings that came from another photo cannot use its result, unless both
