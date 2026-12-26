@@ -98,6 +98,16 @@ description instead of inventing a trailer convention.
 
 ## Build
 
+- On the G14, Sim and MacBook, record free disk space before builds and tests.
+  Afterward, remove only your own disposable outputs, caches, temporary
+  dependencies, scratch clones and worktrees, and test files. Keep final
+  apps, requested installations, required files and signing keys. Measure
+  free space again, verify recovery and report any shortfall.
+- Never use GitHub Actions macOS runners. For each Mac build, ask Arthur
+  once for approval before accessing the MacBook through T3. Build and
+  test there, upload only authorized artifacts to GitHub, then clean up
+  as above. Publishing requires separate approval.
+
 The README's Compile section has the commands, for the `build.sh` route and
 for driving cmake by hand. What it does not say:
 
@@ -448,7 +458,6 @@ Read [`dev-doc/develop/Updates.md`](dev-doc/develop/Updates.md) and
   size and hash, then unpack. Do not loosen a check to make a test pass
 - pushing a `v*` tag starts the release workflow. Tags, signing and publishing
   belong to the release owner
-- Mac packages are built on the approved Mac, never on a hosted runner
 
 From the UCRT64 shell, with an updater-enabled build:
 
