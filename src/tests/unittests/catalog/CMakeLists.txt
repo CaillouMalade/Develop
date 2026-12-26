@@ -50,6 +50,12 @@ target_compile_definitions(test_enhance PRIVATE
   DT_TEST_DATADIR="${CMAKE_BINARY_DIR}/share/darktable"
   DT_TEST_MODULEDIR="${CMAKE_BINARY_DIR}/${CMAKE_INSTALL_LIBDIR}/darktable"
   DT_TEST_MODELS="${CMAKE_CURRENT_SOURCE_DIR}/../ai/rawdenoise")
+if(USE_AI)
+  file(COPY ../ai/rawdenoise/test-rawdenoise ../ai/semantic/test-semantic
+       DESTINATION "${CMAKE_CURRENT_BINARY_DIR}/mask-models")
+  add_test(NAME test_enhance_masks COMMAND test_enhance --masks "${CMAKE_CURRENT_BINARY_DIR}/mask-models")
+  set_tests_properties(test_enhance_masks PROPERTIES TIMEOUT 180)
+endif()
 if(WIN32)
   _copy_required_library(test_enhance lib_darktable)
   # as in ../ai: System32 has an older runtime of the same name

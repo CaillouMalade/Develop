@@ -46,6 +46,10 @@
 #include "common/ai/restore.h"
 #include "common/ai/restore_raw_bayer.h"
 #include "common/ai_models.h"
+#include "common/mask_refresh.h"
+#include "develop/blend.h"
+#include "develop/masks.h"
+#include <cairo/cairo.h>
 #include <gmodule.h>
 #endif
 
@@ -57,6 +61,7 @@
 #define H 400
 
 static gchar *_program, *_tmpdir;
+static const char *_mask_models;
 
 static void _rm_rf(const char *path)
 {
@@ -73,8 +78,9 @@ static void _rm_rf(const char *path)
 
 static int _start(const char *library)
 {
-  const char *models = g_getenv("DEVELOP_TEST_RAW_MODELS");
-  g_autofree gchar *path = g_strconcat("plugins/ai/models_path=", models ? models : DT_TEST_MODELS, NULL);
+  const char *models = _mask_models ? NULL : g_getenv("DEVELOP_TEST_RAW_MODELS");
+  const char *fixtures = _mask_models ? _mask_models : DT_TEST_MODELS;
+  g_autofree gchar *path = g_strconcat("plugins/ai/models_path=", models ? models : fixtures, NULL);
   char *argv[] = { "darktable-test",
                    "--library", (char *)library,
                    "--configdir", _tmpdir,
@@ -732,6 +738,208 @@ static dt_enhance_params_t _settings(const dt_imgid_t imgid, int *steps)
   return p;
 }
 
+// a red patch for the subject detector and noise outside it for denoise
+static dt_imgid_t _subject(const char *folder, const gboolean previous)
+{
+  g_autofree gchar *dir = g_build_filename(_tmpdir, folder, NULL);
+  g_autofree gchar *file = g_build_filename(dir, "photo.dng", NULL);
+  assert_int_equal(g_mkdir(dir, 0700), 0);
+  uint16_t *cfa = _mosaic(31);
+  const uint16_t red[] = { 4100, 2100, 512 };
+  for(int row = H / 4; row < 3 * H / 4; row++)
+    for(int col = W / 4; col < W / 2; col++)
+      cfa[row * W + col] = red[(row & 1) + (col & 1)];
+  _write_photo(file, cfa);
+  const dt_imgid_t id = _import(dir, file);
+  char asset[72] = { 0 };
+  if(previous)
+  {
+    dt_enhance_source_t source;
+    dt_enhance_source(id, cfa, W, H, 0x94949494, &source);
+    char path[PATH_MAX];
+    _result(id, &source, 1, asset, path);
+  }
+  dt_free_align(cfa);
+  _set(id, 100.f, asset, TRUE);
+  return id;
+}
+
+static void _add_mask(const dt_imgid_t id)
+{
+  dt_develop_t dev;
+  _load(&dev, id);
+  dt_iop_module_t *layer = dt_iop_get_module_by_op_priority(dev.iop, "developlayer", 0);
+  assert_non_null(layer);
+  *(int *)layer->get_p(layer->params, "number") = 1;
+  *(gboolean *)layer->get_p(layer->params, "filled") = FALSE;
+  *(float *)layer->get_p(layer->params, "exposure") = -1.f;
+  layer->enabled = TRUE;
+  layer->blend_params->mask_mode |= DEVELOP_MASK_ENABLED | DEVELOP_MASK_FLEXI;
+  dt_masks_module_group_create(&dev, layer);
+  assert_non_null(dt_masks_semantic_add(&dev, layer, DT_MASKS_SEMANTIC_SUBJECT, FALSE));
+  dt_dev_add_masks_history_item_ext(&dev, layer, TRUE, TRUE);
+  dt_dev_write_history_ext(&dev, id);
+  dt_dev_cleanup(&dev);
+}
+
+// levels is asked for after loading history, before resolving either job
+static GAsyncQueue *_loaded, *_resume;
+
+static int _pause_export(dt_imageio_module_data_t *params)
+{
+  g_async_queue_push(_loaded, params);
+  g_async_queue_pop(_resume);
+  return dt_imageio_get_format_by_name("png")->levels(params);
+}
+
+static gpointer _store_png(gpointer data)
+{
+  dt_imageio_module_storage_t *disk = dt_imageio_get_storage_by_name("disk");
+  dt_imageio_module_format_t *png = dt_imageio_get_format_by_name("png");
+  dt_imageio_module_format_t format = *png;
+  if(_loaded) format.levels = _pause_export;
+  dt_imageio_module_data_t *sdata = disk->get_params(disk);
+  dt_imageio_module_data_t *fdata = png->get_params(png);
+  const int failed = disk->store(disk, sdata, GPOINTER_TO_INT(data), &format, fdata, 1, 1, TRUE, FALSE, FALSE,
+                                 1.0, FALSE, DT_COLORSPACE_SRGB, "", DT_INTENT_PERCEPTUAL, NULL);
+  disk->free_params(disk, sdata);
+  png->free_params(png, fdata);
+  return GINT_TO_POINTER(!failed);
+}
+
+static gchar *_pixels(const char *file)
+{
+  cairo_surface_t *surface = cairo_image_surface_create_from_png(file);
+  assert_int_equal(cairo_surface_status(surface), CAIRO_STATUS_SUCCESS);
+  const gsize size = cairo_image_surface_get_stride(surface) * cairo_image_surface_get_height(surface);
+  gchar *sum = g_compute_checksum_for_data(G_CHECKSUM_SHA256, cairo_image_surface_get_data(surface), size);
+  cairo_surface_destroy(surface);
+  return sum;
+}
+
+static void test_pending_edits(void **state)
+{
+  assert_non_null(dt_imageio_get_storage_by_name("disk"));
+  assert_non_null(dt_imageio_get_format_by_name("png"));
+  g_autofree gchar *dir = g_build_filename(_tmpdir, "export", NULL);
+  g_autofree gchar *file = g_build_filename(dir, "out.png", NULL);
+  dt_conf_set_string("plugins/imageio/storage/disk/file_directory", file);
+  dt_conf_set_int("plugins/imageio/storage/disk/overwrite", 1);
+  dt_conf_set_int("plugins/imageio/format/png/bpp", 8);
+
+  const dt_imgid_t ref = _subject("reference", FALSE);
+  assert_non_null(_store_png(GINT_TO_POINTER(ref)));
+  g_autofree gchar *denoised = _pixels(file);
+  const dt_enhance_params_t expected = _settings(ref, NULL);
+  assert_true(expected.asset[0]);
+  _add_mask(ref);
+  assert_non_null(_store_png(GINT_TO_POINTER(ref)));
+  g_autofree gchar *both = _pixels(file);
+  _set(ref, 100.f, NULL, FALSE);
+  assert_non_null(_store_png(GINT_TO_POINTER(ref)));
+  g_autofree gchar *mask = _pixels(file);
+  assert_string_not_equal(both, denoised);
+  assert_string_not_equal(both, mask);
+  dt_enhance_remove(ref, NULL);
+
+  const struct
+  {
+    const char *name;
+    enum { MASK, DENOISE, REPLACEMENT } first;
+    enum { FINISH, FAIL, CANCEL, LOST } action;
+  } cases[] = {
+    { "mask first", MASK, FINISH },
+    { "denoise first", DENOISE, FINISH },
+    { "replacement first", REPLACEMENT, FINISH },
+    { "mask failed", MASK, FAIL },
+    { "mask canceled", MASK, CANCEL },
+    { "denoise failed", DENOISE, FAIL },
+    { "denoise canceled", DENOISE, CANCEL },
+    { "denoise lost", DENOISE, LOST },
+    { "replacement failed", REPLACEMENT, FAIL },
+    { "replacement canceled", REPLACEMENT, CANCEL },
+    { "replacement lost", REPLACEMENT, LOST },
+  };
+  for(int i = 0; i < G_N_ELEMENTS(cases); i++)
+  {
+    print_message("%s\n", cases[i].name);
+    const gboolean mask_first = cases[i].first == MASK;
+    const gboolean previous = cases[i].first == REPLACEMENT;
+    const dt_imgid_t id = _subject(cases[i].name, previous);
+    _add_mask(id);
+    GList one = { .data = GINT_TO_POINTER(id) };
+    assert_int_equal(dt_mask_refresh_images(&one), 1);
+    if(previous) dt_enhance_again(id);
+    else assert_int_equal(dt_enhance_submit(&one), 1);
+    assert_true(dt_enhance_working(id));
+    int before, after;
+    const dt_enhance_params_t old = _settings(id, &before);
+    assert_true(g_file_set_contents(file, "previous", -1, NULL));
+    dt_develop_t dev;
+    _load(&dev, id);
+    _loaded = g_async_queue_new();
+    _resume = g_async_queue_new();
+    GThread *thread = g_thread_new("export", _store_png, one.data);
+    g_async_queue_pop(_loaded);
+    gboolean completed = FALSE;
+    if(cases[i].action == CANCEL)
+    {
+      if(mask_first) dt_mask_refresh_cancel(id);
+      else dt_enhance_cancel(id);
+    }
+    else
+    {
+      g_autofree char *reason = NULL;
+      if(cases[i].action == FAIL) dt_ai_registry_set_enabled(FALSE);
+      completed = mask_first ? dt_mask_refresh_resolve(&dev, &reason)
+                             : dt_enhance_resolve(&dev, FALSE, &reason);
+      if(cases[i].action == FAIL) dt_ai_registry_set_enabled(TRUE);
+      if(cases[i].action == LOST) dt_enhance_remove(id, expected.asset);
+    }
+    dt_dev_cleanup(&dev);
+    g_async_queue_push(_resume, one.data);
+    const gboolean wrote = GPOINTER_TO_INT(g_thread_join(thread));
+    g_clear_pointer(&_loaded, g_async_queue_unref);
+    g_clear_pointer(&_resume, g_async_queue_unref);
+
+    assert_int_equal(completed, cases[i].action == FINISH || cases[i].action == LOST);
+    assert_int_equal(wrote, cases[i].action == FINISH);
+    assert_int_equal(_files_in(dir), 1);
+    if(!wrote)
+    {
+      g_autofree char *contents = NULL;
+      gsize size;
+      assert_true(g_file_get_contents(file, &contents, &size, NULL));
+      assert_int_equal(size, strlen("previous"));
+      assert_memory_equal(contents, "previous", size);
+      assert_string_equal(_settings(id, NULL).asset, cases[i].action == LOST ? expected.asset : old.asset);
+      if(previous && cases[i].action == CANCEL)
+      {
+        assert_non_null(_store_png(one.data));
+        g_autofree gchar *kept = _pixels(file);
+        assert_string_not_equal(kept, both);
+        assert_string_equal(_settings(id, NULL).asset, old.asset);
+      }
+      if(mask_first) dt_mask_refresh_retry(&one);
+      else if(previous && cases[i].action == CANCEL) dt_enhance_again(id);
+      else assert_int_equal(dt_enhance_submit(&one), 1);
+      assert_non_null(_store_png(one.data));
+    }
+    g_autofree gchar *output = _pixels(file);
+    assert_string_equal(output, both);
+    const dt_enhance_params_t saved = _settings(id, &after);
+    assert_int_equal(before, after);
+    assert_string_equal(saved.asset, expected.asset);
+    _load(&dev, id);
+    dt_mask_status_t status = DT_MASK_NONE;
+    for(GList *l = dev.forms; l; l = g_list_next(l))
+      if(dt_masks_semantic(l->data)) status = dt_mask_refresh_status(id, l->data, NULL);
+    dt_dev_cleanup(&dev);
+    assert_int_equal(status, DT_MASK_READY);
+    dt_enhance_remove(id, NULL);
+  }
+}
+
 // arm the next inference failure and return the number of calls since the last one
 static int (*_fail_tile)(int tile, gboolean repeat);
 
@@ -996,6 +1204,12 @@ int main(int argc, char *argv[])
   _program = argv[0];
   if(argc == 3 && !strcmp(argv[1], "--write")) return _write_forever(argv);
 #ifdef HAVE_AI
+  if(argc == 3 && !strcmp(argv[1], "--masks"))
+  {
+    _mask_models = argv[2];
+    const struct CMUnitTest masks[] = { cmocka_unit_test(test_pending_edits) };
+    return cmocka_run_group_tests(masks, _group_setup, _group_teardown);
+  }
   if(argc == 3 && !strcmp(argv[1], "--fallback"))
   {
     GModule *module = g_module_open(argv[2], G_MODULE_BIND_LAZY | G_MODULE_BIND_LOCAL);
