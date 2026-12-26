@@ -89,7 +89,10 @@ An empty entry name in the first point means pending. A pending mask, like one
 that found nothing, makes its member apply nowhere even when inverted. A group
 that has only members that found nothing applies nowhere in its parent. Copying to a
 photo with another original drops the pixels and the clicks and leaves the
-recipe (`dt_mask_refresh_localize()`).
+recipe (`dt_mask_refresh_localize()`). Originals are told apart by samples of their
+content besides size and time, as the frames of a burst can share both. After a file
+was replaced under the same name, the picture in memory is still the old one: no
+mask is made from it before a restart.
 
 ### State bits
 

@@ -72,6 +72,8 @@ void dt_mask_refresh_cancel(dt_imgid_t imgid);
 /** turn masks that came from another photo into pending ones. Called after a
     paste, on any thread */
 void dt_mask_refresh_localize(dt_imgid_t imgid);
+/** the file of a photo is about to be read into memory. Any thread */
+void dt_mask_refresh_loading(dt_imgid_t imgid);
 /** do the pixels of both photos come from the same file, so that a mask of
     one is right for the other? Any thread */
 gboolean dt_mask_refresh_same_source(dt_imgid_t a, dt_imgid_t b);

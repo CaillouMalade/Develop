@@ -17,6 +17,7 @@
 #include "common/history.h"
 #include "common/image.h"
 #include "common/mask_refresh.h"
+#include "common/mipmap_cache.h"
 #include "control/conf.h"
 #include "develop/blend.h"
 #include "develop/develop.h"
@@ -81,11 +82,8 @@ static int _group_teardown(void **state)
 
 // a disc of the subject's color at x, or none for a negative one, and a band
 // of sky above
-static dt_imgid_t _photo(const char *folder, const int x, const gboolean sky)
+static void _draw_photo(const char *file, const int x, const gboolean sky)
 {
-  g_autofree gchar *dir = g_build_filename(_tmpdir, folder, NULL);
-  g_autofree gchar *file = g_build_filename(dir, "photo.png", NULL);
-  assert_int_equal(g_mkdir(dir, 0700), 0);
   cairo_surface_t *surface = cairo_image_surface_create(CAIRO_FORMAT_RGB24, W, H);
   cairo_t *cr = cairo_create(surface);
   cairo_set_source_rgb(cr, .25, .30, .35);
@@ -105,6 +103,14 @@ static dt_imgid_t _photo(const char *folder, const int x, const gboolean sky)
   cairo_destroy(cr);
   assert_int_equal(cairo_surface_write_to_png(surface, file), CAIRO_STATUS_SUCCESS);
   cairo_surface_destroy(surface);
+}
+
+static dt_imgid_t _photo(const char *folder, const int x, const gboolean sky)
+{
+  g_autofree gchar *dir = g_build_filename(_tmpdir, folder, NULL);
+  g_autofree gchar *file = g_build_filename(dir, "photo.png", NULL);
+  assert_int_equal(g_mkdir(dir, 0700), 0);
+  _draw_photo(file, x, sky);
   dt_film_t film;
   dt_film_init(&film);
   const dt_filmid_t filmid = dt_film_new(&film, dir);
@@ -321,6 +327,91 @@ static void test_copy(void **state)
   assert_true(_mask(twin, &ref, &recipe, &status) && _mask(from, &wanted, &recipe, NULL));
   assert_int_equal(status, DT_MASK_READY);
   assert_string_equal(ref.entry, wanted.entry);
+}
+
+// give every file the size and time that uncompressed raws of a burst share
+static void _same_file_data(const dt_imgid_t imgid)
+{
+  gboolean from_cache = FALSE;
+  char path[PATH_MAX] = { 0 };
+  dt_image_full_path(imgid, path, sizeof(path), &from_cache);
+  GStatBuf st;
+  assert_int_equal(g_stat(path, &st), 0);
+  g_autofree char *zeros = g_malloc0(100000);
+  FILE *file = g_fopen(path, "ab");
+  assert_non_null(file);
+  assert_int_equal(fwrite(zeros, 1, 100000 - st.st_size, file), 100000 - st.st_size);
+  fclose(file);
+  assert_int_equal(utime(path, &(struct utimbuf){ 1700000000, 1700000000 }), 0);
+}
+
+// two frames of a burst can have files of the same size and time
+static void test_copy_in_burst(void **state)
+{
+  const dt_imgid_t ids[] = { _photo("frame1", 120, FALSE), _photo("frame2", 340, FALSE) };
+  const dt_imgid_t direct = _photo("frame2-direct", 340, FALSE);
+  _same_file_data(ids[0]);
+  _same_file_data(ids[1]);
+  _add_layer(ids[0], SUBJECT);
+  _add_layer(direct, SUBJECT);
+  g_free(_render(ids[0], FALSE));
+  assert_false(dt_mask_refresh_same_source(ids[0], ids[1]));
+  assert_true(dt_history_copy_and_paste_on_image(ids[0], ids[1], TRUE, NULL, TRUE, TRUE, FALSE));
+  float *copied = _render(ids[1], FALSE), *expected = _render(direct, FALSE);
+  assert_true(copied && expected);
+  assert_true(_difference(copied, expected) == 0.);
+  g_free(copied);
+  g_free(expected);
+}
+
+// another picture in the place of a photo, which has its size and time
+static void test_replaced(void **state)
+{
+  const dt_imgid_t imgid = _photo("replaced", 120, FALSE), direct = _photo("replacement", 340, FALSE);
+  const dt_imgid_t other = _photo("bystander", 200, FALSE);
+  _same_file_data(imgid);
+  _add_layer(imgid, SUBJECT);
+  _add_layer(direct, SUBJECT);
+  _add_layer(other, SUBJECT);
+  g_free(_render(imgid, FALSE));
+  dt_dtdata_ref_t ref, now;
+  dt_masks_semantic_t recipe;
+  dt_mask_status_t status;
+  assert_true(_mask(imgid, &ref, &recipe, &status));
+  assert_int_equal(status, DT_MASK_READY);
+  // the photo is in memory, as it is while it is open
+  dt_mipmap_buffer_t buf;
+  dt_mipmap_cache_get(&buf, imgid, DT_MIPMAP_FULL, DT_MIPMAP_BLOCKING, 'r');
+  assert_non_null(buf.buf);
+  g_autofree gchar *file = g_build_filename(_tmpdir, "replaced", "photo.png", NULL);
+  _draw_photo(file, 340, FALSE);
+  _same_file_data(imgid);
+
+  // the key of the last image asked for is remembered for a moment
+  g_free(_render(other, FALSE));
+  _mask(other, &now, &recipe, &status);
+  assert_true(_mask(imgid, &now, &recipe, &status));
+  assert_int_equal(status, DT_MASK_OUTDATED);
+  // from the old pixels the mask would be wrong under the key of the new file
+  dt_develop_t dev;
+  _load(&dev, imgid);
+  char *reason = NULL;
+  assert_false(dt_mask_refresh_renew(&dev, &reason));
+  assert_non_null(reason);
+  g_free(reason);
+  dt_mipmap_cache_release(&buf);
+  dt_mipmap_cache_evict_at_size(imgid, DT_MIPMAP_FULL);
+  reason = NULL;
+  assert_true(dt_mask_refresh_renew(&dev, &reason));
+  dt_dev_cleanup(&dev);
+  assert_true(_mask(imgid, &now, &recipe, &status));
+  assert_int_equal(status, DT_MASK_READY);
+  assert_string_not_equal(now.entry, ref.entry);
+  float *renewed = _render(imgid, FALSE), *expected = _render(direct, FALSE);
+  assert_true(renewed && expected);
+  assert_true(_difference(renewed, expected) == 0.);
+  g_free(renewed);
+  g_free(expected);
 }
 
 // neither global edits nor a crop belong to what a mask is found in
@@ -611,6 +702,8 @@ int main(int argc, char *argv[])
   const struct CMUnitTest tests[] = {
     cmocka_unit_test(test_complement),
     cmocka_unit_test(test_copy),
+    cmocka_unit_test(test_copy_in_burst),
+    cmocka_unit_test(test_replaced),
     cmocka_unit_test(test_edits_keep_mask),
     cmocka_unit_test(test_nothing),
     cmocka_unit_test(test_sky),

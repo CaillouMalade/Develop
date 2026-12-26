@@ -23,6 +23,7 @@
 #include "common/file_location.h"
 #include "common/grealpath.h"
 #include "common/image_cache.h"
+#include "common/mask_refresh.h"
 #include "control/conf.h"
 #include "control/jobs.h"
 #include "develop/imageop_math.h"
@@ -994,6 +995,7 @@ void dt_mipmap_cache_get_with_caller(dt_mipmap_buffer_t *buf,
         buf->width = buf->height = 0;
         buf->iscale = 0.0f;
         buf->color_space = DT_COLORSPACE_NONE; // TODO: does the full buffer need to know this?
+        dt_mask_refresh_loading(imgid);
         dt_imageio_retval_t ret =
           dt_imageio_open(&buffered_image, filename, buf); // TODO: color_space?
         buf->loader_status = ret;

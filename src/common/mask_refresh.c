@@ -109,37 +109,102 @@ static void _changed(void)
 
 /* what a mask is computed from */
 
-static gboolean _source(const dt_imgid_t imgid, gint64 id[3])
+typedef struct _source_t
+{
+  gint64 size, time, orientation;
+  uint8_t content[32];
+} _source_t;
+
+// uncompressed raws of a burst have the same size, and often the same time.
+// So parts from all over the file count too, which even a network drive reads
+// in a moment
+static gboolean _content(const char *path, const gint64 size, uint8_t content[32])
+{
+  enum { PARTS = 32, PART = 4096 };
+  FILE *file = g_fopen(path, "rb");
+  if(!file) return FALSE;
+  GChecksum *sum = g_checksum_new(G_CHECKSUM_SHA256);
+  guchar part[PART];
+  for(int i = 0; i < PARTS; i++)
+  {
+    const gint64 at = size > PARTS * PART ? (size - PART) / (PARTS - 1) * i : (gint64)i * PART;
+    if(at >= size) break;
+#ifdef _WIN32
+    if(_fseeki64(file, at, SEEK_SET)) break;
+#else
+    if(fseeko(file, at, SEEK_SET)) break;
+#endif
+    g_checksum_update(sum, part, fread(part, 1, PART, file));
+  }
+  const gboolean ok = !ferror(file);
+  fclose(file);
+  gsize len = 32;
+  g_checksum_get_digest(sum, content, &len);
+  g_checksum_free(sum);
+  return ok;
+}
+
+static gboolean _source(const dt_imgid_t imgid, _source_t *source)
 {
   char path[PATH_MAX] = { 0 };
   gboolean from_cache = TRUE;
   dt_image_full_path(imgid, path, sizeof(path), &from_cache);
   GStatBuf st;
-  if(!path[0] || g_stat(path, &st)) return FALSE;
+  if(!path[0] || g_stat(path, &st) || !_content(path, st.st_size, source->content)) return FALSE;
   const dt_image_t *img = dt_image_cache_get(imgid, 'r');
   if(!img) return FALSE;
-  id[0] = st.st_size;
-  id[1] = st.st_mtime;
-  id[2] = img->orientation;
+  source->size = st.st_size;
+  source->time = st.st_mtime;
+  source->orientation = img->orientation;
   dt_image_cache_read_release(img);
   return TRUE;
 }
 
+// what the pixels in memory were read from, by imgid
+static struct
+{
+  GMutex lock;
+  GHashTable *sources;
+} _loaded;
+
+void dt_mask_refresh_loading(const dt_imgid_t imgid)
+{
+  _source_t source;
+  const gboolean known = _source(imgid, &source);
+  g_mutex_lock(&_loaded.lock);
+  if(!_loaded.sources) _loaded.sources = g_hash_table_new_full(NULL, NULL, NULL, g_free);
+  if(known) g_hash_table_replace(_loaded.sources, GINT_TO_POINTER(imgid), g_memdup(&source, sizeof(source)));
+  else g_hash_table_remove(_loaded.sources, GINT_TO_POINTER(imgid));
+  g_mutex_unlock(&_loaded.lock);
+}
+
 gboolean dt_mask_refresh_same_source(const dt_imgid_t a, const dt_imgid_t b)
 {
-  gint64 ia[3], ib[3];
-  return a == b || (_source(a, ia) && _source(b, ib) && !memcmp(ia, ib, sizeof(ia)));
+  _source_t sa, sb;
+  return a == b || (_source(a, &sa) && _source(b, &sb) && !memcmp(&sa, &sb, sizeof(sa)));
 }
 
 #ifdef HAVE_AI
+// was the file replaced after its pixels were read?
+static gboolean _replaced(const dt_imgid_t imgid)
+{
+  _source_t now;
+  if(!_source(imgid, &now)) return FALSE;
+  g_mutex_lock(&_loaded.lock);
+  const _source_t *then = _loaded.sources ? g_hash_table_lookup(_loaded.sources, GINT_TO_POINTER(imgid)) : NULL;
+  const gboolean replaced = then && (then->size != now.size || memcmp(then->content, now.content, 32));
+  g_mutex_unlock(&_loaded.lock);
+  return replaced;
+}
+
 static gboolean _key(const dt_imgid_t imgid, const char *sha256, const int target,
                      const int instance, const float threshold, uint8_t key[20])
 {
-  gint64 source[3];
-  if(!_source(imgid, source)) return FALSE;
+  _source_t source;
+  if(!_source(imgid, &source)) return FALSE;
   const gint32 recipe[] = { target, instance, REFERENCE_VERSION, CLEANUP_VERSION, REFERENCE_SIZE };
   GChecksum *sum = g_checksum_new(G_CHECKSUM_SHA1);
-  g_checksum_update(sum, (const guchar *)source, sizeof(source));
+  g_checksum_update(sum, (const guchar *)&source, sizeof(source));
   g_checksum_update(sum, (const guchar *)recipe, sizeof(recipe));
   g_checksum_update(sum, (const guchar *)&threshold, sizeof(threshold));
   g_checksum_update(sum, (const guchar *)sha256, -1);
@@ -574,6 +639,13 @@ static _task_state_t _compute(_worker_t *w, _task_t *t)
   {
     _drop_render(w);
     t->error = g_strdup(_("the photo could not be read"));
+    return TASK_FAILED;
+  }
+  // the key is that of the new file, and the mask would be of the old one
+  if(_replaced(t->imgid))
+  {
+    _drop_render(w);
+    t->error = g_strdup(_("the original was replaced, restart to use the new one"));
     return TASK_FAILED;
   }
   if(_stopped(w, t)) return TASK_CANCELED;
@@ -1249,6 +1321,9 @@ void dt_mask_refresh_cleanup(void)
   g_clear_pointer(&_state.reason, g_free);
   _state.asked = FALSE;
   g_mutex_unlock(&_state.lock);
+  g_mutex_lock(&_loaded.lock);
+  g_clear_pointer(&_loaded.sources, g_hash_table_destroy);
+  g_mutex_unlock(&_loaded.lock);
 }
 
 
