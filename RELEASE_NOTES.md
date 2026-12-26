@@ -834,6 +834,9 @@ changes (where available).
 
 ## Bug Fixes
 
+- Fixed a small shift in the view the first time you zoomed a rotated
+  photo from Fit to 100%.
+
 - Fixed a one-pixel difference between the freehand crop dimensions
   shown in Studio and the full-size export.
 
