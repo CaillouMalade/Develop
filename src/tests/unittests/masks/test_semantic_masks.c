@@ -549,6 +549,50 @@ static void test_outdated(void **state)
   g_free(still);
 }
 
+static void test_update_stopped(void **state)
+{
+  const dt_imgid_t imgid = _photo("stopped", 120, FALSE), direct = _photo("new-subject", 340, FALSE);
+  _add_layer(imgid, SUBJECT);
+  _add_layer(direct, SUBJECT);
+  g_autofree float *before = _render(imgid, FALSE), *expected = _render(direct, FALSE);
+  assert_true(before && expected);
+  dt_dtdata_ref_t old, ref;
+  dt_masks_semantic_t recipe;
+  dt_mask_status_t status;
+  assert_true(_mask(imgid, &old, &recipe, &status));
+  assert_int_equal(status, DT_MASK_READY);
+
+  // the replacement has to find the subject on the other side
+  g_autofree char *file = g_build_filename(_tmpdir, "stopped", "photo.png", NULL);
+  _draw_photo(file, 340, FALSE);
+  dt_mipmap_cache_evict_at_size(imgid, DT_MIPMAP_FULL);
+  GList one = { .data = GINT_TO_POINTER(imgid) };
+  assert_int_equal(dt_mask_refresh_update(&one), 1);
+  assert_true(_mask(imgid, &ref, &recipe, &status));
+  assert_int_equal(status, DT_MASK_PENDING);
+  assert_string_equal(ref.entry, "");
+
+  dt_mask_refresh_cancel(imgid);
+  assert_null(_render(imgid, FALSE));
+  assert_true(_mask(imgid, &ref, &recipe, &status));
+  assert_int_equal(status, DT_MASK_CANCELED);
+
+  dt_mask_refresh_retry(&one);
+  _use_model(FALSE);
+  assert_null(_render(imgid, FALSE));
+  _use_model(TRUE);
+  assert_null(_render(imgid, FALSE));
+  assert_true(_mask(imgid, &ref, &recipe, &status));
+  assert_int_equal(status, DT_MASK_FAILED);
+
+  dt_mask_refresh_retry(&one);
+  g_autofree float *after = _render(imgid, FALSE);
+  assert_true(after && _difference(after, expected) == 0.);
+  assert_true(_mask(imgid, &ref, &recipe, &status));
+  assert_int_equal(status, DT_MASK_READY);
+  assert_string_not_equal(ref.entry, old.entry);
+}
+
 // exports that overlap with updates of the same mask. One of the two exports
 // waits for what the other computes, which an update may drop from the list in
 // that moment
@@ -709,6 +753,7 @@ int main(int argc, char *argv[])
     cmocka_unit_test(test_sky),
     cmocka_unit_test(test_missing_model),
     cmocka_unit_test(test_outdated),
+    cmocka_unit_test(test_update_stopped),
     cmocka_unit_test(test_update_during_export),
     cmocka_unit_test(test_changed_during_export),
   };

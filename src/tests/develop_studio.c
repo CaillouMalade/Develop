@@ -4836,10 +4836,22 @@ static gboolean _found_masks(gpointer phase)
       WAIT(_mask_progress().running && _mask_progress().total == MASKS - 1 && gtk_widget_get_mapped(s->mask_pill));
       CHECK(!_mask_progress().done && _mask_pill(s, "0 of 7 masks ready"));
       CHECK(_capture(s->window, "masks-batch.png"));
+      // both photos are waiting for a subject in a different place
+      dt_studio_select(ids[1], 0);
+      step = 42;
+      break;
+    case 42:
+      WAIT(_ready(s, ids[1]) && _found_status() == DT_MASK_PENDING && _rendered(s));
+      dt_studio_select(ids[4], 0);
+      break;
+    case 43:
+      WAIT(_ready(s, ids[4]) && _found_status() == DT_MASK_PENDING && _rendered(s));
       _hold_model(FALSE);
+      step = 11;
       break;
     case 11:
-      WAIT(!_mask_progress().running && _settled(s));
+      WAIT(!_mask_progress().running && _found_status() == DT_MASK_READY && _rendered(s));
+      CHECK(fabsf(_found_center() - .4f) < .03f);
       CHECK(_mask_progress().issues == 2 && _mask_progress().done == MASKS - 1 - 2);
       CHECK(_mask_pill(s, "5 of 7 masks ready, review 2"));
       gtk_button_clicked(GTK_BUTTON(s->mask_pill));
@@ -5045,6 +5057,7 @@ static gboolean _found_masks(gpointer phase)
       break;
     case 53:
       WAIT(_ready(s, ids[4]) && _rendered(s) && _found_status() == DT_MASK_READY);
+      CHECK(fabsf(_found_center() - .4f) < .03f);
       CHECK(!dt_mask_refresh_interrupted());
       g_print("interrupted masks were found at the next launch\n");
       return _end();

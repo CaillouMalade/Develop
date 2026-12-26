@@ -68,6 +68,7 @@ typedef struct _task_t
   float threshold;
   _task_state_t state;
   gboolean urgent;
+  gboolean submitted;  // requested by the editor, independently of an export
   gboolean stop;       // canceled while running
   gboolean unwanted;   // canceled because an undo took the mask away
   gboolean listed;     // a part of the progress shown
@@ -897,6 +898,7 @@ static int _submit(const dt_imgid_t imgid, const gboolean open, const gboolean r
     pending++;
 #ifdef HAVE_AI
     _task_t *t = _request(imgid, form);
+    t->submitted = TRUE;
     // an undo canceled it, and a redo asks for it again
     const gboolean dropped = t->state == TASK_CANCELED && t->unwanted;
     if(t->state == TASK_RUNNING && (t->unwanted || retry)) t->stop = t->unwanted = FALSE;
@@ -1118,8 +1120,11 @@ gboolean dt_mask_refresh_resolve(dt_develop_t *dev, char **reason)
     for(int runs = 0;;)
     {
       // the background job or another export may be at it already
+      const gboolean waiting = t->state == TASK_RUNNING;
       while(t->state == TASK_RUNNING && _alive())
         g_cond_wait_until(&_state.changed, &_state.lock, g_get_monotonic_time() + G_USEC_PER_SEC / 5);
+      // only an explicit retry should restart a stopped request
+      if(t->state == TASK_CANCELED || (t->state == TASK_FAILED && (waiting || t->submitted))) break;
       if(t->state == TASK_DONE && _holds(t))
       {
         // the library waits for it as well, when the mask was reset since
