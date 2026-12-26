@@ -3605,12 +3605,28 @@ static gboolean _upgrade(gpointer user_data)
 
 enum { MOVED_PANE = 1, MOVED_PAGE = 2, MOVED_FADE = 4, MOVED_ALL = 7 };
 static guint frames, moved, shades, toggles, unsettled, burst;
-static gboolean animated;
+static gboolean animated, in_view;
+static GtkWidget *opening;
+static GtkAdjustment *section_scroll;
 
 static void _frame(GdkFrameClock *clock, dt_studio_t *s)
 {
   static GdkRGBA last;
   frames++;
+  // the first fully open frame must already show the section
+  if(opening && gtk_widget_get_mapped(opening)
+     && gtk_revealer_get_child_revealed(GTK_REVEALER(_child(opening, 1))))
+  {
+    GtkWidget *view = gtk_widget_get_ancestor(opening, GTK_TYPE_VIEWPORT);
+    const int height = gtk_widget_get_allocated_height(view);
+    int x, y;
+    in_view = gtk_widget_translate_coordinates(opening, view, 0, 0, &x, &y)
+              && y >= 0 && y + MIN(gtk_widget_get_allocated_height(opening), height) <= height;
+    // scroll before any idle queued by the last allocation can run
+    section_scroll = gtk_scrollable_get_vadjustment(GTK_SCROLLABLE(view));
+    gtk_adjustment_set_value(section_scroll, 0.);
+    opening = NULL;
+  }
   if(gtk_stack_get_transition_running(GTK_STACK(s->pages))) moved |= MOVED_PAGE;
   if(!_opaque(s)) moved |= MOVED_FADE;
   if(!_panes_settled(s->sidebar)) moved |= MOVED_PANE;
@@ -3685,17 +3701,21 @@ static gboolean _motion(gpointer data)
       _activate(s->window);
       WAIT(s->ready && s->count == 5 && gtk_widget_get_mapped(s->side));
       animated = TRUE;
+      CHECK(_collapse(s, "studio-section-levels"));
       g_signal_connect(gtk_widget_get_frame_clock(s->window), "after-paint", G_CALLBACK(_frame), s);
       break;
     case 1:
+      WAIT(_settled(s));
       g_object_set(settings, "gtk-enable-animations", animated, NULL);
       dt_studio_tab(DS_TAB_ADJUST);
       CHECK(_open_section(s, "studio-section-exposure") && _collapse(s, "studio-section-color")
             && _open_section(s, "studio-section-levels"));
+      opening = _find(s->sidebar, "studio-section-levels");
       break;
     case 2:
-    case 5:
-      WAIT(_settled(s) && _rendered(s));
+      WAIT(!opening && _settled(s) && _rendered(s));
+      CHECK(in_view);
+      CHECK(gtk_adjustment_get_value(section_scroll) == 0.);
       _scroll_top(s->pages);
       break;
     case 3:
@@ -3718,6 +3738,10 @@ static gboolean _motion(gpointer data)
       dt_studio_tab(DS_TAB_ADJUST);
       CHECK(_open_section(s, "studio-section-exposure") && _collapse(s, "studio-section-color")
             && _open_section(s, "studio-section-levels"));
+      break;
+    case 5:
+      WAIT(_settled(s) && _rendered(s));
+      _scroll_top(s->pages);
       break;
     case 6:
     {
@@ -3745,6 +3769,7 @@ static gboolean _motion(gpointer data)
       if(animated)
       {
         animated = FALSE;
+        CHECK(_collapse(s, "studio-section-levels"));
         step = 1;
         break;
       }

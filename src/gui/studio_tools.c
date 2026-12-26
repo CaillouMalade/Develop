@@ -2245,20 +2245,22 @@ static gboolean _reveal_section(gpointer user_data)
   return G_SOURCE_REMOVE;
 }
 
-static void _expanded(GtkWidget *box, GtkAllocation *allocation, dt_studio_section_t *section)
+static void _expanded(GtkWidget *scroll, GtkAllocation *allocation, dt_studio_section_t *section)
 {
-  // follow the section down until all of it has its place
-  if(!section->open || gtk_revealer_get_child_revealed(GTK_REVEALER(section->pane)))
-    g_signal_handlers_disconnect_by_func(box, _expanded, section);
-  // the viewport sets the scroll bounds after allocating its children
-  g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, _reveal_section, g_object_ref(box), g_object_unref);
+  const gboolean follow = section->open && gtk_widget_is_ancestor(section->box, scroll);
+  if(!follow || gtk_revealer_get_child_revealed(GTK_REVEALER(section->pane)))
+    g_signal_handlers_disconnect_by_func(scroll, _expanded, section);
+  if(follow) _reveal_section(section->box);
 }
 
 static void _follow(dt_studio_section_t *section)
 {
-  g_signal_handlers_disconnect_by_func(section->box, _expanded, section);
+  GtkWidget *scroll = gtk_widget_get_ancestor(section->box, GTK_TYPE_SCROLLED_WINDOW);
+  if(!scroll) return;
+  g_signal_handlers_disconnect_by_func(scroll, _expanded, section);
+  // the viewport needs its new bounds, but an idle can undo a wheel event after the frame
   if(section->open)
-    g_signal_connect(section->box, "size-allocate", G_CALLBACK(_expanded), section);
+    g_signal_connect_after(scroll, "size-allocate", G_CALLBACK(_expanded), section);
 }
 
 static void _collapse(GtkButton *widget, dt_studio_section_t *section)
