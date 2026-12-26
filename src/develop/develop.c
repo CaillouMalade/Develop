@@ -3393,6 +3393,18 @@ static gboolean _dev_distort_transform_locked(dt_develop_t *dev,
        && !(dt_iop_module_is_skipped(dev, module)
             && (pipe->type & DT_DEV_PIXELPIPE_BASIC)))
     {
+      // viewport and frame positions stay in full-resolution coordinates across
+      // zoom changes. flip.c:258 would use the scale of the last render
+      dt_dev_pixelpipe_iop_t unscaled;
+      if(transf_direction == DT_DEV_TRANSFORM_DIR_ALL_GEOMETRY && dt_pipe_is_canvas(pipe)
+         && dt_iop_module_is(module, "flip"))
+      {
+        unscaled = (dt_dev_pixelpipe_iop_t){
+          .module = module, .pipe = pipe, .data = piece->data,
+          .iscale = piece->iscale, .buf_in = piece->buf_in, .processed_roi_out.scale = 1.0f
+        };
+        piece = &unscaled;
+      }
       if(log)
       {
         char vbuf[1024] = { 0 };

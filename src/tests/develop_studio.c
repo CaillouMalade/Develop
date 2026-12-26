@@ -1045,6 +1045,7 @@ static gboolean _editor(dt_studio_t *s, GtkWidget *area, dt_imgid_t a, dt_imgid_
   dt_iop_module_t *layer = dt_studio_layer_current(s);
   GtkWidget *center = dt_ui_center(darktable.gui->ui);
   static float boundary, inner, exposure;
+  static float DT_ALIGNED_ARRAY rotated_center[2];
   dt_iop_module_t *balance = dt_studio_base_module("colorbalancergb");
   dt_iop_module_t *haze = dt_studio_base_module("hazeremoval");
   CHECK(balance && haze);
@@ -1449,8 +1450,33 @@ static gboolean _editor(dt_studio_t *s, GtkWidget *area, dt_imgid_t a, dt_imgid_
       CHECK(_click(_find(s->sidebar, "studio-rotate-right"), .5, .5));
       break;
     case 158:
+    {
+      dt_dev_pixelpipe_t *pipe = darktable.develop->full.pipe;
+      WAIT(_rendered(s) && darktable.develop->full.zoom == DT_ZOOM_FIT);
       CHECK(_save_edit(s, "rotated.xmp"));
+      rotated_center[0] = pipe->processed_width * .5f;
+      rotated_center[1] = pipe->processed_height * .5f;
+      CHECK(dt_dev_distort_backtransform_plus(darktable.develop, pipe, 0,
+                                              DT_DEV_TRANSFORM_DIR_ALL_GEOMETRY, rotated_center, 1));
+      _key(GDK_KEY_period, 0);
+      step = 236;
+      break;
+    }
+    case 236:
+    {
+      dt_dev_pixelpipe_t *pipe = darktable.develop->full.pipe;
+      WAIT(_rendered(s) && !g_strcmp0(gtk_button_get_label(GTK_BUTTON(s->zoom)), "100%"));
+      CHECK(dt_dev_distort_transform_plus(darktable.develop, pipe, 0,
+                                          DT_DEV_TRANSFORM_DIR_ALL_GEOMETRY, rotated_center, 1));
+      CHECK(fabsf(rotated_center[0] - pipe->processed_width * .5f) < .01f
+            && fabsf(rotated_center[1] - pipe->processed_height * .5f) < .01f);
+      _key(GDK_KEY_comma, 0);
+      break;
+    }
+    case 237:
+      WAIT(_rendered(s) && darktable.develop->full.zoom == DT_ZOOM_FIT);
       CHECK(_click(_find(s->sidebar, "studio-rotate-left"), .5, .5));
+      step = 159;
       break;
     case 159:
       CHECK(_click(_find(s->sidebar, "studio-flip-horizontal"), .5, .5));
