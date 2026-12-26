@@ -1087,6 +1087,7 @@ gboolean dt_imageio_export_with_flags(const dt_imgid_t imgid,
                                       dt_export_metadata_t *metadata,
                                       const int history_end)
 {
+  const gboolean denoising = !thumbnail_export && dt_enhance_working(imgid);
   dt_develop_t dev;
   dt_dev_init(&dev, FALSE);
   dt_dev_load_image(&dev, imgid);
@@ -1239,7 +1240,7 @@ gboolean dt_imageio_export_with_flags(const dt_imgid_t imgid,
     // before anything is written: a mask that applies nowhere would give a
     // different picture without a word
     char *reason = NULL;
-    if(!dt_mask_refresh_resolve(&dev, &reason) || !dt_enhance_resolve(&dev, FALSE, &reason))
+    if(!dt_mask_refresh_resolve(&dev, &reason) || !dt_enhance_resolve_export(&dev, denoising, &reason))
     {
       dt_print(DT_DEBUG_ALWAYS, "[imageio] '%s' is not exported: %s", img->filename, reason);
       dt_control_log(_("'%s' is not exported: %s"), img->filename, reason);

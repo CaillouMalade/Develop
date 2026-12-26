@@ -55,7 +55,7 @@ void dt_enhance_image(dt_imgid_t imgid);
 int dt_enhance_submit(const GList *images);
 /** stop working on this photo, or on all for NO_IMGID */
 void dt_enhance_cancel(dt_imgid_t imgid);
-/** is this photo being processed, or waiting for it? */
+/** is this photo being processed, or waiting for it? Any thread */
 gboolean dt_enhance_working(dt_imgid_t imgid);
 /** make the result again with the model chosen now. The editor keeps showing
     the old result. Exports wait for the replacement and report any failure */
@@ -71,6 +71,9 @@ void dt_enhance_localize(dt_imgid_t imgid, dt_imgid_t from);
     of another file is only made anew with again. Not on the main thread while
     there is an interface */
 gboolean dt_enhance_resolve(dt_develop_t *dev, gboolean again, char **reason);
+/** pass dt_enhance_working() from before loading history. The request may
+    finish or be canceled while the export waits for adaptive masks */
+gboolean dt_enhance_resolve_export(dt_develop_t *dev, gboolean pending, char **reason);
 
 void dt_enhance_progress(dt_enhance_progress_t *progress);
 /** the photos that failed in these requests */

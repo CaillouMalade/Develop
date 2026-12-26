@@ -691,10 +691,15 @@ typedef enum _submit_t
   SUBMIT_AGAIN, // even if there is one
 } _submit_t;
 
+static gboolean _matches(const _task_t *t, const dt_enhance_params_t *p)
+{
+  return t && !strncmp(t->lost, p->asset, sizeof(t->lost));
+}
+
 // the previous result is still available to display while its replacement is pending or failed
 static gboolean _replacing(const _task_t *t, const dt_enhance_params_t *p)
 {
-  return t && t->again && !strncmp(t->lost, p->asset, sizeof(t->lost));
+  return _matches(t, p) && t->again;
 }
 
 static gboolean _submit(const dt_imgid_t imgid, const gboolean open, const _submit_t how)
@@ -887,7 +892,7 @@ static dt_enhance_status_t _check(const dt_develop_t *dev, const char *asset, co
   return status;
 }
 
-gboolean dt_enhance_resolve(dt_develop_t *dev, const gboolean again, char **reason)
+static gboolean _resolve(dt_develop_t *dev, const gboolean again, const gboolean pending, char **reason)
 {
   *reason = NULL;
   dt_enhance_params_t p = { 0 };
@@ -898,9 +903,10 @@ gboolean dt_enhance_resolve(dt_develop_t *dev, const gboolean again, char **reas
     return FALSE;
   }
   g_mutex_lock(&_state.lock);
-  const gboolean replacing = _replacing(_find(dev->image_storage.id), &p);
+  const _task_t *request = _find(dev->image_storage.id);
+  const gboolean requested = _matches(request, &p) && (pending || request->again);
   g_mutex_unlock(&_state.lock);
-  if(p.asset[0] && !replacing)
+  if(p.asset[0] && !requested)
   {
     if(_check(dev, p.asset, p.algorithm) == DT_ENHANCE_READY) return TRUE;
     if(!again) _forget_foreign(dev, &p);
@@ -923,7 +929,7 @@ gboolean dt_enhance_resolve(dt_develop_t *dev, const gboolean again, char **reas
     const gboolean waiting = t->state == TASK_RUNNING;
     while(t->state == TASK_RUNNING && _alive())
       g_cond_wait_until(&_state.changed, &_state.lock, g_get_monotonic_time() + G_USEC_PER_SEC / 5);
-    if(t->state == TASK_FAILED && (waiting || (replacing && !again))) break;
+    if((t->state == TASK_FAILED || t->state == TASK_CANCELED) && (waiting || (requested && !again))) break;
     gboolean good = t->state == TASK_DONE;
     if(good)
     {
@@ -932,7 +938,13 @@ gboolean dt_enhance_resolve(dt_develop_t *dev, const gboolean again, char **reas
       g_mutex_unlock(&_state.lock);
       good = _check(dev, asset, DT_ENHANCE_ALGORITHM) == DT_ENHANCE_READY;
       g_mutex_lock(&_state.lock);
-      good = good && t->state == TASK_DONE && !strcmp(asset, t->asset);
+      if(t->state != TASK_DONE || strcmp(asset, t->asset)) continue;
+      // a result just made belongs to the saved edit, even if this copy of history predates it
+      if(!good && (requested || waiting || runs))
+      {
+        *reason = g_strdup(_("AI denoise needs to run again"));
+        break;
+      }
     }
     if(good)
     {
@@ -948,7 +960,7 @@ gboolean dt_enhance_resolve(dt_develop_t *dev, const gboolean again, char **reas
       if(t->state == TASK_FAILED || t->state == TASK_CANCELED) break;
     }
   }
-  if(!ready) *reason = g_strdup(t->error ? t->error : _("AI denoise was canceled"));
+  if(!ready && !*reason) *reason = g_strdup(t->error ? t->error : _("AI denoise was canceled"));
   _release_task(t);
   g_mutex_unlock(&_state.lock);
   _clear_worker(&worker);
@@ -958,6 +970,16 @@ gboolean dt_enhance_resolve(dt_develop_t *dev, const gboolean again, char **reas
   *reason = g_strdup(_("AI denoise has not run yet, which this version cannot do"));
   return FALSE;
 #endif
+}
+
+gboolean dt_enhance_resolve(dt_develop_t *dev, const gboolean again, char **reason)
+{
+  return _resolve(dev, again, FALSE, reason);
+}
+
+gboolean dt_enhance_resolve_export(dt_develop_t *dev, const gboolean pending, char **reason)
+{
+  return _resolve(dev, FALSE, pending, reason);
 }
 
 /* what the interface shows */
