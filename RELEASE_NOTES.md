@@ -834,6 +834,9 @@ changes (where available).
 
 ## Bug Fixes
 
+- Fixed a one-pixel difference between the freehand crop dimensions
+  shown in Studio and the full-size export.
+
 - Fixed a case where Export pending could overwrite another photo
   after a batch failed partway through. Retries now keep the original
   file numbering and respect each recipe's setting for existing files.
