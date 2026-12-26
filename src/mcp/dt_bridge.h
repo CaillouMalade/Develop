@@ -98,6 +98,9 @@ char *dt_bridge_add_mask_layer_json(int imgid, const char *target,
                                     void *params_jsonobject, char **err);
 // find the masks of these images anew. One entry per image
 char *dt_bridge_refresh_masks_json(void *imgids_jsonarray, char **err);
+// turn AI denoise on at an amount from 0 to 100 and make its results. Photos
+// that are unsupported or fail are left as they were
+char *dt_bridge_ai_denoise_json(void *imgids_jsonarray, double amount, char **err);
 
 gboolean dt_bridge_apply_style(const char *name, int imgid, gboolean overwrite,
                                void *imgids_jsonarray, char **err);

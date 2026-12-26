@@ -34,6 +34,7 @@
 #include "common/iop_order.h"
 #include "common/history.h"
 #include "common/mask_refresh.h"
+#include "control/jobs/enhance_jobs.h"
 #include "common/styles.h"
 #include "common/usermanual_url.h"
 #include "develop/develop.h"
@@ -2368,6 +2369,75 @@ char *dt_bridge_refresh_masks_json(void *imgids_jsonarray, char **err)
   }
   json_builder_end_array(b);
   g_list_free(images);
+  return _builder_to_string(b);
+}
+
+char *dt_bridge_ai_denoise_json(void *imgids_jsonarray, double amount, char **err)
+{
+  if(_read_only)
+  {
+    _seterr(err, "server is --read-only: cannot denoise");
+    return NULL;
+  }
+  if(!(amount >= 0.0 && amount <= 100.0))
+  {
+    _seterr(err, "ai_denoise: amount must be from 0 to 100");
+    return NULL;
+  }
+  if(imgids_jsonarray && json_array_get_length((JsonArray *)imgids_jsonarray) > 20)
+  {
+    _seterr(err, "ai_denoise: at most 20 images in one call");
+    return NULL;
+  }
+  GList *images = _imgids_from_json((JsonArray *)imgids_jsonarray, err);
+  if(!images) return NULL;
+  JsonArray *ready = json_array_new(), *unsupported = json_array_new(), *failed = json_array_new();
+  for(GList *l = images; l; l = l->next)
+  {
+    const dt_imgid_t imgid = GPOINTER_TO_INT(l->data);
+    dt_develop_t dev;
+    _load_edit(&dev, imgid);
+    dt_iop_module_t *module = dt_iop_get_module_from_list(dev.iop, "developenhance");
+    char *reason = NULL;
+    if(!module || !dt_enhance_supported(&dev.image_storage))
+      json_array_add_int_element(unsupported, imgid);
+    else
+    {
+      dt_enhance_params_t *p = (dt_enhance_params_t *)module->params;
+      p->method = DT_ENHANCE_RAW_DENOISE;
+      p->amount = amount;
+      dt_dev_add_history_item_ext(&dev, module, TRUE, TRUE);
+      if(dt_enhance_resolve(&dev, TRUE, &reason))
+      {
+        dt_dev_write_history_ext(&dev, imgid);
+        dt_mipmap_cache_remove(imgid);
+        dt_image_write_sidecar_file(imgid);
+        json_array_add_int_element(ready, imgid);
+      }
+      else
+      {
+        JsonObject *o = json_object_new();
+        json_object_set_int_member(o, "imgid", imgid);
+        json_object_set_string_member(o, "error", reason);
+        json_array_add_object_element(failed, o);
+        g_free(reason);
+      }
+    }
+    dt_dev_cleanup(&dev);
+  }
+  g_list_free(images);
+  JsonBuilder *b = json_builder_new();
+  json_builder_begin_object(b);
+  const char *names[] = { "ready", "unsupported", "failed" };
+  JsonArray *lists[] = { ready, unsupported, failed };
+  for(int i = 0; i < G_N_ELEMENTS(names); i++)
+  {
+    JsonNode *node = json_node_new(JSON_NODE_ARRAY);
+    json_node_take_array(node, lists[i]);
+    json_builder_set_member_name(b, names[i]);
+    json_builder_add_value(b, node);
+  }
+  json_builder_end_object(b);
   return _builder_to_string(b);
 }
 

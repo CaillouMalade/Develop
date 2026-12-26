@@ -393,6 +393,15 @@ static JsonNode *_tool_refresh_masks(JsonObject *args)
   return _json_text_or_err(json, err);
 }
 
+static JsonNode *_tool_ai_denoise(JsonObject *args)
+{
+  char *err = NULL;
+  const double amount = args && json_object_has_member(args, "amount")
+    ? json_object_get_double_member(args, "amount") : 50.0;
+  char *json = dt_bridge_ai_denoise_json(_arg_array(args, "imgids"), amount, &err);
+  return _json_text_or_err(json, err);
+}
+
 static JsonNode *_tool_import_style(JsonObject *args)
 {
   char *err = NULL;
@@ -540,6 +549,7 @@ static const mcp_handler_t _handlers[] = {
   { "reset_history",    _tool_reset_history },
   { "add_mask_layer",   _tool_add_mask_layer },
   { "refresh_masks",    _tool_refresh_masks },
+  { "ai_denoise",       _tool_ai_denoise },
   { "list_film_rolls",  _tool_list_film_rolls },
   { "import_images",    _tool_import_images },
   { "set_rating",       _tool_set_rating },

@@ -145,6 +145,19 @@
     }
   },
   {
+    "name": "ai_denoise",
+    "description": "turn AI denoise on for these images and make its results, which are stored in the library: no new file is written. amount is from 0 to 100, 50 without it. an image that has a result already only changes its amount. returns the imgids that are 'ready', those 'unsupported' because they are no Bayer raw files, and the 'failed' ones, each with an 'error' and its edit as it was. at most 20 images in one call, as each can take from seconds to minutes",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "imgids": { "type": "array", "items": { "type": "integer" }, "maxItems": 20 },
+        "amount": { "type": "number", "minimum": 0, "maximum": 100 }
+      },
+      "required": ["imgids"],
+      "additionalProperties": false
+    }
+  },
+  {
     "name": "list_film_rolls",
     "description": "the library's film rolls: `name` as darktable displays it, the full `folder` path, and the image count. a film roll is darktable's unit for an imported folder. list them to discover what list_images can filter on -- `film_roll` for an exact id, or `folder` for a substring that also spans a parent directory holding several rolls",
     "inputSchema": { "type": "object", "properties": {} }

@@ -264,6 +264,7 @@ before it, with nothing recording that it happened. Restart with
 | `reset_history` | `{imgid}` | `{ok:true}` — clears the image's edits back to its imported state |
 | `add_mask_layer` | `{imgid, target: subject \| background \| sky, params?}` | `{layer, multi_priority, masks:[{name, state, model?}]}` |
 | `refresh_masks` | `{imgids[]}` | `[{imgid, masks[], error?}]` |
+| `ai_denoise` | `{imgids[] (20 at most), amount?}` | `{ready[], unsupported[], failed:[{imgid, error}]}` |
 | `set_rating` | `{imgids[], rating?, reject?}` | `{ok:true}` |
 | `set_color_label` | `{imgids[], color, toggle?}` | `{ok:true}` |
 | `list_styles` | `{filter?, limit?}` | `{total, styles:[{name, description}]}` |
