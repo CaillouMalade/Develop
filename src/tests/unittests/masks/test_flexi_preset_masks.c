@@ -51,7 +51,7 @@
 
 #define OP "colorbalancergb"
 
-static void _open(dt_develop_t *dev, const dt_imgid_t imgid)
+static void _open_image(dt_develop_t *dev, const dt_imgid_t imgid)
 {
   dt_dev_init(dev, FALSE);
   dt_dev_load_image(dev, imgid);
@@ -81,7 +81,7 @@ static const dt_dev_history_item_t *_last_item(const dt_develop_t *dev)
 
 // stores the module's state as a history item with the forms, as preset and
 // style apply record it, and writes the history
-static void _commit(dt_develop_t *dev, dt_iop_module_t *module)
+static void _commit_history(dt_develop_t *dev, dt_iop_module_t *module)
 {
   dt_dev_add_masks_history_item_ext(dev, module, FALSE, TRUE);
   dt_dev_write_history_ext(dev, dev->image_storage.id);
@@ -279,10 +279,10 @@ static void _ensure_source(void)
   if(_src_canon) return;
   _src = dt_image_duplicate(dt_test_catalog_image("mire1.cr2"));
   dt_develop_t dev;
-  _open(&dev, _src);
+  _open_image(&dev, _src);
   dt_iop_module_t *module = _module(&dev);
   _build_mask(&dev, module);
-  _commit(&dev, module);
+  _commit_history(&dev, module);
   _src_canon = _canon(dev.forms, module->blend_params);
   _src_ids = _tree_ids(dev.forms, module->blend_params->mask_id);
   size_t size = 0;
@@ -363,10 +363,10 @@ static dt_imgid_t _image_with_pixel_object(void)
 {
   const dt_imgid_t imgid = dt_image_duplicate(dt_test_catalog_image("bayer4.crw"));
   dt_develop_t dev;
-  _open(&dev, imgid);
+  _open_image(&dev, imgid);
   dt_iop_module_t *module = _module(&dev);
   _build_mask(&dev, module);
-  _commit(&dev, module);
+  _commit_history(&dev, module);
   // a later history item of the same module, as an edit after a focus change
   dev.focus_hash++;
   dt_masks_form_t *grp = dt_masks_get_from_id(&dev, module->blend_params->mask_id);
@@ -374,7 +374,7 @@ static dt_imgid_t _image_with_pixel_object(void)
   object->points = g_list_append(NULL, calloc(1, object->functions->point_struct_size));
   dev.forms = g_list_append(dev.forms, object);
   grp->points = g_list_append(grp->points, _member(object->formid, grp->formid));
-  _commit(&dev, module);
+  _commit_history(&dev, module);
   dt_dev_cleanup(&dev);
   return imgid;
 }
@@ -446,7 +446,7 @@ static void test_pixel_object_save_headless(void **state)
 {
   const dt_imgid_t imgid = _image_with_pixel_object();
   dt_develop_t dev;
-  _open(&dev, imgid);
+  _open_image(&dev, imgid);
   dt_iop_module_t *module = _module(&dev);
   // the module as the darkroom holds it: a headless load leaves it at defaults
   memcpy(module->blend_params, _last_item(&dev)->blend_params,
@@ -566,7 +566,7 @@ static void test_preset_apply_other_image(void **state)
 
   const dt_imgid_t dst = dt_image_duplicate(dt_test_catalog_image("bayer4.crw"));
   dt_develop_t dev;
-  _open(&dev, dst);
+  _open_image(&dev, dst);
   dt_iop_module_t *module = _module(&dev);
 
   dt_gui_presets_apply_blend_params(module, blob, dt_develop_blend_version(), size);
@@ -588,9 +588,9 @@ static void test_preset_apply_other_image(void **state)
   g_hash_table_destroy(second);
 
   // recorded as preset apply records it, it is there on the next load
-  _commit(&dev, module);
+  _commit_history(&dev, module);
   dt_dev_cleanup(&dev);
-  _open(&dev, dst);
+  _open_image(&dev, dst);
   canon = _canon_item(&dev);
   assert_true(g_bytes_equal(canon, _src_canon));
   g_bytes_unref(canon);
@@ -607,7 +607,7 @@ static void test_match_follows_forms(void **state)
 
   const dt_imgid_t dst = dt_image_duplicate(dt_test_catalog_image("bayer4.crw"));
   dt_develop_t dev;
-  _open(&dev, dst);
+  _open_image(&dev, dst);
   dt_iop_module_t *module = _module(&dev);
 
   assert_false(dt_presets_module_blend_match(module, blob, size));
@@ -651,7 +651,7 @@ static void test_auto_apply_with_mask(void **state)
   for(int pass = 0; pass < 2; pass++)
   {
     dt_develop_t dev;
-    _open(&dev, imgid);
+    _open_image(&dev, imgid);
     const dt_dev_history_item_t *item = _last_item(&dev);
     assert_non_null(item);
     GBytes *canon = _canon_item(&dev);
@@ -679,7 +679,7 @@ static void test_style_with_mask(void **state)
   for(int pass = 0; pass < 2; pass++)
   {
     dt_develop_t dev;
-    _open(&dev, dst);
+    _open_image(&dev, dst);
     const dt_dev_history_item_t *h = _last_item(&dev);
     GBytes *canon = _canon_item(&dev);
     assert_true(g_bytes_equal(canon, _src_canon));
@@ -760,7 +760,7 @@ static void test_masks_follow_prepended_history(void **state)
 
   // the first load: auto-apply prepends, and the history is written back
   dt_develop_t dev;
-  _open(&dev, imgid);
+  _open_image(&dev, imgid);
   const int history_end = dev.history_end;
   dt_dev_cleanup(&dev);
 
@@ -804,7 +804,7 @@ static void test_masks_follow_prepended_history(void **state)
 static dt_imgid_t _locked_image(dt_develop_t *dev, GBytes **canon, int *n_forms)
 {
   const dt_imgid_t imgid = dt_image_duplicate(dt_test_catalog_image("bayer4.crw"));
-  _open(dev, imgid);
+  _open_image(dev, imgid);
   dt_iop_module_t *module = _module(dev);
   dt_develop_blend_params_t bp;
   _classic_green(&bp);
@@ -871,12 +871,12 @@ static void test_locked_mask_kept_on_style_apply(void **state)
   GBytes *canon = NULL;
   int n_forms = 0;
   const dt_imgid_t imgid = _locked_image(&dev, &canon, &n_forms);
-  _commit(&dev, _module(&dev));
+  _commit_history(&dev, _module(&dev));
   dt_dev_cleanup(&dev);
 
   dt_styles_apply_to_image(LOCK_STYLE, FALSE, FALSE, imgid);
 
-  _open(&dev, imgid);
+  _open_image(&dev, imgid);
   _assert_kept(&dev, _last_item(&dev)->blend_params, canon, n_forms);
   dt_dev_cleanup(&dev);
 
@@ -975,7 +975,7 @@ static GBytes *_as_history_row(const dt_develop_blend_params_t *bp, const int ve
 {
   const dt_imgid_t imgid = dt_image_duplicate(dt_test_catalog_image("bayer4.crw"));
   dt_develop_t dev;
-  _open(&dev, imgid);
+  _open_image(&dev, imgid);
   const int num = dev.history_end;
   dt_dev_cleanup(&dev);
 
@@ -989,7 +989,7 @@ static GBytes *_as_history_row(const dt_develop_blend_params_t *bp, const int ve
   sqlite3_step(stmt);
   sqlite3_finalize(stmt);
 
-  _open(&dev, imgid);
+  _open_image(&dev, imgid);
   GBytes *canon = _canon_item(&dev);
   dt_dev_cleanup(&dev);
   return canon;
@@ -1000,13 +1000,13 @@ static GBytes *_as_preset(const dt_develop_blend_params_t *bp, const int version
 {
   const dt_imgid_t imgid = dt_image_duplicate(dt_test_catalog_image("bayer4.crw"));
   dt_develop_t dev;
-  _open(&dev, imgid);
+  _open_image(&dev, imgid);
   dt_iop_module_t *module = _module(&dev);
   dt_gui_presets_apply_blend_params(module, bp, version, sizeof(*bp));
-  _commit(&dev, module);
+  _commit_history(&dev, module);
   dt_dev_cleanup(&dev);
 
-  _open(&dev, imgid);
+  _open_image(&dev, imgid);
   GBytes *canon = _canon_item(&dev);
   dt_dev_cleanup(&dev);
   return canon;
@@ -1047,7 +1047,7 @@ static GBytes *_as_style(const dt_develop_blend_params_t *bp, const int version)
   g_free(name);
 
   dt_develop_t dev;
-  _open(&dev, imgid);
+  _open_image(&dev, imgid);
   GBytes *canon = _canon_item(&dev);
   dt_dev_cleanup(&dev);
   return canon;

@@ -28,6 +28,7 @@
 
 #include <cmocka.h>
 
+#include "common/darktable.h"
 #include "imageio/imageio_jpeg.h"
 
 static int _version = JPEG_LIB_VERSION;

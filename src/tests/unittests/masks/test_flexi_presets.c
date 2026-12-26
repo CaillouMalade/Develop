@@ -222,7 +222,7 @@ static dt_imgid_t _image(const char *filename)
 
 // opens `imgid` as an export does: the real history read, auto-apply on the
 // first one included, which a read with no image skips
-static void _open(dt_develop_t *dev, const dt_imgid_t imgid)
+static void _open_image(dt_develop_t *dev, const dt_imgid_t imgid)
 {
   dt_dev_init(dev, FALSE);
   dt_dev_load_image(dev, imgid);
@@ -332,7 +332,7 @@ static void test_startup_upgrade_keeps_classic_preset(void **state)
 static void test_preset_apply_migrates_classic_mask(void **state)
 {
   dt_develop_t dev;
-  _open(&dev, _image("bayer4.crw"));
+  _open_image(&dev, _image("bayer4.crw"));
   dt_iop_module_t *module = _module(&dev);
   assert_non_null(module);
 
@@ -363,7 +363,7 @@ static void test_history_read_migrates_current_classic(void **state)
 
   // the first open auto-applies, then the edit gets OP with the stored mask
   dt_develop_t dev;
-  _open(&dev, imgid);
+  _open_image(&dev, imgid);
   const int num = dev.history_end;
   dt_dev_cleanup(&dev);
 
@@ -383,7 +383,7 @@ static void test_history_read_migrates_current_classic(void **state)
   // twice: the second open reads what the first stored
   for(int pass = 0; pass < 2; pass++)
   {
-    _open(&dev, imgid);
+    _open_image(&dev, imgid);
     assert_true(_shows_parametric(_last_item(&dev), dev.forms));
     dt_dev_cleanup(&dev);
 
@@ -404,7 +404,7 @@ static void test_auto_apply_migrates_classic_preset(void **state)
   for(int pass = 0; pass < 2; pass++)
   {
     dt_develop_t dev;
-    _open(&dev, imgid);
+    _open_image(&dev, imgid);
     assert_true(_shows_parametric(_last_item(&dev), dev.forms));
     dt_dev_cleanup(&dev);
 

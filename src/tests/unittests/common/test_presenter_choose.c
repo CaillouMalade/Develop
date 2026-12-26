@@ -31,6 +31,11 @@
 #include <stdint.h>
 
 #include <cmocka.h>
+#include <gtk/gtk.h>
+
+static __typeof__(g_idle_add_full) __wrap_g_idle_add_full;
+static __typeof__(g_source_remove) __wrap_g_source_remove;
+static __typeof__(gtk_widget_queue_draw) __wrap_gtk_widget_queue_draw;
 
 #define dt_presenter_platform_new __wrap_dt_presenter_platform_new
 #define dt_presenter_layered_new __wrap_dt_presenter_layered_new
@@ -55,9 +60,6 @@
 #undef g_idle_add_full
 #undef g_source_remove
 #undef gtk_widget_queue_draw
-
-// the real one, for the settle timer's sources
-gboolean g_source_remove(guint tag);
 
 #ifdef _WIN32
 #include "win/main_wrapper.h"
@@ -294,10 +296,10 @@ void __wrap_dt_print_ext(const char *msg,
   g_free(line);
 }
 
-guint __wrap_g_idle_add_full(gint priority,
-                             GSourceFunc function,
-                             gpointer data,
-                             GDestroyNotify notify)
+static guint __wrap_g_idle_add_full(gint priority,
+                                    GSourceFunc function,
+                                    gpointer data,
+                                    GDestroyNotify notify)
 {
   // above GDK's redraw, and at most one queued
   assert_int_equal(priority, G_PRIORITY_HIGH_IDLE);
@@ -310,7 +312,7 @@ guint __wrap_g_idle_add_full(gint priority,
   return _idle_id;
 }
 
-gboolean __wrap_g_source_remove(guint id)
+static gboolean __wrap_g_source_remove(guint id)
 {
   if(!id || id != _idle_id)
   {
@@ -322,7 +324,7 @@ gboolean __wrap_g_source_remove(guint id)
   return TRUE;
 }
 
-void __wrap_gtk_widget_queue_draw(GtkWidget *widget)
+static void __wrap_gtk_widget_queue_draw(GtkWidget *widget)
 {
   g_string_append_c(_log, 'd');
 }
