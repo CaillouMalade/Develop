@@ -35,6 +35,10 @@ void dt_selection_select(struct dt_selection_t *selection, dt_imgid_t imgid);
 /** get the imgid of the last image selected with a single selection (click,
  *  keyboard navigation, ...) ; it is the anchor used for range selection */
 dt_imgid_t dt_selection_get_last_single_id(const struct dt_selection_t *selection);
+/** remember the primary in this library without changing selection order or the range anchor */
+void dt_selection_save_primary(dt_imgid_t imgid);
+/** the saved primary, or NO_IMGID if its selection no longer exists */
+dt_imgid_t dt_selection_get_saved_primary(void);
 /** removes imgid from the current selection */
 void dt_selection_deselect(struct dt_selection_t *selection, dt_imgid_t imgid);
 /** clears current selection and adds imgid */

@@ -212,6 +212,36 @@ dt_imgid_t dt_selection_get_last_single_id(const dt_selection_t *selection)
   return selection->last_single_id;
 }
 
+void dt_selection_save_primary(const dt_imgid_t imgid)
+{
+  // the selection row survives a sort, but not deselecting and reselecting the image
+  sqlite3_stmt *stmt;
+  // clang-format off
+  DT_DEBUG_SQLITE3_PREPARE_V2(dt_database_get(darktable.db),
+                              "INSERT OR REPLACE INTO main.db_info (key, value)"
+                              " VALUES ('studio_primary', (SELECT num FROM main.selected_images WHERE imgid = ?1))",
+                              -1, &stmt, NULL);
+  // clang-format on
+  DT_DEBUG_SQLITE3_BIND_INT(stmt, 1, imgid);
+  sqlite3_step(stmt);
+  sqlite3_finalize(stmt);
+}
+
+dt_imgid_t dt_selection_get_saved_primary(void)
+{
+  dt_imgid_t imgid = NO_IMGID;
+  sqlite3_stmt *stmt;
+  // clang-format off
+  DT_DEBUG_SQLITE3_PREPARE_V2(dt_database_get(darktable.db),
+                              "SELECT imgid FROM main.selected_images"
+                              " WHERE num = (SELECT value FROM main.db_info WHERE key = 'studio_primary')",
+                              -1, &stmt, NULL);
+  // clang-format on
+  if(sqlite3_step(stmt) == SQLITE_ROW) imgid = sqlite3_column_int(stmt, 0);
+  sqlite3_finalize(stmt);
+  return imgid;
+}
+
 void dt_selection_deselect(dt_selection_t *selection,
                            const dt_imgid_t imgid)
 {

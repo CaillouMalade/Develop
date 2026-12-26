@@ -1586,6 +1586,15 @@ void dt_studio_load_failed(const dt_imgid_t id)
   dt_studio_refresh();
 }
 
+gboolean dt_studio_image_available(const dt_imgid_t id)
+{
+  // match try_enter's original or full local copy check
+  char path[PATH_MAX] = { 0 };
+  gboolean local = TRUE;
+  dt_image_full_path(id, path, sizeof(path), &local);
+  return g_file_test(path, G_FILE_TEST_IS_REGULAR);
+}
+
 static void _start_switch(dt_studio_t *s, const dt_imgid_t id)
 {
   if(!dt_is_valid_imgid(id) || !s->active) return;
@@ -1594,11 +1603,7 @@ static void _start_switch(dt_studio_t *s, const dt_imgid_t id)
   s->unavailable = NO_IMGID;
   if(dt_view_get_current() == DT_VIEW_DARKROOM)
   {
-    // match try_enter's original or full local copy check for subsequent images
-    char path[PATH_MAX] = { 0 };
-    gboolean local = TRUE;
-    dt_image_full_path(id, path, sizeof(path), &local);
-    if(!g_file_test(path, G_FILE_TEST_IS_REGULAR))
+    if(!dt_studio_image_available(id))
     {
       dt_studio_load_failed(id);
       return;
@@ -2095,6 +2100,8 @@ void dt_studio_cleanup(void)
   if(s->root)
   {
     dt_studio_tools_commit(s);
+    if(dt_studio_can_edit() && dt_collection_get_selected_count() > 1)
+      dt_selection_save_primary(s->primary);
     dt_studio_leave_view();
     s->active = FALSE;
     DT_CONTROL_SIGNAL_DISCONNECT(_refresh, s);

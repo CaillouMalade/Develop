@@ -184,6 +184,7 @@ GtkWidget *dt_studio_button(dt_studio_icon_t symbol, int size, const char *label
 GtkWidget *dt_studio_label(const char *text, const char *style, float align);
 void dt_studio_mark(GtkWidget *widget, const char *style, gboolean selected);
 void dt_studio_focus(void);
+gboolean dt_studio_image_available(dt_imgid_t id);
 void dt_studio_select(dt_imgid_t id, GdkModifierType state);
 void dt_studio_tab(dt_studio_tab_t tab);
 void dt_studio_open_tool(const char *op);

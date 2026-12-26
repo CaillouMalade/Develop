@@ -3035,11 +3035,17 @@ static gboolean _exercise(gpointer user_data)
         CHECK(s->selected == 2 && _marked(pin));
         CHECK(dt_conf_is_equal("ui_last/develop_browser_layout", "bottom"));
         CHECK(gtk_widget_get_parent(s->side) == s->bottom && gtk_widget_get_mapped(area));
-        CHECK(_ready(s, a) && fabs(_exposure() - .75) < .01);
+        CHECK(_ready(s, b) && fabs(_exposure()) < .01);
+        GList *targets = dt_studio_targets();
+        CHECK(g_list_length(targets) == 2 && GPOINTER_TO_INT(targets->data) == a
+              && GPOINTER_TO_INT(targets->next->data) == b);
+        g_list_free(targets);
         CHECK(_written(a) && _written(b) && !_written(c));
         CHECK(_capture(s->window, "reopened.png"));
-        _key(GDK_KEY_F8, 0);
-        step = 35;
+        CHECK(_edit(s, "studio-exposure-exposure", "0.50"));
+        CHECK(fabs(_exposure() - .5) < .01);
+        dt_studio_select(a, 0);
+        step = 48;
         break;
       }
       // the editor exercises horizontal navigation. Run the alternate browser
@@ -3427,9 +3433,11 @@ static gboolean _exercise(gpointer user_data)
       CHECK(g_file_test("Web/frame-01.jpg", G_FILE_TEST_IS_REGULAR));
       CHECK(g_file_test("Web/frame-02.jpg", G_FILE_TEST_IS_REGULAR));
       dt_studio_drawer_close();
+      dt_studio_select(b, 0);
       break;
     case 34:
-      CHECK(_ready(s, a) && s->selected == 2 && _marked(pin));
+      WAIT(_ready(s, b) && _rendered(s));
+      CHECK(s->selected == 2 && _marked(pin));
       gtk_button_clicked(GTK_BUTTON(s->actions[DS_STRIP]));
       CHECK(gtk_widget_get_parent(s->side) == s->bottom);
       CHECK(g_file_set_contents("studio/shortcutsrc.browser",
@@ -3439,6 +3447,12 @@ static gboolean _exercise(gpointer user_data)
       dt_shortcuts_save(NULL, FALSE);
       g_print("studio navigation, editing, rating, filters, comparison, grouping and export passed\n");
       return _end();
+    case 48:
+      WAIT(_ready(s, a));
+      CHECK(s->selected == 2 && fabs(_exposure() - .75) < .01);
+      _key(GDK_KEY_F8, 0);
+      step = 35;
+      break;
     case 35:
       WAIT(s->grid);
       _key(GDK_KEY_g, 0);

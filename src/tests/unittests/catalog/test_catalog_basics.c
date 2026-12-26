@@ -23,8 +23,34 @@
 
 #include "catalog_fixture.h"
 #include "common/colorlabels.h"
+#include "common/database.h"
+#include "common/debug.h"
 #include "common/metadata.h"
+#include "common/selection.h"
 #include "common/tags.h"
+
+static void test_saved_primary(void **state)
+{
+  const dt_imgid_t cr2 = dt_test_catalog_image("mire1.cr2");
+  const dt_imgid_t arw = dt_test_catalog_image("hlrecovery.arw");
+  sqlite3 *db = dt_database_get(darktable.db);
+  g_autofree gchar *select_pair = g_strdup_printf(
+    "INSERT INTO main.selected_images (imgid) VALUES (%d), (%d)", arw, cr2);
+  DT_DEBUG_SQLITE3_EXEC(db, select_pair, NULL, NULL, NULL);
+  assert_int_equal(dt_selection_get_saved_primary(), NO_IMGID);
+  dt_selection_save_primary(cr2);
+  assert_int_equal(dt_selection_get_saved_primary(), cr2);
+  dt_selection_save_primary(arw);
+  assert_int_equal(dt_selection_get_saved_primary(), arw);
+
+  DT_DEBUG_SQLITE3_EXEC(db, "DELETE FROM main.selected_images", NULL, NULL, NULL);
+  DT_DEBUG_SQLITE3_EXEC(db, select_pair, NULL, NULL, NULL);
+  assert_int_equal(dt_selection_get_saved_primary(), NO_IMGID);
+  dt_selection_save_primary(cr2);
+  dt_selection_save_primary(dt_test_catalog_image("bayer4.crw"));
+  assert_int_equal(dt_selection_get_saved_primary(), NO_IMGID);
+  DT_DEBUG_SQLITE3_EXEC(db, "DELETE FROM main.selected_images", NULL, NULL, NULL);
+}
 
 static void test_colorlabels(void **state)
 {
@@ -92,6 +118,7 @@ static void test_metadata(void **state)
 int main(int argc, char *argv[])
 {
   const struct CMUnitTest tests[] = {
+    cmocka_unit_test(test_saved_primary),
     cmocka_unit_test(test_colorlabels),
     cmocka_unit_test(test_tags),
     cmocka_unit_test(test_metadata),

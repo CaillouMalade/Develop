@@ -970,9 +970,20 @@ dt_imgid_t dt_studio_browser_resolve(dt_studio_t *s, dt_imgid_t id)
 {
   dt_studio_browser_t *b = s->browser;
   if(_index(b, id) >= 0) return id;
+  dt_imgid_t saved = NO_IMGID;
+  if(!s->target && s->selected > 1)
+  {
+    saved = dt_selection_get_saved_primary();
+    if(g_hash_table_contains(b->selection, GINT_TO_POINTER(saved)) && dt_studio_image_available(saved))
+      return saved;
+  }
   if(s->selected)
     for(int i = 0; i < s->count; i++)
-      if(g_hash_table_contains(b->selection, GINT_TO_POINTER(_id(b, i)))) return _id(b, i);
+    {
+      const dt_imgid_t candidate = _id(b, i);
+      if(candidate != saved && g_hash_table_contains(b->selection, GINT_TO_POINTER(candidate)))
+        return candidate;
+    }
   return _id(b, MIN(b->anchor, s->count - 1));
 }
 
