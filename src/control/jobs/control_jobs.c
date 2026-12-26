@@ -2825,6 +2825,24 @@ void dt_control_export_recipe(GList *imgid_list,
                        const int pq_peak_nits,
                        const gchar *metadata_export)
 {
+  dt_control_export_batch(imgid_list, NULL, recipe, fingerprint, max_width, max_height,
+                          format_index, storage_index, high_quality, upscale, dimensions_scale,
+                          is_scaling, scale_factor, export_masks, style, style_append, icc_type,
+                          icc_filename, icc_intent, pq_peak_nits, metadata_export);
+}
+
+void dt_control_export_batch(GList *imgid_list, GHashTable *positions,
+                             const gchar *recipe, const gchar *fingerprint,
+                             const int max_width, const int max_height,
+                             const int format_index, const int storage_index,
+                             const gboolean high_quality, const gboolean upscale,
+                             const gboolean dimensions_scale, const gboolean is_scaling,
+                             const double scale_factor, const gboolean export_masks,
+                             char *style, const gboolean style_append,
+                             const dt_colorspaces_color_profile_type_t icc_type,
+                             const gchar *icc_filename, const dt_iop_color_intent_t icc_intent,
+                             const int pq_peak_nits, const gchar *metadata_export)
+{
   if(!imgid_list)
   {
     dt_control_log(_("select images to export"));
@@ -2862,7 +2880,7 @@ void dt_control_export_recipe(GList *imgid_list,
   g_assert(mstorage);
   dt_imageio_module_format_t *format = dt_imageio_get_format_by_index(format_index);
   if(!strcmp(mstorage->plugin_name, "disk"))
-    data->delivery = dt_delivery_new(imgid_list, recipe, format->plugin_name, fingerprint);
+    data->delivery = dt_delivery_new_batch(imgid_list, recipe, format->plugin_name, fingerprint, positions);
 
   // get shared storage param struct (global sequence counter, one picasa connection etc)
   dt_imageio_module_data_t *sdata = mstorage->get_params(mstorage);

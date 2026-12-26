@@ -488,7 +488,8 @@ static void _export_with_current_settings(dt_lib_module_t *self, const char *rec
   void *params = !strcmp(storage_name, "disk") ? get_params(self, &size) : NULL;
   gchar *fingerprint = params ? g_compute_checksum_for_data(G_CHECKSUM_SHA256, params, size) : NULL;
   free(params);
-  GList *list = pending ? dt_delivery_pending_targets(targets, recipe, fingerprint)
+  GHashTable *positions = NULL;
+  GList *list = pending ? dt_delivery_pending_batch(targets, recipe, fingerprint, &positions)
                         : g_list_copy((GList *)targets);
   if(pending && !list)
   {
@@ -496,13 +497,15 @@ static void _export_with_current_settings(dt_lib_module_t *self, const char *rec
     else dt_control_log(_("recipe '%s' is up to date"), recipe);
   }
   else
-    dt_control_export_recipe(list, recipe, fingerprint, max_width, max_height, format_index, storage_index,
+    dt_control_export_batch(list, positions, recipe, fingerprint,
+                    max_width, max_height, format_index, storage_index,
                     high_quality, upscale, scaledimension,
                     is_scaling, scale_factor,
                     export_masks, style, style_append,
                     icc_type, icc_filename, icc_intent, pq_peak_nits,
                     d->metadata_export);
 
+  g_clear_pointer(&positions, g_hash_table_unref);
   g_free(fingerprint);
   g_free(icc_filename);
 

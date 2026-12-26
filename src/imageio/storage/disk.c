@@ -532,6 +532,8 @@ int store(dt_imageio_module_storage_t *self,
   // set variable values to expand them afterwards in darktable variables
   dt_variables_set_max_width_height(d->vp, fdata->max_width, fdata->max_height);
   dt_variables_set_upscale(d->vp, upscale);
+  int sequence = num, batch_size = total;
+  dt_delivery_position(imgid, &sequence, &batch_size);
 
   gboolean fail = FALSE;
   // filenames decided under the lock, exported after it is released
@@ -542,7 +544,7 @@ int store(dt_imageio_module_storage_t *self,
     d->vp->filename = input_dir;
     d->vp->jobcode = "export";
     d->vp->imgid = imgid;
-    d->vp->sequence = num;
+    d->vp->sequence = sequence;
     d->vp->export_extension = ext;
 
     GList *filenames = NULL;
@@ -555,7 +557,7 @@ int store(dt_imageio_module_storage_t *self,
       for(;;)
       {
         // avoid braindead export which is bound to overwrite at random:
-        if(total > 1 && !g_strrstr(pattern, "$"))
+        if(batch_size > 1 && !g_strrstr(pattern, "$"))
         {
           snprintf(pattern + strlen(pattern),
                    sizeof(pattern) - strlen(pattern), "_$(SEQUENCE)");
@@ -688,8 +690,17 @@ int store(dt_imageio_module_storage_t *self,
         }
         if(fail) break;
       }
+
+      if((!strchr(d->filename, '$') || strstr(d->filename, "$(SEQUENCE"))
+         && !dt_delivery_check_path(imgid, filename))
+      {
+        fail = TRUE;
+        dt_control_log(_("cannot verify the filename for '%s' - retry the original batch in order"), filename);
+        break;
+      }
+
       // conflict handling option: skip
-      else if(d->onsave_action == DT_EXPORT_ONCONFLICT_SKIP)
+      if(d->onsave_action == DT_EXPORT_ONCONFLICT_SKIP)
       {
         // check if the file exists
         if(_claimed(filename) || _occupied(filename) || _reserved(filename))

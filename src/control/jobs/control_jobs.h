@@ -86,6 +86,17 @@ void dt_control_export_recipe(GList *imgid_list,
                        const dt_iop_color_intent_t icc_intent,
                        const int pq_peak_nits,
                        const gchar *metadata_export);
+void dt_control_export_batch(GList *imgid_list, GHashTable *positions,
+                             const gchar *recipe, const gchar *fingerprint,
+                             const int max_width, const int max_height,
+                             const int format_index, const int storage_index,
+                             const gboolean high_quality, const gboolean upscale,
+                             const gboolean dimensions_scale, const gboolean is_scaling,
+                             const double scale_factor, const gboolean export_masks,
+                             char *style, const gboolean style_append,
+                             const dt_colorspaces_color_profile_type_t icc_type,
+                             const gchar *icc_filename, const dt_iop_color_intent_t icc_intent,
+                             const int pq_peak_nits, const gchar *metadata_export);
 void dt_control_merge_hdr(void);
 void dt_control_import(GList *imgs, const char *datetime_override, const gboolean inplace);
 void dt_control_refresh_exif(void);

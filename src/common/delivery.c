@@ -24,6 +24,13 @@ struct dt_delivery_t
   int counts[DT_DELIVERY_CHANGED + 1];
 };
 
+typedef struct dt_delivery_position_t
+{
+  int sequence, total;
+  gchar *previous_error;
+  gboolean mismatch;
+} dt_delivery_position_t;
+
 typedef struct dt_delivery_image_t
 {
   dt_imgid_t id;
@@ -329,37 +336,105 @@ static gchar *_recipe_key(const char *name, const gboolean preset)
   return key;
 }
 
-GList *dt_delivery_pending_targets(const GList *images, const char *preset, const char *settings)
+static void _free_position(gpointer data)
+{
+  dt_delivery_position_t *position = data;
+  g_free(position->previous_error);
+  g_free(position);
+}
+
+static gboolean _recipe_current(const dt_imgid_t id, const char *key, const char *settings,
+                                dt_delivery_position_t *position, const int sequence, const int total)
+{
+  dt_delivery_image_t image;
+  if(!_image(id, &image)) return FALSE;
+  gboolean complete = FALSE;
+  G_LOCK(receipts);
+  GKeyFile *file = _receipt(&image, FALSE);
+  gchar *fingerprint = file ? g_key_file_get_string(file, key, "settings", NULL) : NULL;
+  if(file && !g_strcmp0(fingerprint, settings))
+  {
+    const int result = g_key_file_get_integer(file, key, "result", NULL);
+    if(result == DT_DELIVERY_WRITTEN)
+    {
+      gchar *revision = g_key_file_get_string(file, key, "revision", NULL);
+      complete = !g_strcmp0(revision, image.revision);
+      g_free(revision);
+    }
+    position->sequence = g_key_file_get_integer(file, key, "sequence", NULL);
+    position->total = g_key_file_get_integer(file, key, "total", NULL);
+    if(position->sequence <= 0 || position->sequence > position->total || position->total > G_MAXINT - total)
+    {
+      position->sequence = sequence;
+      position->total = total;
+      if(result == DT_DELIVERY_FAILED)
+        position->previous_error = g_key_file_get_string(file, key, "error", NULL);
+    }
+  }
+  g_free(fingerprint);
+  G_UNLOCK(receipts);
+  return complete;
+}
+
+GList *dt_delivery_pending_batch(const GList *images, const char *preset, const char *settings,
+                                 GHashTable **positions)
 {
   if(!directory || !preset || !settings) return NULL;
   gchar *key = _recipe_key(preset, TRUE);
   GList *pending = NULL;
+  const int total = g_list_length((GList *)images);
+  int sequence = 0, reserved = 0;
+  GHashTable *used = g_hash_table_new(g_direct_hash, g_direct_equal);
+  if(positions) *positions = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, _free_position);
   for(const GList *l = images; l; l = l->next)
   {
-    dt_delivery_image_t image;
-    gboolean complete = FALSE;
-    if(_image(GPOINTER_TO_INT(l->data), &image))
+    dt_delivery_position_t position = { 0 };
+    const gboolean complete = _recipe_current(GPOINTER_TO_INT(l->data), key, settings, &position,
+                                              ++sequence, total);
+    reserved = MAX(reserved, position.total);
+    if(complete)
     {
-      G_LOCK(receipts);
-      GKeyFile *file = _receipt(&image, FALSE);
-      if(file && g_key_file_get_integer(file, key, "result", NULL) == DT_DELIVERY_WRITTEN)
-      {
-        gchar *revision = g_key_file_get_string(file, key, "revision", NULL);
-        gchar *fingerprint = g_key_file_get_string(file, key, "settings", NULL);
-        complete = !g_strcmp0(revision, image.revision) && !g_strcmp0(fingerprint, settings);
-        g_free(fingerprint);
-        g_free(revision);
-      }
-      G_UNLOCK(receipts);
+      g_hash_table_add(used, GINT_TO_POINTER(position.sequence));
+      continue;
     }
-    if(!complete) pending = g_list_prepend(pending, l->data);
+    pending = g_list_prepend(pending, l->data);
+    if(positions)
+    {
+      dt_delivery_position_t *saved = g_new(dt_delivery_position_t, 1);
+      *saved = position;
+      g_hash_table_insert(*positions, l->data, saved);
+    }
+    else g_free(position.previous_error);
   }
   g_free(key);
-  return g_list_reverse(pending);
+  pending = g_list_reverse(pending);
+  if(positions)
+  {
+    int next = reserved;
+    for(const GList *l = pending; l; l = l->next)
+    {
+      dt_delivery_position_t *position = g_hash_table_lookup(*positions, l->data);
+      if(!position->sequence || !g_hash_table_add(used, GINT_TO_POINTER(position->sequence)))
+        position->sequence = ++next;
+    }
+    if(next > reserved)
+      for(const GList *l = pending; l; l = l->next)
+      {
+        dt_delivery_position_t *position = g_hash_table_lookup(*positions, l->data);
+        if(position->sequence > reserved) position->total = next;
+      }
+  }
+  g_hash_table_unref(used);
+  return pending;
 }
 
-dt_delivery_t *dt_delivery_new(const GList *images, const char *preset, const char *format,
-                               const char *settings)
+GList *dt_delivery_pending_targets(const GList *images, const char *preset, const char *settings)
+{
+  return dt_delivery_pending_batch(images, preset, settings, NULL);
+}
+
+dt_delivery_t *dt_delivery_new_batch(const GList *images, const char *preset, const char *format,
+                                     const char *settings, GHashTable *positions)
 {
   if(!directory || !images) return NULL;
   dt_delivery_t *job = g_new0(dt_delivery_t, 1);
@@ -368,12 +443,56 @@ dt_delivery_t *dt_delivery_new(const GList *images, const char *preset, const ch
   job->settings = g_strdup(settings ? settings : "");
   job->written = g_ptr_array_new_with_free_func(g_free);
   job->skipped = g_ptr_array_new_with_free_func(g_free);
-  job->remaining = g_hash_table_new(g_direct_hash, g_direct_equal);
+  job->remaining = positions ? g_hash_table_ref(positions)
+                              : g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, _free_position);
+  if(!positions)
+  {
+    const int total = g_list_length((GList *)images);
+    int sequence = 0;
+    for(const GList *l = images; l; l = l->next)
+    {
+      dt_delivery_position_t *position = g_new0(dt_delivery_position_t, 1);
+      position->sequence = ++sequence;
+      position->total = total;
+      g_hash_table_insert(job->remaining, l->data, position);
+    }
+  }
+  GHashTableIter iter;
+  gpointer key;
+  g_hash_table_iter_init(&iter, job->remaining);
   G_LOCK(receipts);
-  for(const GList *l = images; l; l = l->next)
-    if(g_hash_table_add(job->remaining, l->data)) _busy(GPOINTER_TO_INT(l->data), 1);
+  while(g_hash_table_iter_next(&iter, &key, NULL)) _busy(GPOINTER_TO_INT(key), 1);
   G_UNLOCK(receipts);
   return job;
+}
+
+dt_delivery_t *dt_delivery_new(const GList *images, const char *preset, const char *format,
+                               const char *settings)
+{
+  return dt_delivery_new_batch(images, preset, format, settings, NULL);
+}
+
+void dt_delivery_position(const dt_imgid_t id, int *sequence, int *total)
+{
+  dt_delivery_t *job = g_private_get(&active);
+  if(!job) return;
+  const dt_delivery_position_t *position = g_hash_table_lookup(job->remaining, GINT_TO_POINTER(id));
+  if(position)
+  {
+    *sequence = position->sequence;
+    *total = position->total;
+  }
+}
+
+gboolean dt_delivery_check_path(const dt_imgid_t id, const char *path)
+{
+  dt_delivery_t *job = g_private_get(&active);
+  if(!job) return TRUE;
+  dt_delivery_position_t *position = g_hash_table_lookup(job->remaining, GINT_TO_POINTER(id));
+  if(!position || !position->previous_error) return TRUE;
+  g_autofree gchar *suffix = g_strconcat("  ", path, NULL);
+  position->mismatch = !g_str_has_suffix(position->previous_error, suffix);
+  return !position->mismatch;
 }
 
 void dt_delivery_begin(dt_delivery_t *job, const dt_imgid_t id)
@@ -409,6 +528,8 @@ static void _paths(GKeyFile *file, const char *group, const char *key, GPtrArray
 static gboolean _save(const dt_delivery_image_t *image, dt_delivery_t *job,
                       const dt_delivery_result_t status)
 {
+  const dt_delivery_position_t *position = g_hash_table_lookup(job->remaining, GINT_TO_POINTER(image->id));
+  if(position && position->mismatch) return TRUE;
   GKeyFile *file = _receipt(image, TRUE);
   if(!file) return FALSE;
   const char *key = job->key;
@@ -417,6 +538,11 @@ static gboolean _save(const dt_delivery_image_t *image, dt_delivery_t *job,
   g_key_file_set_string(file, key, "revision", image->revision);
   g_key_file_set_int64(file, key, "attempted", g_get_real_time());
   g_key_file_set_integer(file, key, "result", status);
+  if(position)
+  {
+    g_key_file_set_integer(file, key, "sequence", position->sequence);
+    g_key_file_set_integer(file, key, "total", position->total);
+  }
   if(job->error) g_key_file_set_string(file, key, "error", job->error);
   else g_key_file_remove_key(file, key, "error", NULL);
   _paths(file, key, "skipped", job->skipped);

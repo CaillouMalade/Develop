@@ -20,6 +20,12 @@ void dt_delivery_init(void);
 GList *dt_delivery_pending_targets(const GList *images, const char *preset, const char *settings);
 dt_delivery_t *dt_delivery_new(const GList *images, const char *preset, const char *format,
                                const char *settings);
+GList *dt_delivery_pending_batch(const GList *images, const char *preset, const char *settings,
+                                 GHashTable **positions);
+dt_delivery_t *dt_delivery_new_batch(const GList *images, const char *preset, const char *format,
+                                     const char *settings, GHashTable *positions);
+void dt_delivery_position(const dt_imgid_t id, int *sequence, int *total);
+gboolean dt_delivery_check_path(const dt_imgid_t id, const char *path);
 void dt_delivery_begin(dt_delivery_t *job, const dt_imgid_t id);
 void dt_delivery_output(const char *path, const gboolean skipped);
 void dt_delivery_error(const char *reason, const char *path);
