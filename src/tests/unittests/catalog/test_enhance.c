@@ -46,6 +46,7 @@
 #include "common/ai/restore.h"
 #include "common/ai/restore_raw_bayer.h"
 #include "common/ai_models.h"
+#include <gmodule.h>
 #endif
 
 #include <glib/gstdio.h>
@@ -86,11 +87,11 @@ static int _start(const char *library)
                    "--conf", models ? "plugins/ai/models/active/rawdenoise=rawdenoise-nind"
                                     : "plugins/ai/models/active/rawdenoise=test-rawdenoise",
                    "--conf", "plugins/ai/enabled=TRUE",
-                   "--conf", models ? "plugins/ai/provider=auto" : "plugins/ai/provider=CPU",
                    "--conf", "plugins/ai/auto_check_updates=FALSE",
                    NULL };
   if(dt_init(G_N_ELEMENTS(argv) - 1, argv, FALSE, FALSE, NULL)) return -1;
   // not with --conf, which the tests could not change afterwards
+  dt_conf_set_string("plugins/ai/provider", models ? "auto" : "CPU");
   dt_conf_set_string("write_sidecar_files", "never");
   return 0;
 }
@@ -731,6 +732,71 @@ static dt_enhance_params_t _settings(const dt_imgid_t imgid, int *steps)
   return p;
 }
 
+// arm the next inference failure and return the number of calls since the last one
+static int (*_fail_tile)(int tile, gboolean repeat);
+
+static void test_fallback(void **state)
+{
+  const dt_imgid_t id = _photo("fallback", 11);
+  size_t n, np, got;
+  g_autofree float *plain = _render(id, 256, TRUE, &np);
+  assert_non_null(plain);
+  dt_conf_set_string("plugins/ai/provider", "CPU");
+  _set(id, 100.f, NULL, TRUE);
+  _fail_tile(0, FALSE);
+  g_autofree float *cpu = _render(id, 256, FALSE, &n);
+  assert_non_null(cpu);
+  const int tiles = _fail_tile(0, FALSE);
+  assert_true(tiles > 0);
+  const dt_enhance_params_t p = _settings(id, NULL);
+  const char pending[sizeof(p.asset)] = { 0 };
+  char path[PATH_MAX];
+  assert_true(dt_enhance_path(id, p.asset, FALSE, path, sizeof(path)));
+  g_autofree gchar *expected = NULL;
+  gsize len;
+  assert_true(g_file_get_contents(path, &expected, &len, NULL));
+
+  dt_conf_set_string("plugins/ai/provider", "auto");
+  for(int i = 0; i < MIN(tiles, 2); i++)
+  {
+    const int tile = i ? tiles / 2 + 1 : 1;
+    print_message("failing tile %d of %d, once and then persistently\n", tile, tiles);
+    dt_enhance_remove(id, NULL);
+    _set(id, 100.f, pending, TRUE);
+    _fail_tile(tile, FALSE);
+    g_autofree float *retry = _render(id, 256, FALSE, &got);
+    assert_non_null(retry);
+    assert_int_equal(got, n);
+    assert_memory_equal(retry, cpu, n * sizeof(float));
+    assert_int_equal(_fail_tile(0, FALSE), tile + tiles);
+    g_autofree gchar *actual = NULL;
+    gsize size;
+    assert_true(g_file_get_contents(path, &actual, &size, NULL));
+    assert_int_equal(size, len);
+    assert_memory_equal(actual, expected, len);
+    g_autofree float *cached = _render(id, 256, FALSE, &got);
+    assert_non_null(cached);
+    assert_int_equal(got, n);
+    assert_memory_equal(cached, cpu, n * sizeof(float));
+    assert_int_equal(_fail_tile(0, FALSE), 0);
+
+    dt_enhance_remove(id, NULL);
+    _set(id, 100.f, pending, TRUE);
+    _fail_tile(tile, TRUE);
+    assert_null(_render(id, 256, FALSE, &got));
+    const char *reason = NULL;
+    assert_int_equal(dt_enhance_state(id, NULL, NULL, &reason), DT_ENHANCE_FAILED);
+    assert_true(reason && *reason);
+    assert_false(_settings(id, NULL).asset[0]);
+    assert_false(g_file_test(path, G_FILE_TEST_EXISTS));
+    g_autofree float *shown = _render(id, 256, TRUE, &got);
+    assert_non_null(shown);
+    assert_int_equal(got, np);
+    assert_memory_equal(shown, plain, np * sizeof(float));
+    assert_int_equal(_fail_tile(0, FALSE), tile + 1);
+  }
+}
+
 // the full raw data of a photo, and what the model makes of it by itself
 static uint16_t *_engine(const dt_imgid_t imgid, const float strength, dt_image_t *img, uint16_t **raw)
 {
@@ -893,6 +959,22 @@ int main(int argc, char *argv[])
 {
   _program = argv[0];
   if(argc == 3 && !strcmp(argv[1], "--write")) return _write_forever(argv);
+#ifdef HAVE_AI
+  if(argc == 3 && !strcmp(argv[1], "--fallback"))
+  {
+    GModule *module = g_module_open(argv[2], G_MODULE_BIND_LAZY | G_MODULE_BIND_LOCAL);
+    if(!module || !g_module_symbol(module, "dt_test_fail_tile", (gpointer *)&_fail_tile))
+    {
+      g_printerr("%s\n", g_module_error());
+      return 1;
+    }
+    g_setenv("DT_ORT_LIBRARY", argv[2], TRUE);
+    const struct CMUnitTest fallback[] = { cmocka_unit_test(test_fallback) };
+    const int result = cmocka_run_group_tests(fallback, _group_setup, _group_teardown);
+    g_module_close(module);
+    return result;
+  }
+#endif
   const struct CMUnitTest tests[] = {
     cmocka_unit_test(test_key),
     cmocka_unit_test(test_store),

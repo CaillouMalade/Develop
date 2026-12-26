@@ -54,6 +54,13 @@ if(WIN32)
   _copy_required_library(test_enhance lib_darktable)
   # as in ../ai: System32 has an older runtime of the same name
   if(USE_AI AND NOT ONNXRuntime_SYSTEM_PACKAGE)
+    add_library(test_enhance_ort MODULE enhance_ort.c)
+    target_include_directories(test_enhance_ort SYSTEM PRIVATE ${ONNXRuntime_INCLUDE_DIRS})
+    target_link_libraries(test_enhance_ort PRIVATE ${GModule_LIBRARIES} ${Glib_LIBRARIES})
+    target_compile_definitions(test_enhance_ort PRIVATE DT_TEST_RUNTIME="$<TARGET_FILE:onnxruntime::onnxruntime>")
+    add_dependencies(test_enhance test_enhance_ort)
+    add_test(NAME test_enhance_fallback COMMAND test_enhance --fallback "$<TARGET_FILE:test_enhance_ort>")
+
     file(GLOB _ORT_TEST_DLLS "${ONNXRuntime_LIB_DIR}/onnxruntime*.dll")
     foreach(_ort_dll ${_ORT_TEST_DLLS})
       add_custom_command(TARGET test_enhance POST_BUILD

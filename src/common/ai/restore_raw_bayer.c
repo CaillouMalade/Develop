@@ -351,7 +351,7 @@ static int _denoise(dt_restore_context_t *ctx,
                     int height,
                     uint16_t *cfa_out,
                     float strength,
-                    gboolean keep_highlights,
+                    gboolean for_edit,
                     struct _dt_job_t *control_job)
 {
   if(!ctx || !img || !cfa_in || !cfa_out
@@ -370,7 +370,7 @@ static int _denoise(dt_restore_context_t *ctx,
   const float    white   = prep.white;
   const float *const black   = prep.black;
   const float *const wb_norm = prep.wb_norm;
-  const float    clip_max = keep_highlights ? UINT16_MAX : prep.clip_max;
+  const float    clip_max = for_edit ? UINT16_MAX : prep.clip_max;
 
   // initialize output with source CFA (covers margins directly)
   // margins are the 0-2 rows/cols outside the bayer-aligned working
@@ -533,8 +533,8 @@ static int _denoise(dt_restore_context_t *ctx,
       // inference
       if(dt_restore_run_patch_bayer(ctx, tile_in, T, T, tile_out) != 0)
       {
-        // GPU failure on the first tile: retry once on CPU
-        if(tx == 0 && ty == 0 && !cpu_fallback_done
+        // in the edit, enhance_jobs.c retries the whole image on CPU, including this tile
+        if(!for_edit && tx == 0 && ty == 0 && !cpu_fallback_done
            && dt_restore_reload_session_cpu(ctx))
         {
           dt_print(DT_DEBUG_AI,
