@@ -256,6 +256,17 @@ frame, with all other such things together below 10% of its area. All 87
 validation photos that qualify were used, and 163 of the 1,941 training photos
 that do (random, seed 20261225). The sky photos are from the validation set.
 
+**Terms.** The [COCO terms of use](https://cocodataset.org/#termsofuse) (page dated
+2023-11-09, read 2026-12-26) license "the annotations in this dataset", which belong
+to the COCO Consortium, under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode). They do not name
+the panoptic set. Its archive and the validation part inside have no license file (the
+training part was not looked through), and the metadata gives terms for the photos
+only. The consortium does not own the photos. Each keeps its Flickr
+license as recorded there, which was not checked again with its author. Neither
+photos nor annotations are part of the source. These terms say nothing about the
+weights of the models.
+
 **Metric.** Intersection over union with the panoptic annotation at a threshold
 of 0.5, on the model's own mask before its edges are fitted. Unlabeled pixels are
 ignored. The interval is a bootstrap over photos.
