@@ -89,7 +89,7 @@
 #include "gui/presets.h"
 #include "gui/styles.h"
 #include "gui/splash.h"
-#include "gui/studio.h"
+#include "gui/studio_private.h"
 #include "gui/welcome.h"
 #include "imageio/imageio_module.h"
 #include "libs/lib.h"
@@ -2615,6 +2615,9 @@ int dt_init(int argc,
 
   if(init_gui)
   {
+    // updating the splash runs idle callbacks, including Studio's initial image choice
+    const gboolean single_image = argc == 2 && !_is_directory(argv[1]);
+    if(single_image) dt_splash_screen_set_progress(_("importing image"));
     dt_ctl_switch_mode_to("lighttable");
 
     // all the default shortcuts have been registered
@@ -2637,11 +2640,11 @@ int dt_init(int argc,
 
     // load image(s) specified on cmdline.  this has to happen after
     // lua is initialized as image import can run lua code
-    if(argc == 2 && !_is_directory(argv[1]))
+    if(single_image)
     {
-      // If only one image is listed, attempt to load it in darkroom
-      dt_splash_screen_set_progress(_("importing image"));
-      dt_load_from_string(argv[1], TRUE, NULL);
+      const gboolean studio = dt_studio_active();
+      const dt_imgid_t imgid = dt_load_from_string(argv[1], !studio, NULL);
+      if(studio) dt_studio_select(imgid, 0);
     }
     else if(argc >= 2)
     {

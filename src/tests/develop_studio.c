@@ -2942,7 +2942,7 @@ static gboolean _settled(dt_studio_t *s)
 
 static gboolean _exercise(gpointer user_data)
 {
-  const gboolean reopen = GPOINTER_TO_INT(user_data);
+  const gboolean reopen = user_data != NULL;
   static dt_imgid_t a, b, c, raw;
   static float normal, fine;
   static int x;
@@ -3023,6 +3023,12 @@ static gboolean _exercise(gpointer user_data)
       {
         step = reopen ? 200 : 100;
         break;
+      }
+      if(!g_strcmp0(user_data, "open-file"))
+      {
+        CHECK(_ready(s, c) && s->selected == 1);
+        g_print("studio opened the requested file ahead of the saved selection\n");
+        return _end();
       }
       if(reopen)
       {
@@ -6142,6 +6148,7 @@ int main(int argc, char **argv)
   gchar *root = g_get_current_dir();
   if(argc != 2 || g_strcmp0(root, g_getenv("DEVELOP_TEST_ROOT"))
      || (strcmp(argv[1], "first") && strcmp(argv[1], "reopen") && strcmp(argv[1], "preview")
+         && strcmp(argv[1], "open-file")
          && strcmp(argv[1], "large") && strcmp(argv[1], "large-reopen") && strcmp(argv[1], "mixed")
          && strcmp(argv[1], "motion") && strcmp(argv[1], "linked") && strcmp(argv[1], "linked-reopen")
          && strcmp(argv[1], "editor") && strcmp(argv[1], "editor-reopen")
@@ -6159,6 +6166,7 @@ int main(int argc, char **argv)
   audit_scale = !strcmp(argv[1], "controls") ? 1 : !strcmp(argv[1], "controls-2x") ? 2 : 0;
   if(audit_scale) g_setenv("DEVELOP_AUDIT_CONTROLS", "check", FALSE);
   const gboolean preview = !strcmp(argv[1], "preview");
+  const gboolean open_file = !strcmp(argv[1], "open-file");
   editor_test = g_str_has_prefix(argv[1], "editor");
   const gboolean motion = !strcmp(argv[1], "motion");
   const gboolean linked = g_str_has_prefix(argv[1], "linked");
@@ -6166,8 +6174,12 @@ int main(int argc, char **argv)
   const gboolean large = g_str_has_prefix(argv[1], "large");
   const gboolean denoise = g_str_has_prefix(argv[1], "denoise");
   const gboolean masks = g_str_has_prefix(argv[1], "masks") || denoise;
-  const gboolean reopen = !strcmp(argv[1], "large-reopen") || (masks && strchr(argv[1], '-')) || preview || motion || linked || !strcmp(argv[1], "reopen") || !strcmp(argv[1], "editor-reopen");
-  gchar *config = g_build_filename(root, masks ? !g_str_has_suffix(argv[1], "-without-ai") ? denoise ? "denoise" : "masks" : argv[1] : mixed ? "mixed" : large ? "large" : preview ? "preview" : linked ? "linked" : "studio", NULL);
+  const gboolean reopen = !strcmp(argv[1], "large-reopen") || (masks && strchr(argv[1], '-'))
+                          || preview || open_file || motion || linked || !strcmp(argv[1], "reopen")
+                          || !strcmp(argv[1], "editor-reopen");
+  gchar *config = g_build_filename(root,
+    masks ? !g_str_has_suffix(argv[1], "-without-ai") ? denoise ? "denoise" : "masks" : argv[1]
+    : mixed ? "mixed" : large ? "large" : preview || open_file ? argv[1] : linked ? "linked" : "studio", NULL);
   gchar *db = g_build_filename(config, "disposable.db", NULL);
   gchar *cache = g_build_filename(root, "cache", NULL);
   gchar *temp = g_build_filename(root, "tmp", NULL);
@@ -6177,12 +6189,13 @@ int main(int argc, char **argv)
   g_autofree gchar *models = g_strdup_printf("plugins/ai/models_path=%s%s", root,
                                              g_str_has_suffix(argv[1], "-none") ? "/no-models" : "/models");
   const gboolean gpu = !strcmp(argv[1], "denoise-opencl");
+  g_autofree gchar *file = open_file ? g_build_filename(root, "Session", "frame-03.png", NULL) : NULL;
   char *args[] = { argv[0], "--configdir", config, "--cachedir", cache, "--tmpdir", temp,
                    "--library", db, gpu ? "--conf" : "--disable-opencl",
                    gpu ? "opencl=TRUE" : "--disable-opencl", "-t", "4", "--conf",
                    audit_scale == 2 ? TEST_DPI_2X : TEST_DPI,
-                   // the last ones, for what needs a model only
-                   masks ? "--conf" : NULL, models, "--conf", "plugins/ai/enabled=TRUE",
+                   masks ? "--conf" : file, masks ? models : NULL,
+                   "--conf", "plugins/ai/enabled=TRUE",
                    "--conf", "plugins/ai/provider=CPU", "--conf", "plugins/ai/auto_check_updates=FALSE",
                    "--conf", "plugins/ai/models/active/rawdenoise=test-rawdenoise", NULL };
   if(dt_init(g_strv_length(args), args, TRUE, TRUE, NULL)) return EXIT_FAILURE;
@@ -6200,7 +6213,7 @@ int main(int argc, char **argv)
   else
   if(large || mixed) g_timeout_add(200, _large_batch, argv[1]);
   else if(linked) g_timeout_add(200, _linked, GINT_TO_POINTER(!strcmp(argv[1], "linked-reopen")));
-  else g_timeout_add(200, motion ? _motion : preview ? _upgrade : _exercise, GINT_TO_POINTER(reopen));
+  else g_timeout_add(200, motion ? _motion : preview ? _upgrade : _exercise, reopen ? argv[1] : NULL);
   dt_gui_gtk_run(darktable.gui);
   dt_cleanup();
   if(dt_studio_surface_failures()) result = EXIT_FAILURE;
