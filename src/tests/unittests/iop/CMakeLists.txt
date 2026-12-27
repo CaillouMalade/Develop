@@ -14,6 +14,11 @@ add_cmocka_test(test_rawdenoise
                 SOURCES test_rawdenoise.c
                 LINK_LIBRARIES lib_darktable cmocka)
 
+add_cmocka_test(test_equalizer
+                SOURCES test_equalizer.c
+                LINK_LIBRARIES lib_darktable cmocka)
+set_tests_properties(test_equalizer PROPERTIES TIMEOUT 10)
+
 add_cmocka_test(test_colorin_rgb
                 SOURCES test_colorin_rgb.c
                 LINK_LIBRARIES lib_darktable cmocka)
@@ -33,4 +38,5 @@ if(WIN32)
     _copy_required_library(test_colorin_hsm lib_darktable)
     _copy_required_library(test_colorin_rgb lib_darktable)
     _copy_required_library(test_rawdenoise lib_darktable)
+    _copy_required_library(test_equalizer lib_darktable)
 endif(WIN32)

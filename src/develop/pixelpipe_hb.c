@@ -288,6 +288,7 @@ static gboolean _dev_pixelpipe_init_cached(dt_dev_pixelpipe_t *pipe,
   pipe->status = DT_DEV_PIXELPIPE_DIRTY;
   pipe->processed_width = pipe->backbuf_width = pipe->iwidth = pipe->final_width = 0;
   pipe->processed_height = pipe->backbuf_height = pipe->iheight = pipe->final_height = 0;
+  pipe->iscale = 1.0f; // darkroom.c:1719 can create preview nodes before the first input arrives
   pipe->nodes = NULL;
   pipe->cache_obsolete_order = INT_MAX;
   pipe->adjusting = pipe->rendering_adjustment = 0;

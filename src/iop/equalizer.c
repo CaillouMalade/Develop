@@ -111,24 +111,45 @@ const char *deprecated_msg()
 }
 
 
+static int _level_count(const float size)
+{
+  // the binary exponent gives the bit count without narrowing a scaled dimension to int
+  int levels = 0;
+  if(dt_isfinite(size) && size >= 1.0f) frexpf(size, &levels);
+  return levels;
+}
+
+static int _image_levels(const dt_dev_pixelpipe_t *pipe)
+{
+  const int size = MIN(pipe->iwidth, pipe->iheight);
+  if(size <= 0) return 0;
+  const int levels = _level_count(size * pipe->iscale);
+  return MIN(DT_IOP_EQUALIZER_MAX_LEVEL, levels);
+}
+
 void process(dt_iop_module_t *self, dt_dev_pixelpipe_iop_t *piece, const void *const ivoid,
              void *const ovoid, const dt_iop_roi_t *const roi_in, const dt_iop_roi_t *const roi_out)
 {
   const int chs = piece->colors;
   const int width = roi_in->width, height = roi_in->height;
   const float scale = roi_in->scale;
+  const int size = MIN(width, height);
+  if(size <= 0) return;
+
   dt_iop_image_copy_by_size(ovoid, ivoid, width, height, chs);
-  dt_iop_equalizer_data_t *d = piece->data;
+  const dt_iop_equalizer_data_t *d = piece->data;
+  if(!d->num_levels || scale <= 0.0f) return;
+  const float ratio = piece->iscale / scale;
+  if(!dt_isfinite(ratio) || ratio <= 0.0f) return;
 
   // 1 pixel in this buffer represents 1.0/scale pixels in original image:
-  const float l1 = 1.0f + dt_log2f(piece->iscale / scale); // finest level
-  float lm = 0;
-  for(int k = MIN(width, height) * piece->iscale / scale; k; k >>= 1) lm++; // coarsest level
-  lm = MIN(DT_IOP_EQUALIZER_MAX_LEVEL, l1 + lm);
-  // level 1 => full resolution
-  int numl = 0;
-  for(int k = MIN(width, height); k; k >>= 1) numl++;
+  const float l1 = 1.0f + dt_log2f(ratio); // finest level
+  const int numl = g_bit_storage(size);
   const int numl_cap = MIN(DT_IOP_EQUALIZER_MAX_LEVEL - l1 + 1.5, numl);
+  if(numl_cap <= 1) return;
+
+  const int levels = _level_count(size * piece->iscale / scale);
+  const float lm = MIN(DT_IOP_EQUALIZER_MAX_LEVEL, l1 + levels); // coarsest level
   // printf("level range in %d %d: %f %f, cap: %d\n", 1, d->num_levels, l1, lm, numl_cap);
 
   // TODO: fixed alloc for data piece at capped resolution?
@@ -176,9 +197,7 @@ void commit_params(dt_iop_module_t *self, dt_iop_params_t *p1, dt_dev_pixelpipe_
   for(int ch = 0; ch < 3; ch++)
     for(int k = 0; k < DT_IOP_EQUALIZER_BANDS; k++)
       dt_draw_curve_set_point(d->curve[ch], k, p->equalizer_x[ch][k], p->equalizer_y[ch][k]);
-  int l = 0;
-  for(int k = (int)MIN(pipe->iwidth * pipe->iscale, pipe->iheight * pipe->iscale); k; k >>= 1) l++;
-  d->num_levels = MIN(DT_IOP_EQUALIZER_MAX_LEVEL, l);
+  d->num_levels = _image_levels(pipe);
 }
 
 void init_pipe(dt_iop_module_t *self, dt_dev_pixelpipe_t *pipe, dt_dev_pixelpipe_iop_t *piece)
@@ -194,9 +213,7 @@ void init_pipe(dt_iop_module_t *self, dt_dev_pixelpipe_t *pipe, dt_dev_pixelpipe
       (void)dt_draw_curve_add_point(d->curve[ch], default_params->equalizer_x[ch][k],
                                     default_params->equalizer_y[ch][k]);
   }
-  int l = 0;
-  for(int k = (int)MIN(pipe->iwidth * pipe->iscale, pipe->iheight * pipe->iscale); k; k >>= 1) l++;
-  d->num_levels = MIN(DT_IOP_EQUALIZER_MAX_LEVEL, l);
+  d->num_levels = _image_levels(pipe);
 }
 
 void cleanup_pipe(dt_iop_module_t *self, dt_dev_pixelpipe_t *pipe, dt_dev_pixelpipe_iop_t *piece)
