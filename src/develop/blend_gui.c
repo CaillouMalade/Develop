@@ -537,9 +537,15 @@ static void _masks_box_set_visible(dt_iop_gui_blend_data_t *bd, const gboolean v
 // the chain bottom-up refreshes each mode before the next parent reads it
 static void _refresh_request_modes(GtkWidget *from)
 {
+  // studio focuses the tool before moving it to the drawer (studio.c:319).
+  // measuring the hidden darkroom panel here would size every other module
+  GtkWidget *const modules = dt_studio_active()
+    ? GTK_WIDGET(dt_ui_get_container(darktable.gui->ui, DT_UI_CONTAINER_PANEL_RIGHT_CENTER))
+    : NULL;
   for(GtkWidget *a = from; a; a = gtk_widget_get_parent(a))
   {
     gtk_widget_queue_resize(a);
+    if(a == modules && !gtk_widget_get_mapped(a)) break;
     int unused = 0; // gtk refuses the query with both outputs NULL
     gtk_widget_get_preferred_width(a, &unused, NULL);
   }
@@ -19501,12 +19507,13 @@ void dt_iop_gui_update_blending(dt_iop_module_t *module)
     gtk_widget_set_visible(GTK_WIDGET(bd->masks_list_box), TRUE);
     _masks_box_set_visible(bd, TRUE);
     _controls_panel_show(bd);
-    // (re)build the per-shape composition list for this module's group -- only
-    // for a live mask; with the mask off the list keeps what it last held
-    // unless it was never built. An off mask shows the groups switching it on
-    // would show, so the toggle never changes the structure the panel displays
-    const gboolean had_list = bd->masks_list_sig != DT_INVALID_HASH;
-    if(mode_flexi || !had_list) dt_masks_gui_build_list(module);
+    // an off mask with no group and no previous list (no row map) only
+    // needs its header. Focus builds the empty group when the panel is
+    // shown (masks_gui_panel_host.c:1251,1390)
+    const gboolean needs_refresh =
+      bd->masks_list_sig == DT_INVALID_HASH
+      && (bd->masks_row_map || dt_is_valid_maskid(dt_develop_blend_mask_group_id(module, bp)));
+    if(mode_flexi || needs_refresh) dt_masks_gui_build_list(module);
     // and nothing of an off mask belongs on canvas
     if(!mask_enabled) _panel_set_edit_mode(module, DT_MASKS_EDIT_OFF);
   }

@@ -3050,6 +3050,12 @@ static gboolean _exercise(gpointer user_data)
       {
         CHECK(_ready(s, c) && s->selected == 1);
         CHECK(dt_ratings_get(c) == 5 && dt_ratings_get(a) == 0 && dt_ratings_get(b) == 0);
+        dt_iop_module_t *curve = dt_studio_base_module("rgbcurve");
+        const dt_iop_gui_blend_data_t *blend = curve ? curve->blend_data : NULL;
+        CHECK(blend && blend->masks_list_box && !_child(GTK_WIDGET(blend->masks_list_box), 0));
+        dt_studio_open_tool("rgbcurve");
+        CHECK(dt_studio_tool_active(curve) && _child(GTK_WIDGET(blend->masks_list_box), 0));
+        dt_studio_drawer_close();
         g_print("studio opened and rated the requested file ahead of the saved selection\n");
         return _end();
       }
