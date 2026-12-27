@@ -421,13 +421,17 @@ static void _row_read(dt_studio_row_t *row, const gboolean overwrite)
   }
 }
 
+static gboolean _exposure_track(const dt_studio_row_t *row)
+{
+  return !strcmp(row->spec->op, "exposure") && !strcmp(row->spec->field, "exposure");
+}
+
 static void _start_rendering(dt_studio_row_t *row)
 {
   dt_studio_tools_t *tools = row->section->s->tools;
   if(tools->active) return;
 #ifdef GDK_WINDOWING_QUARTZ
-  // Switching between the fitted frame and a nearest-neighbour draft
-  // makes fine detail flash on Retina displays, especially on wheel bursts.
+  // keep wheel bursts at full resolution to avoid flashing fine detail on Retina
   const gboolean fit = FALSE;
 #else
   const dt_studio_parameter_t *p = row->spec;
@@ -438,14 +442,17 @@ static void _start_rendering(dt_studio_row_t *row)
                        || (!strcmp(p->op, "developlayer") && strcmp(p->field, "clarity")
                            && strcmp(p->field, "structure"));
 #endif
-  dt_dev_pixelpipe_t *pipe = darktable.develop->full.pipe;
+  dt_dev_viewport_t *view = &darktable.develop->full;
+  dt_dev_pixelpipe_t *pipe = view->pipe;
+  const gboolean draft = (fit && view->zoom == DT_ZOOM_FIT)
+    || (row->dragging && _exposure_track(row));
   // a new drag may interrupt the previous release, never its own frames
-  if(fit && g_atomic_int_get(&pipe->adjusting) == DT_DEV_ADJUSTMENT_FINAL)
+  if(draft && g_atomic_int_get(&pipe->adjusting) == DT_DEV_ADJUSTMENT_FINAL)
     dt_dev_pixelpipe_set_shutdown(pipe, DT_DEV_PIXELPIPE_STOP_DATA);
   pipe->released_edit = 0;
   tools->active = row;
   tools->serial = tools->serial == G_MAXINT ? 1 : tools->serial + 1;
-  g_atomic_int_set(&pipe->adjusting, fit ? tools->serial : -tools->serial);
+  g_atomic_int_set(&pipe->adjusting, draft ? tools->serial : -tools->serial);
 }
 
 static void _finish_rendering(dt_studio_row_t *row)
@@ -534,9 +541,10 @@ static void _reset_row(dt_studio_row_t *row)
   else dt_bauhaus_widget_reset(row->source);
 }
 
-static gboolean _needs_fit_preview(const dt_dev_viewport_t *view)
+static gboolean _needs_adjustment_preview(dt_dev_viewport_t *view)
 {
-  return view->zoom == DT_ZOOM_FIT
+  return (view->zoom == DT_ZOOM_FIT
+          || (!view->closeup && dt_dev_get_zoom_scale(view, view->zoom, 1, FALSE) * view->ppd == 1.f))
     && view->width * view->ppd * view->height * view->ppd > 2000000.f
     && g_atomic_int_get(&view->pipe->adjusting) > 0;
 }
@@ -591,7 +599,7 @@ static void _row_write(dt_studio_row_t *row, const double value, const dt_studio
   _row_read(row, TRUE);
   // if release goes straight to the full render, don't queue a competing preview
   if(tools->active == row && timestamp != darktable.develop->timestamp
-     && (source != DS_WRITE_RELEASE || _needs_fit_preview(&darktable.develop->full))
+     && (source != DS_WRITE_RELEASE || _needs_adjustment_preview(&darktable.develop->full))
      && !dt_pipe_started(darktable.develop->full.pipe))
     dt_dev_process_image(darktable.develop);
 }
@@ -841,9 +849,9 @@ static void _scrub(dt_studio_row_t *row, double x, GdkModifierType state, gboole
   const double r = DT_PIXEL_APPLY_DPI(7) + _track_margin(row, width);
   const double length = MAX(1., width - 2. * r);
   const double factor = state & (GDK_SHIFT_MASK | GDK_CONTROL_MASK | GDK_META_MASK) ? .1 : 1.;
-  const double pos = CLAMP(row->origin + (x - row->drag_x) / length * factor, 0., 1.);
-  // changing precision mid-drag should affect only the next movement
-  row->origin = pos;
+  // keep the pointer offset beyond either end, including on reversal
+  row->origin += (x - row->drag_x) / length * factor;
+  const double pos = CLAMP(row->origin, 0., 1.);
   row->drag_x = x;
   const double fraction = _reversed(row->spec) ? 1. - pos : pos;
   const double scale = row->spec->log_scale;
@@ -854,7 +862,7 @@ static void _scrub(dt_studio_row_t *row, double x, GdkModifierType state, gboole
   row->position = pos;
   gtk_widget_queue_draw(row->track);
   const gint64 elapsed = g_get_monotonic_time() - row->last_write;
-  if(!finish && elapsed < 16000)
+  if(!finish && elapsed < 16000 && !_exposure_track(row))
   {
     row->pending = value;
     if(!row->pending_id) row->pending_id = g_timeout_add(MAX(1, (16000 - elapsed) / 1000), _flush, row);
@@ -931,9 +939,9 @@ static void _release(GtkGestureSingle *gesture, int n, double x, double y, dt_st
     return;
   }
   dt_dev_viewport_t *view = &darktable.develop->full;
-  // let the final fitted preview reach the viewer before starting the large
+  // let the final adjustment preview reach the viewer before starting the large
   // render. The timeout only covers a missed or unavailable preview
-  if(tools->active == row && _needs_fit_preview(view)
+  if(tools->active == row && _needs_adjustment_preview(view)
      && g_get_monotonic_time() - row->last_write < 80000)
   {
     row->dragging = FALSE;

@@ -722,12 +722,11 @@ static void _dev_zoom_move(dt_dev_viewport_t *port,
 
 // fit is an exact key for the last scaled input to exposure. Including
 // the crop offset lets rotated and cropped views use their own cached region
-static float _adjustment_scale(dt_dev_pixelpipe_t *pipe, const float scale)
+static float _adjustment_scale(dt_dev_pixelpipe_t *pipe, const float scale, const dt_iop_roi_t *region)
 {
-  const int width = scale * pipe->processed_width;
-  const int height = scale * pipe->processed_height;
-  const size_t pixels = (size_t)width * height;
-  if(pixels < 450000 || MIN(width, height) < 128 || pipe->nocache
+  const int width = region ? region->width : scale * pipe->processed_width;
+  const int height = region ? region->height : scale * pipe->processed_height;
+  if((size_t)width * height < 450000 || MIN(width, height) < 128 || pipe->nocache
      || pipe->want_detail_mask || !dt_pipe_no_mask_display(pipe)) return scale;
 
   int pos = 0, anchor = 0;
@@ -748,7 +747,16 @@ static float _adjustment_scale(dt_dev_pixelpipe_t *pipe, const float scale)
   }
   if(!source) return scale;
   const dt_iop_roi_t fit = source->processed_roi_out;
-  if(fit.width != width || fit.height != height || fit.scale != scale) return scale;
+  if(fit.scale != scale) return scale;
+  if(region)
+  {
+    // the first frame after a pan or zoom can include a margin for further movement
+    if(fit.x > region->x || fit.y > region->y
+       || fit.x + fit.width < region->x + width || fit.y + fit.height < region->y + height)
+      return scale;
+  }
+  else if(fit.width != width || fit.height != height) return scale;
+  const size_t pixels = (size_t)fit.width * fit.height;
   const size_t bytes = pixels * sizeof(dt_aligned_pixel_t);
   const dt_hash_t hash = dt_dev_pixelpipe_cache_hash(&fit, pipe, anchor);
   if(!dt_dev_pixelpipe_cache_available(pipe, hash, bytes)) return scale;
@@ -762,7 +770,7 @@ static float _adjustment_scale(dt_dev_pixelpipe_t *pipe, const float scale)
   pipe->fit_source = fit;
   pipe->fit_pos = anchor;
   // spatial noise reduction is expensive even on a small preview.
-  // only trade resolution while grading, never at 100%
+  // only trade resolution while grading
   pos = 0;
   for(GList *it = pipe->nodes; it; it = it->next)
   {
@@ -940,6 +948,7 @@ restart:
   dt_enhance_pipe_input(pipe, &buf);
 
   float scale = 1.0f;
+  gboolean actual_pixels = FALSE;
   int window_width = G_MAXINT;
   int window_height = G_MAXINT;
   float zoom_x  = 0.0f;
@@ -1003,9 +1012,12 @@ restart:
     int closeup;
     dt_dev_get_viewport_params(port, &zoom, &closeup, &zoom_x, &zoom_y);
     scale = dt_dev_get_zoom_scale(port, zoom, 1.0f, FALSE) * port->ppd;
-    if(pipe->rendering_adjustment > 0 && port == &dev->full && zoom == DT_ZOOM_FIT
+    if(pipe->rendering_adjustment > 0 && port == &dev->full
        && !closeup && !port_loading && !mask_overlay_shown)
-      scale = _adjustment_scale(pipe, scale);
+    {
+      if(zoom == DT_ZOOM_FIT) scale = _adjustment_scale(pipe, scale, NULL);
+      else actual_pixels = scale == 1.f;
+    }
     // Make sure we always have enough data for the port's width & height
     const int cscale = 1 << closeup;
     window_width = port->width * port->ppd * anticipate_move / cscale + 2*cscale;
@@ -1019,13 +1031,24 @@ restart:
   const int x = port ? CLAMP(pipe_width  * (.5 + zoom_x) - wd / 2, 0, pipe_width  - wd) : 0;
   const int y = port ? CLAMP(pipe_height * (.5 + zoom_y) - ht / 2, 0, pipe_height - ht) : 0;
 
+  dt_iop_roi_t proi = { x, y, wd, ht, scale };
+  if(actual_pixels)
+  {
+    const float ratio = _adjustment_scale(pipe, scale, &proi);
+    if(ratio < 1.f)
+    {
+      const dt_iop_roi_t *fit = &pipe->fit_source;
+      proi = (dt_iop_roi_t){ fit->x * ratio, fit->y * ratio, fit->width * ratio, fit->height * ratio, ratio };
+    }
+  }
+
   dt_get_perf_times(&start);
   pipe->started_time = g_get_monotonic_time();
-  const gboolean early = dt_dev_pixelpipe_process(pipe, dev, x, y, wd, ht, scale, devid);
+  const gboolean early = dt_dev_pixelpipe_process(pipe, dev, proi.x, proi.y, proi.width, proi.height,
+                                                 proi.scale, devid);
   const dt_dev_pixelpipe_stopper_t shutdown = dt_atomic_exch_int(&pipe->shutdown, DT_DEV_PIXELPIPE_STOP_NO);
   const gboolean stopped = early || shutdown > DT_DEV_PIXELPIPE_PROCESSING;
 
-  const dt_iop_roi_t proi = (dt_iop_roi_t) {.x = x, .y = y, .width = wd, .height = ht, .scale = scale };
   dt_print_pipe(DT_DEBUG_PIPE, stopped ? "pixelpipe_process stopped" : "pixelpipe_process good",
               pipe, NULL, DT_DEVICE_NONE, &proi, NULL, "%s%s %s%s%s%s%s",
                 restarts > 5 ? "LOOPING " : "",

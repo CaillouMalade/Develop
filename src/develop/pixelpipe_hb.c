@@ -4037,6 +4037,13 @@ gboolean dt_dev_pixelpipe_process(dt_dev_pixelpipe_t *pipe,
   pipe->final_height = height;
 
   float zx = (x + 0.5f * width) / scale, zy = (y + 0.5f * height) / scale;
+  // rounding a reduced viewport's origin must not move the image under the pointer
+  const dt_iop_roi_t *source = &pipe->fit_source;
+  if(source->width && source->scale == 1.f)
+  {
+    zx = source->x + .5f * source->width;
+    zy = source->y + .5f * source->height;
+  }
   dt_dev_zoom_pos_t pts = { zx, zy, zx + 1000.f, zy, zx, zy + 1000.f };
   dt_dev_distort_backtransform_plus(dev, pipe, 0, DT_DEV_TRANSFORM_DIR_ALL_GEOMETRY, pts, 3);
 

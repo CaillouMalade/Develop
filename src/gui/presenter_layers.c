@@ -1038,7 +1038,7 @@ static gboolean _compose_widget(const _widget_t *l,
     _source_t *s = &sources[count];
     *s = (_source_t){ .pixels = image->pixels, .width = frame->width,
                       .height = frame->height,
-                      .nearest = image->filter == CAIRO_FILTER_FAST
+                      .nearest = (!frame->reduced && image->filter == CAIRO_FILTER_FAST)
                                  || image->filter == CAIRO_FILTER_NEAREST,
                       .coverage = record->coverage, .backdrop = record->backdrop };
     cairo_matrix_multiply(&s->inverse, &image->matrix, &device);

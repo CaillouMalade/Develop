@@ -3278,6 +3278,15 @@ static gboolean _exercise(gpointer user_data)
       CHECK(fabs(_exposure() - .75) < .01);
       x = gtk_widget_get_allocated_width(track) / 2;
       _send(track, GDK_BUTTON_PRESS, x, 10, 0, 0);
+      for(int direction = -1; direction <= 1; direction += 2)
+      {
+        const int end = x + direction * (x - DT_PIXEL_APPLY_DPI(7));
+        _send(track, GDK_MOTION_NOTIFY, end + direction * 32, 10, GDK_BUTTON1_MASK, 0);
+        _send(track, GDK_MOTION_NOTIFY, end, 10, GDK_BUTTON1_MASK, 0);
+        CHECK(fabsf(_exposure() - direction * 4.f) < .001f);
+        _send(track, GDK_MOTION_NOTIFY, x, 10, GDK_BUTTON1_MASK, 0);
+        CHECK(fabsf(_exposure()) < .001f && _shows(s, "studio-exposure-exposure", "0"));
+      }
       _send(track, GDK_MOTION_NOTIFY, x + 10, 10, GDK_BUTTON1_MASK, 0);
       break;
     case 11:
@@ -3292,17 +3301,7 @@ static gboolean _exercise(gpointer user_data)
     case 90:
       // a stationary release must restore full quality without a further value change
       WAIT(_pipe_rendered(darktable.develop->full.pipe, a));
-#ifdef GDK_WINDOWING_QUARTZ
-      CHECK(g_atomic_int_get(&darktable.develop->full.pipe->adjusting) < 0);
-      {
-        dt_frame_t *frame = dt_dev_pixelpipe_frame(darktable.develop->full.pipe);
-        const gboolean full = frame && !dt_frame_geometry(frame)->reduced;
-        dt_frame_unref(frame);
-        CHECK(full);
-      }
-#else
       CHECK(g_atomic_int_get(&darktable.develop->full.pipe->adjusting) > 0);
-#endif
       _send(track, GDK_BUTTON_RELEASE, x + 20, 10, GDK_BUTTON1_MASK | GDK_SHIFT_MASK, 0);
       step = 13;
       break;
