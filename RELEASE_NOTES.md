@@ -834,6 +834,9 @@ changes (where available).
 
 ## Bug Fixes
 
+- Fixed Studio sometimes ignoring a rating shortcut pressed just after
+  opening a photo directly.
+
 - Fixed a jump in the Studio tool panel that could undo the first
   scroll wheel movement after opening a section.
 
