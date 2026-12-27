@@ -2940,6 +2940,28 @@ static gboolean _settled(dt_studio_t *s)
   return _opaque(s) && !gtk_stack_get_transition_running(GTK_STACK(s->pages)) && _panes_settled(s->sidebar);
 }
 
+static gboolean _rate_open_file(gpointer data)
+{
+  dt_studio_t *s = data;
+  const dt_imgid_t id = s->pending;
+  CHECK(id && !s->ready && dt_ratings_get(id) == 4);
+  _activate(s->window);
+  _key(GDK_KEY_5, 0);
+  CHECK(dt_ratings_get(id) == 5);
+  // the busy cursor pumps events, including the pending switch, inside the shortcut
+  CHECK(s->pending == id && !s->ready);
+  return G_SOURCE_REMOVE;
+}
+
+static gboolean _open_file_mapped(GSignalInvocationHint *hint, guint n, const GValue *args, gpointer data)
+{
+  dt_studio_t *s = dt_studio_instance();
+  if(!s || s->window != g_value_get_object(args)) return TRUE;
+  // send the shortcut after mapping, before the normal browser and image switch idles
+  g_idle_add_full(G_PRIORITY_HIGH_IDLE, _rate_open_file, s, NULL);
+  return FALSE;
+}
+
 static gboolean _exercise(gpointer user_data)
 {
   const gboolean reopen = user_data != NULL;
@@ -3027,7 +3049,8 @@ static gboolean _exercise(gpointer user_data)
       if(!g_strcmp0(user_data, "open-file"))
       {
         CHECK(_ready(s, c) && s->selected == 1);
-        g_print("studio opened the requested file ahead of the saved selection\n");
+        CHECK(dt_ratings_get(c) == 5 && dt_ratings_get(a) == 0 && dt_ratings_get(b) == 0);
+        g_print("studio opened and rated the requested file ahead of the saved selection\n");
         return _end();
       }
       if(reopen)
@@ -6408,6 +6431,12 @@ int main(int argc, char **argv)
                    "--conf", "plugins/ai/enabled=TRUE",
                    "--conf", "plugins/ai/provider=CPU", "--conf", "plugins/ai/auto_check_updates=FALSE",
                    "--conf", "plugins/ai/models/active/rawdenoise=test-rawdenoise", NULL };
+  if(open_file)
+  {
+    gpointer klass = g_type_class_ref(GTK_TYPE_WIDGET);
+    g_signal_add_emission_hook(g_signal_lookup("map", GTK_TYPE_WIDGET), 0, _open_file_mapped, NULL, NULL);
+    g_type_class_unref(klass);
+  }
   if(dt_init(g_strv_length(args), args, TRUE, TRUE, NULL)) return EXIT_FAILURE;
 #ifdef HAVE_AI
   if(gpu || !strcmp(argv[1], "denoise-pixels")) g_timeout_add(200, _denoise_pixels, argv[1]);

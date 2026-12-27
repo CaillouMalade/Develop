@@ -68,6 +68,7 @@ typedef struct dt_studio_t
   guint group;
   gboolean select_adjust, collection_dirty, selection_dirty, needs_open, was_culling, searching;
   guint refresh_id, pending_id;
+  gint64 switch_deadline;
   int count, selected, viewer_width, viewer_height;
   gboolean short_view, linked, relative;
   GtkWidget *link, *link_pill, *link_relative, *mask_pill, *enhance_pill;

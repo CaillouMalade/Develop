@@ -1628,6 +1628,22 @@ static void _start_switch(dt_studio_t *s, const dt_imgid_t id)
 static gboolean _switch_idle(gpointer data)
 {
   dt_studio_t *s = data;
+  // entering darkroom can delay a Win32 key release long enough to discard
+  // a short press (accelerators.c:5076). Wait at most one long press
+  if(dt_view_get_current() == DT_VIEW_LIGHTTABLE && dt_gui_pointer_is_grabbed())
+  {
+    const gint64 now = g_get_monotonic_time();
+    if(!s->switch_deadline)
+    {
+      int delay = 0;
+      g_object_get(gtk_settings_get_default(), "gtk-double-click-time", &delay, NULL);
+      s->switch_deadline = now + delay * G_TIME_SPAN_MILLISECOND;
+      s->pending_id = g_timeout_add(16, _switch_idle, s);
+      return G_SOURCE_REMOVE;
+    }
+    if(now < s->switch_deadline) return G_SOURCE_CONTINUE;
+  }
+  s->switch_deadline = 0;
   const dt_imgid_t id = s->pending;
   s->pending_id = 0;
   s->pending = NO_IMGID;
@@ -1668,7 +1684,13 @@ void dt_studio_select(const dt_imgid_t id, GdkModifierType state)
   else if(!selected) dt_selection_select_single(darktable.selection, id);
   if(!dt_is_valid_imgid(next)) next = id;
   s->needs_open = FALSE;
-  s->selection_dirty = TRUE;
+  // a file opened at startup can be rated before the browser's first idle refresh
+  if(!s->target && s->collection_dirty)
+  {
+    s->collection_dirty = s->selection_dirty = FALSE;
+    dt_studio_browser_update(s->browser, TRUE);
+  }
+  else s->selection_dirty = TRUE;
   dt_studio_browser_reveal(s, next);
   if(next != s->target || !s->ready)
   {
