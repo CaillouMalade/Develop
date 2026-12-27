@@ -454,6 +454,9 @@ changes (where available).
 
 ## Performance Improvements
 
+- When you open a photo directly in Develop Studio, the editing controls
+  become available sooner and the photo appears faster.
+
 - New edits convert the input color profile directly to the working RGB
   profile, avoiding an unnecessary round trip through Lab. Existing edits
   keep their previous color processing.
