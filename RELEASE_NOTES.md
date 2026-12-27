@@ -454,6 +454,10 @@ changes (where available).
 
 ## Performance Improvements
 
+- Studio can now show a quick RAW preview while you drag Exposure at
+  100% zoom. On macOS this also works when the image fits the window.
+  Full detail returns after you release the slider.
+
 - When you open a photo directly in Develop Studio, the editing controls
   become available sooner and the photo appears faster.
 
@@ -836,6 +840,9 @@ changes (where available).
   that way.
 
 ## Bug Fixes
+
+- Fixed Studio sliders losing track of the pointer when you dragged
+  past either end and reversed direction.
 
 - Fixed a freeze that could occur when switching photos before the
   first preview finished loading.
