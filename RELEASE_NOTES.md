@@ -837,6 +837,9 @@ changes (where available).
 
 ## Bug Fixes
 
+- Fixed a freeze that could occur when switching photos before the
+  first preview finished loading.
+
 - Fixed Studio sometimes ignoring a rating shortcut pressed just after
   opening a photo directly.
 
