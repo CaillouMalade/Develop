@@ -2005,13 +2005,15 @@ static gboolean _audit_drawers(dt_studio_t *s, const dt_imgid_t raw)
   static GList *next_iop;
   static dt_iop_module_t *dock;
   static gboolean library, saw_rating_filter;
-  static const char *const metered[][2] = {
-    { "studio-section-exposure", "exposure" }, { "studio-section-range", "develophdr" },
-    { "studio-section-balance", "temperature" }
+  static const struct { const char *section, *op, *action; } metered[] = {
+    { "studio-section-exposure", "exposure", N_("auto exposure based on midtones and highlight headroom") },
+    { "studio-section-range", "develophdr", N_("auto high dynamic range based on the tonal distribution") },
+    { "studio-section-balance", "temperature", N_("auto white balance based on neutral midtones") }
   };
   static guint adjustment;
   static GBytes *initial, *corrected;
   static gboolean initial_enable;
+  static int initial_history;
   static GtkPopover *nav_options;
   static gint64 click_deadline;
   static GList *next_panel;
@@ -2227,32 +2229,40 @@ static gboolean _audit_drawers(dt_studio_t *s, const dt_imgid_t raw)
     case 338:
     {
       WAIT(_rendered(s));
-      dt_iop_module_t *m = dt_studio_base_module(metered[adjustment][1]);
+      CHECK(_ready(s, raw) && s->selected == 1);
+      dt_iop_module_t *m = dt_studio_base_module(metered[adjustment].op);
       CHECK(m);
       g_autoptr(GBytes) now = g_bytes_new(m->params, m->params_size);
       if(step == 336)
       {
-        GtkWidget *section = _find(s->sidebar, metered[adjustment][0]);
-        GtkWidget *wand = _child(_child(section, 0), 1);
+        GtkWidget *header = _child(_find(s->sidebar, metered[adjustment].section), 0);
+        const char *action = _(metered[adjustment].action);
+        GtkWidget *wand = NULL;
+        for(int i = 0; (wand = _child(header, i)); i++)
+          if(!g_strcmp0(atk_object_get_name(gtk_widget_get_accessible(wand)), action)) break;
         CHECK(GTK_IS_BUTTON(wand) && gtk_widget_is_sensitive(wand));
         initial = g_bytes_ref(now);
         initial_enable = m->enabled;
+        initial_history = darktable.develop->history_end;
         CHECK(_click(wand, .5, .5));
       }
       else if(step == 337)
       {
         CHECK(m->enabled && !g_bytes_equal(initial, now));
+        CHECK(darktable.develop->history_end == initial_history + 1);
         corrected = g_bytes_ref(now);
         _key(GDK_KEY_z, GDK_CONTROL_MASK);
       }
       else if(step == 338)
       {
         CHECK(m->enabled == initial_enable && g_bytes_equal(initial, now));
+        CHECK(darktable.develop->history_end == initial_history);
         _key(GDK_KEY_y, GDK_CONTROL_MASK);
       }
       else
       {
         CHECK(m->enabled && g_bytes_equal(corrected, now));
+        CHECK(darktable.develop->history_end == initial_history + 1);
         _key(GDK_KEY_z, GDK_CONTROL_MASK);
         g_clear_pointer(&initial, g_bytes_unref);
         g_clear_pointer(&corrected, g_bytes_unref);
@@ -2497,12 +2507,14 @@ static gboolean _audit_drawers(dt_studio_t *s, const dt_imgid_t raw)
       GtkWidget *size = _find(s->sidebar, "studio-grain-coarseness");
       CHECK(size && gtk_widget_is_sensitive(_child(size, 2))
             && gtk_style_context_has_class(gtk_widget_get_style_context(size), "ds-idle"));
-      CHECK(_row_at(s, "studio-denoiseprofile-strength", 918));
-      CHECK(_at(_find(s->sidebar, "studio-section-film"), s->window, 0, 939, -1, 107));
-      CHECK(_at(_find(s->sidebar, "studio-grain-mode"), s->window, 102, 971, 176, 20));
-      CHECK(_at(_find(s->sidebar, "studio-remove-dust"), s->window, 12, 1078, 228, 26));
-      CHECK(_at(_find(s->sidebar, "studio-dust-options"), s->window, 240, 1078, 32, 26));
-      CHECK(_at(_find(s->sidebar, "studio-section-defringe"), s->window, 0, 1112, -1, 26));
+      CHECK(_at(_find(s->sidebar, "studio-ai-denoise"), s->window, 12, 777, 241, 23));
+      CHECK(_row_at(s, "studio-developenhance-amount", 812));
+      CHECK(_row_at(s, "studio-denoiseprofile-strength", 965));
+      CHECK(_at(_find(s->sidebar, "studio-section-film"), s->window, 0, 986, -1, 107));
+      CHECK(_at(_find(s->sidebar, "studio-grain-mode"), s->window, 102, 1018, 176, 20));
+      CHECK(_at(_find(s->sidebar, "studio-remove-dust"), s->window, 12, 1125, 228, 26));
+      CHECK(_at(_find(s->sidebar, "studio-dust-options"), s->window, 240, 1125, 32, 26));
+      CHECK(_at(_find(s->sidebar, "studio-section-defringe"), s->window, 0, 1159, -1, 26));
       CHECK(_capture(s->window, "detail-stack.png"));
       {
         // the wheel reaches the last row below the reference cut and comes back
@@ -2516,7 +2528,7 @@ static gboolean _audit_drawers(dt_studio_t *s, const dt_imgid_t raw)
               >= end.y + end.height);
         CHECK(_capture(s->window, "detail-end.png"));
         CHECK(_scroll_section(s, "studio-section-sharp", 51));
-        CHECK(_at(_find(s->sidebar, "studio-section-defringe"), s->window, 0, 1112, -1, 26));
+        CHECK(_at(_find(s->sidebar, "studio-section-defringe"), s->window, 0, 1159, -1, 26));
       }
       setlocale(LC_NUMERIC, numeric_saved);
       CHECK(_edit(s, "studio-developdetail-radius", "0.8"));
